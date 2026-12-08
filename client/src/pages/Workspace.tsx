@@ -2,10 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import api from '../api';
-import {
-  settingsService,
-  visitService,
-} from '../services';
+import { settingsService, visitService } from '../services';
 import { useToast } from '../context/ToastContext';
 import { useTranslate } from '../context/TranslateContext';
 import PageSkeleton from '../components/PageSkeleton';
@@ -259,8 +256,7 @@ export default function Workspace() {
     },
   ];
 
-  useEffect(() => {
-  }, []);
+  useEffect(() => {}, []);
 
   useEffect(() => {
     if (isServiceType && (step === 'prescription' || step === 'order')) {
@@ -803,7 +799,6 @@ export default function Workspace() {
     }
   }
 
-
   function handleSearchKeyDown(e: React.KeyboardEvent) {
     if (e.key !== 'Enter') return;
     if (searchResults.length === 1) {
@@ -882,9 +877,7 @@ export default function Workspace() {
             <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-br from-[#1ed760] to-[#0d9e50] flex items-center justify-center mb-4 shadow-lg shadow-[#1ed760]/25">
               <ShoppingCart size={26} className="text-black" aria-hidden="true" />
             </div>
-            <h1 className="text-2xl font-bold text-th-text">
-              {uiT('New Visit', 'नई विज़िट')}
-            </h1>
+            <h1 className="text-2xl font-bold text-th-text">{uiT('New Visit', 'नई विज़िट')}</h1>
             <p className="text-sm text-th-secondary mt-1">
               {uiT(
                 'Search by name or phone — results appear as you type. Or sell directly without a customer.',
@@ -939,7 +932,11 @@ export default function Workspace() {
             {searched && searchResults.length > 0 && (
               <div className="mt-5 space-y-3">
                 <p className="text-sm font-medium text-th-secondary">
-                  {searchResults.length}{' '}{uiT('customer(s) found', 'ग्राहक मिले').replace('(s)', searchResults.length === 1 ? '' : 's')}
+                  {searchResults.length}{' '}
+                  {uiT('customer(s) found', 'ग्राहक मिले').replace(
+                    '(s)',
+                    searchResults.length === 1 ? '' : 's'
+                  )}
                 </p>
                 {searchResults.map((c: CustomerData) => (
                   <div
@@ -970,7 +967,9 @@ export default function Workspace() {
                         {c.totalVisits || 0} {(c.totalVisits || 0) === 1 ? 'visit' : 'visits'}
                       </p>
                       {(c.pendingAmount || 0) > 0 && (
-                        <p className="text-xs text-th-warning font-medium">₹{c.pendingAmount} due</p>
+                        <p className="text-xs text-th-warning font-medium">
+                          ₹{c.pendingAmount} due
+                        </p>
                       )}
                       <span className="text-th-accent text-sm font-medium mt-1 inline-block">
                         {uiT('Select', 'चुनें')} →
@@ -1053,7 +1052,10 @@ export default function Workspace() {
                   {uiT('New Customer', 'नया ग्राहक')}
                 </h1>
                 <p className="text-sm text-th-secondary">
-                  {uiT('Fill in the details to create a new customer.', 'नया ग्राहक बनाने के लिए विवरण भरें।')}
+                  {uiT(
+                    'Fill in the details to create a new customer.',
+                    'नया ग्राहक बनाने के लिए विवरण भरें।'
+                  )}
                 </p>
               </div>
             </div>
@@ -1245,10 +1247,7 @@ export default function Workspace() {
                   if (customerForm.isAyushman && customerForm.abhaNumber?.trim()) {
                     body.abhaNumber = customerForm.abhaNumber.trim();
                   }
-                  const res = await api.post<{ _id?: string; id?: string }>(
-                    '/api/customers',
-                    body
-                  );
+                  const res = await api.post<{ _id?: string; id?: string }>('/api/customers', body);
                   if (res.success) {
                     const newCust = { ...customerForm, _id: res.data?._id || res.data?.id };
                     setSelectedCustomer(newCust);
@@ -1258,14 +1257,17 @@ export default function Workspace() {
                     void reloadCities();
                     toast.success(uiT('Customer created!', 'ग्राहक बन गया!'));
                   } else {
-                    toast.error(res.message || uiT('Failed to create customer', 'ग्राहक बनाने में विफल'));
+                    toast.error(
+                      res.message || uiT('Failed to create customer', 'ग्राहक बनाने में विफल')
+                    );
                   }
                 }}
                 disabled={!customerForm.name || !customerForm.mobile?.trim()}
                 aria-label={uiT('Save customer and continue', 'ग्राहक सहेजें और जारी रखें')}
                 className="btn-primary flex items-center gap-2"
               >
-                {uiT('Save & Continue', 'सहेजें और जारी रखें')} <ArrowRight size={16} aria-hidden="true" />
+                {uiT('Save & Continue', 'सहेजें और जारी रखें')}{' '}
+                <ArrowRight size={16} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -1285,11 +1287,7 @@ export default function Workspace() {
     const recentCount = summary?.recentOrders?.length ?? 0;
     const hasData = !!summary || !!lastOrder || !!lastRx || recentCount > 0;
     const rxLine = (eye: any) =>
-      formatRxBrief(
-        eye?.dv?.sph ?? eye?.sph,
-        eye?.dv?.cyl ?? eye?.cyl,
-        eye?.dv?.axis ?? eye?.axis
-      );
+      formatRxBrief(eye?.dv?.sph ?? eye?.sph, eye?.dv?.cyl ?? eye?.cyl, eye?.dv?.axis ?? eye?.axis);
 
     return (
       <div className="min-h-screen bg-th-elevated">
@@ -1334,7 +1332,10 @@ export default function Workspace() {
               {uiT('Customer History', 'ग्राहक इतिहास')}
             </h2>
             <p className="text-sm text-th-secondary">
-              {uiT('Previous visits, purchases and prescriptions.', 'पिछली विज़िट, खरीदारी और प्रिस्क्रिप्शन।')}
+              {uiT(
+                'Previous visits, purchases and prescriptions.',
+                'पिछली विज़िट, खरीदारी और प्रिस्क्रिप्शन।'
+              )}
             </p>
           </div>
 
@@ -1387,7 +1388,11 @@ export default function Workspace() {
 
           {!hasData && (
             <div className="card rounded-xl p-6 text-center">
-              <Loader2 size={28} className="mx-auto mb-3 text-th-accent animate-spin" aria-hidden="true" />
+              <Loader2
+                size={28}
+                className="mx-auto mb-3 text-th-accent animate-spin"
+                aria-hidden="true"
+              />
               <p className="text-sm text-th-muted">
                 {uiT('Loading customer history...', 'ग्राहक इतिहास लोड हो रहा है...')}
               </p>
@@ -1424,9 +1429,7 @@ export default function Workspace() {
                     {(lastOrder.lensBrand || lastOrder.lensType) && (
                       <p className="text-sm text-th-text">
                         <span className="text-th-muted">Lens:</span>{' '}
-                        {[lastOrder.lensBrand, lastOrder.lensType]
-                          .filter(Boolean)
-                          .join(' ')}{' '}
+                        {[lastOrder.lensBrand, lastOrder.lensType].filter(Boolean).join(' ')}{' '}
                         <span className="text-th-secondary tabular-nums">
                           ₹{(lastOrder.lensPrice || 0).toLocaleString()}
                         </span>
@@ -1476,9 +1479,7 @@ export default function Workspace() {
                       <span className="text-th-muted font-medium">OS (L):</span>{' '}
                       <span className="text-th-text">{rxLine(lastRx.leftEye)}</span>
                     </p>
-                    {lastRx.pd && (
-                      <p className="text-sm text-th-secondary">PD: {lastRx.pd}</p>
-                    )}
+                    {lastRx.pd && <p className="text-sm text-th-secondary">PD: {lastRx.pd}</p>}
                     {lastRx.notes && (
                       <p className="text-sm text-th-muted truncate">{lastRx.notes}</p>
                     )}
@@ -1502,8 +1503,7 @@ export default function Workspace() {
               </div>
               <div className="space-y-3">
                 {summary.recentOrders.map((o: any) => {
-                  const oTotal =
-                    (o.framePrice || 0) + (o.lensPrice || 0) + (o.coatingPrice || 0);
+                  const oTotal = (o.framePrice || 0) + (o.lensPrice || 0) + (o.coatingPrice || 0);
                   const items = [
                     o.frameBrand && o.frameModel ? `Frame: ${o.frameBrand} ${o.frameModel}` : '',
                     o.lensBrand ? `Lens: ${o.lensBrand}` : '',
@@ -1521,9 +1521,7 @@ export default function Workspace() {
                           {items || uiT('Order', 'ऑर्डर')}
                         </p>
                         <p className="text-xs text-th-muted">
-                          {o.createdAt
-                            ? new Date(o.createdAt).toLocaleDateString()
-                            : uiT('—', '—')}
+                          {o.createdAt ? new Date(o.createdAt).toLocaleDateString() : uiT('—', '—')}
                         </p>
                       </div>
                       <span className="text-sm font-semibold text-th-text tabular-nums shrink-0">

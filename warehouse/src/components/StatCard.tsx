@@ -30,7 +30,9 @@ export default function StatCard({ icon: Icon, iconColor, iconBg, value, label, 
         <p className="text-body-bold text-th-text leading-tight">{value}</p>
       </div>
       {badge && (
-        <span className={`ml-1.5 align-middle px-1.5 py-0.5 rounded-pill text-badge font-bold ${badgeStyle}`}>
+        <span
+          className={`ml-1.5 align-middle px-1.5 py-0.5 rounded-pill text-badge font-bold ${badgeStyle}`}
+        >
           {badge.text}
         </span>
       )}

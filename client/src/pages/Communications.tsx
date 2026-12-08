@@ -57,25 +57,24 @@ export default function Communications() {
   const [retentionDays, setRetentionDays] = useState<number | null>(null);
 
   const loadStatus = useMemo(
-    () => async (silent = false) => {
-      setStatus({ pending: true, done: false });
-      try {
-        const res = await communicationsService.getStatus();
-        if (res.success && res.data) {
-          setData(res.data as WhatsAppStatusPayload);
-          setStatus({ pending: false, done: true });
-          return;
+    () =>
+      async (silent = false) => {
+        setStatus({ pending: true, done: false });
+        try {
+          const res = await communicationsService.getStatus();
+          if (res.success && res.data) {
+            setData(res.data as WhatsAppStatusPayload);
+            setStatus({ pending: false, done: true });
+            return;
+          }
+          throw new Error(res.message || 'Unable to read WhatsApp status');
+        } catch {
+          if (!silent) {
+            toast.error(uiT('Unable to check WhatsApp status', 'Unable to check WhatsApp status'));
+          }
+          setStatus({ pending: false, done: false });
         }
-        throw new Error(res.message || 'Unable to read WhatsApp status');
-      } catch {
-        if (!silent) {
-          toast.error(
-            uiT('Unable to check WhatsApp status', 'Unable to check WhatsApp status')
-          );
-        }
-        setStatus({ pending: false, done: false });
-      }
-    },
+      },
     [uiT, toast]
   );
 
@@ -328,9 +327,7 @@ export default function Communications() {
               </label>
               <div className="flex items-end gap-2 border-t border-th-border pt-3">
                 <label className="flex-1 text-sm">
-                  <span className="mb-1 block text-th-secondary">
-                    Keep message logs for (days)
-                  </span>
+                  <span className="mb-1 block text-th-secondary">Keep message logs for (days)</span>
                   <input
                     type="number"
                     min={30}
@@ -360,9 +357,7 @@ export default function Communications() {
               <p className="text-xs text-th-muted">Failed events</p>
               <p className="mt-1 text-lg font-semibold">{data?.queue?.failed ?? 0}</p>
               {data?.queue?.lastError?.lastError && (
-                <p className="mt-1 text-xs text-[#e74c3c]">
-                  {data.queue.lastError.lastError}
-                </p>
+                <p className="mt-1 text-xs text-[#e74c3c]">{data.queue.lastError.lastError}</p>
               )}
             </div>
             <div className="card p-5">

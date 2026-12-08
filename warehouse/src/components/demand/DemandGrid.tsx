@@ -197,7 +197,9 @@ const DemandCompoundCell = memo(function DemandCompoundCell({
       <div className="flex flex-col items-center gap-1.5 w-full pointer-events-none">
         <span className="text-body-bold leading-none whitespace-nowrap">
           <span
-            className={sphNeg ? 'text-amber-500' : sphPos ? 'text-emerald-500' : 'text-th-secondary'}
+            className={
+              sphNeg ? 'text-amber-500' : sphPos ? 'text-emerald-500' : 'text-th-secondary'
+            }
           >
             {sphLabel}
           </span>

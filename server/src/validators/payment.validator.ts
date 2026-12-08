@@ -17,10 +17,9 @@ export const splitRowSchema = z.object({
 });
 
 /** At most two modes per collection. Mirrors normalizeSplits' own check. */
-export const splitsSchema = z.array(splitRowSchema).max(
-  MAX_SPLIT_ROWS,
-  `A collection can be split across at most ${MAX_SPLIT_ROWS} payment modes`
-);
+export const splitsSchema = z
+  .array(splitRowSchema)
+  .max(MAX_SPLIT_ROWS, `A collection can be split across at most ${MAX_SPLIT_ROWS} payment modes`);
 
 export const createPaymentSchema = z.object({
   customerId: z.string().min(1),

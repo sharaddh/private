@@ -68,10 +68,7 @@ export function normalizeSplits(input: SplitPaymentInput | undefined | null): No
       throw new AppError(400, "Payment splits must be an array");
     }
     if (input.splits.length > MAX_SPLIT_ROWS) {
-      throw new AppError(
-        400,
-        `Payment supports at most ${MAX_SPLIT_ROWS} modes per collection`
-      );
+      throw new AppError(400, `Payment supports at most ${MAX_SPLIT_ROWS} modes per collection`);
     }
 
     const rows: PaymentSplit[] = [];

@@ -116,11 +116,34 @@ export async function createInventory(data: InventoryData) {
 }
 
 export async function adjustStock(id: string, quantity: number) {
-  const item = await Inventory.findUnique({ where: { id } });
-  if (!item) throw new AppError(404, "Inventory item not found");
-  const newQty = item.quantity + quantity;
-  if (newQty < 0) throw new AppError(400, "Stock cannot go below zero");
-  const updated = await Inventory.update({ where: { id }, data: { quantity: newQty } });
+  const amount = Math.trunc(Number(quantity));
+  if (!Number.isFinite(amount) || amount === 0) {
+    const item = await Inventory.findUnique({ where: { id } });
+    if (!item) throw new AppError(404, "Inventory item not found");
+    return toMongoDoc(item);
+  }
+
+  // Conditional UPDATE keeps the warehouse quantity from going negative even
+  // when two adjustments race (the DB re-checks `quantity >= -amount`).
+  const result =
+    amount < 0
+      ? await Inventory.updateMany({
+          where: { id, quantity: { gte: -amount } },
+          data: { quantity: { increment: amount } },
+        })
+      : await Inventory.updateMany({
+          where: { id },
+          data: { quantity: { increment: amount } },
+        });
+
+  if (result.count === 0) {
+    const item = await Inventory.findUnique({ where: { id } });
+    if (!item) throw new AppError(404, "Inventory item not found");
+    throw new AppError(400, "Stock cannot go below zero");
+  }
+
+  const updated = await Inventory.findUnique({ where: { id } });
+  if (!updated) throw new AppError(404, "Inventory item not found");
   return toMongoDoc(updated);
 }
 

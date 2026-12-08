@@ -1033,7 +1033,10 @@ async function migrateWarehouse(tx: Prisma.TransactionClient) {
     await tx.warehouseInventory.createMany({ data: invRows, skipDuplicates: true });
     log("warehouse_inventory", invRows.length);
     if (histRows.length) {
-      await tx.warehouseInventoryMovementHistory.createMany({ data: histRows, skipDuplicates: true });
+      await tx.warehouseInventoryMovementHistory.createMany({
+        data: histRows,
+        skipDuplicates: true,
+      });
       log("warehouse_inventory_movement_history", histRows.length);
     }
   }

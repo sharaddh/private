@@ -42,4 +42,6 @@ InventoryWithdrawalV2SchemaObj.index({ createdAt: -1 });
 InventoryWithdrawalV2SchemaObj.index({ by: 1, createdAt: -1 });
 
 export const InventoryWithdrawalV2Schema = InventoryWithdrawalV2SchemaObj;
-export const InventoryWithdrawalV2 = scoped(prisma.inventoryWithdrawalV2) as Prisma.InventoryWithdrawalV2Delegate;
+export const InventoryWithdrawalV2 = scoped(
+  prisma.inventoryWithdrawalV2
+) as Prisma.InventoryWithdrawalV2Delegate;

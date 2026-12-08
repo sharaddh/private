@@ -45,7 +45,10 @@ export default function Bills() {
   }, [fetchBills, fetchSettings]);
 
   function resolveCustomer(bill: Bill): ResolvedCustomer {
-    return bill.customer || (typeof bill.customerId === 'object' && bill.customerId ? bill.customerId : null);
+    return (
+      bill.customer ||
+      (typeof bill.customerId === 'object' && bill.customerId ? bill.customerId : null)
+    );
   }
 
   function handleThermalPrint(bill: Bill) {

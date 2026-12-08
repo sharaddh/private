@@ -61,9 +61,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     const active = sidebarMenu.find((m) =>
       m.path === '/' ? path === '/' : path.startsWith(m.path)
     );
-    document.title = active
-      ? `Warehouse — ${active.label}`
-      : 'Warehouse - KMJ Optical';
+    document.title = active ? `Warehouse — ${active.label}` : 'Warehouse - KMJ Optical';
   }, [location.pathname]);
 
   const isAuthPage = location.pathname === '/login';
@@ -232,7 +230,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${coatingColor(headerCoating).dot}`}
                   />
-                  <span className={`text-caption-bold truncate ${coatingColor(headerCoating).text}`}>
+                  <span
+                    className={`text-caption-bold truncate ${coatingColor(headerCoating).text}`}
+                  >
                     {headerCoating}
                   </span>
                 </span>

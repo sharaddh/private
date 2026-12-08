@@ -125,9 +125,12 @@ export default function Customers(): React.JSX.Element {
   const { uiT } = useTranslate();
   const [recalculating, setRecalculating] = useState<boolean>(false);
   const [detailMap, setDetailMap] = useState<Record<string, CardDetail>>({});
-  const [hover, setHover] = useState<null | { c: Customer; left: number; top: number; width: number }>(
-    null
-  );
+  const [hover, setHover] = useState<null | {
+    c: Customer;
+    left: number;
+    top: number;
+    width: number;
+  }>(null);
   const hoverCloseTimer = useRef<number | null>(null);
   const detailFetching = useRef<Set<string>>(new Set());
 
@@ -144,7 +147,11 @@ export default function Customers(): React.JSX.Element {
       const listOf = (res: unknown): unknown[] => {
         const data = (res as { data?: unknown })?.data;
         if (Array.isArray(data)) return data as unknown[];
-        if (data && typeof data === 'object' && Array.isArray((data as Record<string, unknown>).data))
+        if (
+          data &&
+          typeof data === 'object' &&
+          Array.isArray((data as Record<string, unknown>).data)
+        )
           return ((data as Record<string, unknown>).data as unknown[]) || [];
         return [];
       };
@@ -260,8 +267,8 @@ export default function Customers(): React.JSX.Element {
       age: '',
       gender: '',
       tags: '',
-    isAyushman: false,
-    abhaNumber: '',
+      isAyushman: false,
+      abhaNumber: '',
     });
     setShowForm(true);
     setError('');
@@ -279,8 +286,8 @@ export default function Customers(): React.JSX.Element {
       age: c.age?.toString() || '',
       gender: c.gender || '',
       tags: c.tags?.join(', ') || '',
-        isAyushman: c.isAyushman || false,
-        abhaNumber: c.abhaNumber || '',
+      isAyushman: c.isAyushman || false,
+      abhaNumber: c.abhaNumber || '',
     });
     setShowForm(true);
     setError('');
@@ -444,12 +451,18 @@ export default function Customers(): React.JSX.Element {
           <h3 className="text-lg font-bold text-th-text mb-1">
             {searchQuery
               ? uiT('No customers found', 'αñòαÑïαñê αñùαÑìαñ░αñ╛αñ╣αñò αñ¿αñ╣αÑÇαñé αñ«αñ┐αñ▓αñ╛')
-              : uiT('No customers yet', 'αñàαñ¡αÑÇ αññαñò αñòαÑïαñê αñùαÑìαñ░αñ╛αñ╣αñò αñ¿αñ╣αÑÇαñé')}
+              : uiT(
+                  'No customers yet',
+                  'αñàαñ¡αÑÇ αññαñò αñòαÑïαñê αñùαÑìαñ░αñ╛αñ╣αñò αñ¿αñ╣αÑÇαñé'
+                )}
           </h3>
           <p className="text-sm text-th-secondary mb-5">
             {searchQuery
               ? `${uiT('No results matching', 'αñòαÑïαñê αñ¬αñ░αñ┐αñúαñ╛αñ« αñ«αÑçαñ▓ αñ¿αñ╣αÑÇαñé αñûαñ╛ αñ░αñ╣αñ╛')} "${searchQuery}"`
-              : uiT('Start by adding your first customer.', 'αñàαñ¬αñ¿αñ╛ αñ¬αñ╣αñ▓αñ╛ αñùαÑìαñ░αñ╛αñ╣αñò αñ£αÑïαñíαñ╝αñòαñ░ αñ╢αÑüαñ░αÑé αñòαñ░αÑçαñéαÑñ')}
+              : uiT(
+                  'Start by adding your first customer.',
+                  'αñàαñ¬αñ¿αñ╛ αñ¬αñ╣αñ▓αñ╛ αñùαÑìαñ░αñ╛αñ╣αñò αñ£αÑïαñíαñ╝αñòαñ░ αñ╢αÑüαñ░αÑé αñòαñ░αÑçαñéαÑñ'
+                )}
           </p>
           <button
             onClick={openCreate}
@@ -467,8 +480,7 @@ export default function Customers(): React.JSX.Element {
             {list.map((c: Customer) => {
               const d = detailMap[c._id];
               const lastRx = d?.prescriptions?.[0] as
-                | (Prescription & { _id?: string; createdAt?: string })
-                | undefined;
+                (Prescription & { _id?: string; createdAt?: string }) | undefined;
               const rxText = lastRx
                 ? rxSummary(lastRx)
                 : d?.loading
@@ -503,7 +515,9 @@ export default function Customers(): React.JSX.Element {
 
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
-                            <h3 className="font-semibold text-sm text-th-text truncate">{c.name}</h3>
+                            <h3 className="font-semibold text-sm text-th-text truncate">
+                              {c.name}
+                            </h3>
                             {c.isAyushman && (
                               <span className="px-1.5 py-0.5 bg-[#1ed760]/15 text-[#1ed760] rounded-md text-[11px] font-bold shrink-0">
                                 ABHA
@@ -861,221 +875,246 @@ export default function Customers(): React.JSX.Element {
               className="bg-th-surface rounded-lg w-full max-w-2xl max-h-[90vh] flex flex-col shadow-xl"
               onClick={(e: React.MouseEvent) => e.stopPropagation()}
             >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-th-border">
-              <h3 className="text-base font-bold text-th-text">
-                {editing ? uiT('Edit', 'αñ╕αñéαñ¬αñ╛αñªαñ┐αññ αñòαñ░αÑçαñé') : uiT('Add Customer', 'αñùαÑìαñ░αñ╛αñ╣αñò αñ£αÑïαñíαñ╝αÑçαñé')}
-              </h3>
-              <button
-                onClick={() => setShowForm(false)}
-                className="p-1.5 hover:bg-th-elevated rounded-full text-th-secondary hover:text-th-text transition-colors"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto scrollbar-none p-6">
-              {error && (
-                <div className="bg-red-500/10 border border-red-500/20 text-red-300 px-3 py-2.5 rounded-lg text-sm mb-3">
-                  {error}
-                </div>
-              )}
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="bg-th-elevated rounded-lg p-4">
-                  <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                    <UserPlus size={14} className="text-[#1ed760]" />{' '}
-                    {uiT('Personal Info', 'αñ╡αÑìαñ»αñòαÑìαññαñ┐αñùαññ αñ£αñ╛αñ¿αñòαñ╛αñ░αÑÇ')}
-                  </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                        {uiT('Name', 'αñ¿αñ╛αñ«')} *
-                      </label>
-                      <SmartSuggestInput
-                        className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                        value={form.name}
-                        onChange={(value) => setForm({ ...form, name: value })}
-                        suggestions={customerNameSuggestions}
-                        loading={customerNamesLoading}
-                        required
-                        aria-label={uiT('Customer name', 'ग्राहक का नाम')}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                        {uiT('Age', 'αñåαñ»αÑü')}
-                      </label>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        value={form.age}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                          setForm({ ...form, age: e.target.value })
-                        }
-                        aria-label={uiT('Customer age', 'αñùαÑìαñ░αñ╛αñ╣αñò αñòαÑÇ αñåαñ»αÑü')}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                        {uiT('Gender', 'αñ▓αñ┐αñéαñù')}
-                      </label>
-                      <select
-                        className="w-full bg-th-hover text-th-text px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                        value={form.gender}
-                        onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                          setForm({ ...form, gender: e.target.value })
-                        }
-                        aria-label={uiT('Customer gender', 'αñùαÑìαñ░αñ╛αñ╣αñò αñòαñ╛ αñ▓αñ┐αñéαñù')}
-                      >
-                        <option value="">{uiT('Select', 'αñÜαÑüαñ¿αÑçαñé')}</option>
-                        <option value="Male">{uiT('Male', 'αñ¬αÑüαñ░αÑüαñ╖')}</option>
-                        <option value="Female">{uiT('Female', 'αñ«αñ╣αñ┐αñ▓αñ╛')}</option>
-                        <option value="Other">{uiT('Other', 'αñàαñ¿αÑìαñ»')}</option>
-                      </select>
+              <div className="flex items-center justify-between px-6 py-4 border-b border-th-border">
+                <h3 className="text-base font-bold text-th-text">
+                  {editing
+                    ? uiT('Edit', 'αñ╕αñéαñ¬αñ╛αñªαñ┐αññ αñòαñ░αÑçαñé')
+                    : uiT('Add Customer', 'αñùαÑìαñ░αñ╛αñ╣αñò αñ£αÑïαñíαñ╝αÑçαñé')}
+                </h3>
+                <button
+                  onClick={() => setShowForm(false)}
+                  className="p-1.5 hover:bg-th-elevated rounded-full text-th-secondary hover:text-th-text transition-colors"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto scrollbar-none p-6">
+                {error && (
+                  <div className="bg-red-500/10 border border-red-500/20 text-red-300 px-3 py-2.5 rounded-lg text-sm mb-3">
+                    {error}
+                  </div>
+                )}
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div className="bg-th-elevated rounded-lg p-4">
+                    <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                      <UserPlus size={14} className="text-[#1ed760]" />{' '}
+                      {uiT('Personal Info', 'αñ╡αÑìαñ»αñòαÑìαññαñ┐αñùαññ αñ£αñ╛αñ¿αñòαñ╛αñ░αÑÇ')}
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
+                          {uiT('Name', 'αñ¿αñ╛αñ«')} *
+                        </label>
+                        <SmartSuggestInput
+                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                          value={form.name}
+                          onChange={(value) => setForm({ ...form, name: value })}
+                          suggestions={customerNameSuggestions}
+                          loading={customerNamesLoading}
+                          required
+                          aria-label={uiT('Customer name', 'ग्राहक का नाम')}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
+                          {uiT('Age', 'αñåαñ»αÑü')}
+                        </label>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                          value={form.age}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                            setForm({ ...form, age: e.target.value })
+                          }
+                          aria-label={uiT('Customer age', 'αñùαÑìαñ░αñ╛αñ╣αñò αñòαÑÇ αñåαñ»αÑü')}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
+                          {uiT('Gender', 'αñ▓αñ┐αñéαñù')}
+                        </label>
+                        <select
+                          className="w-full bg-th-hover text-th-text px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                          value={form.gender}
+                          onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                            setForm({ ...form, gender: e.target.value })
+                          }
+                          aria-label={uiT(
+                            'Customer gender',
+                            'αñùαÑìαñ░αñ╛αñ╣αñò αñòαñ╛ αñ▓αñ┐αñéαñù'
+                          )}
+                        >
+                          <option value="">{uiT('Select', 'αñÜαÑüαñ¿αÑçαñé')}</option>
+                          <option value="Male">{uiT('Male', 'αñ¬αÑüαñ░αÑüαñ╖')}</option>
+                          <option value="Female">{uiT('Female', 'αñ«αñ╣αñ┐αñ▓αñ╛')}</option>
+                          <option value="Other">{uiT('Other', 'αñàαñ¿αÑìαñ»')}</option>
+                        </select>
+                      </div>
                     </div>
                   </div>
-                </div>
-
-                <div className="bg-th-elevated rounded-lg p-4">
-                  <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                    <Phone size={14} className="text-[#1ed760]" /> {uiT('Contact', 'αñ╕αñéαñ¬αñ░αÑìαñò')}
-                  </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                        {uiT('Mobile', 'αñ«αÑïαñ¼αñ╛αñçαñ▓')} *
-                      </label>
-                      <input
-                        className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                        value={form.mobile}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                          setForm({ ...form, mobile: e.target.value })
-                        }
-                        aria-label={uiT('Mobile number', 'αñ«αÑïαñ¼αñ╛αñçαñ▓ αñ¿αñéαñ¼αñ░')}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                        {uiT('Alt Mobile', 'αñ╡αÑêαñòαñ▓αÑìαñ¬αñ┐αñò αñ«αÑïαñ¼αñ╛αñçαñ▓')}
-                      </label>
-                      <input
-                        className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                        value={form.alternateMobile}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                          setForm({ ...form, alternateMobile: e.target.value })
-                        }
-                        aria-label={uiT('Alternate mobile number', 'αñ╡αÑêαñòαñ▓αÑìαñ¬αñ┐αñò αñ«αÑïαñ¼αñ╛αñçαñ▓ αñ¿αñéαñ¼αñ░')}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                        {uiT('Email', 'αñêαñ«αÑçαñ▓')}
-                      </label>
-                      <input
-                        type="email"
-                        className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                        value={form.email}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                          setForm({ ...form, email: e.target.value })
-                        }
-                        aria-label={uiT('Email address', 'αñêαñ«αÑçαñ▓ αñ¬αññαñ╛')}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-th-elevated rounded-lg p-4">
-                  <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                    <MapPin size={14} className="text-[#1ed760]" /> {uiT('Address', 'αñ¬αññαñ╛')}
-                  </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div className="md:col-span-2">
-                      <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                        {uiT('Address', 'αñ¬αññαñ╛')}
-                      </label>
-                      <textarea
-                        className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                        rows={2}
-                        value={form.address}
-                        onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
-                          setForm({ ...form, address: e.target.value })
-                        }
-                        aria-label={uiT('Address', 'αñ¬αññαñ╛')}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                        {uiT('City', 'αñ╢αñ╣αñ░')}
-                      </label>
-                      <SmartSuggestInput
-                        className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                        value={form.city}
-                        onChange={(value) => setForm({ ...form, city: value })}
-                        suggestions={citySuggestions}
-                        loading={citiesLoading}
-                        showOnEmpty
-                        maxSuggestions={12}
-                        aria-label={uiT('City', 'शहर')}
-                      />
+                  <div className="bg-th-elevated rounded-lg p-4">
+                    <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                      <Phone size={14} className="text-[#1ed760]" />{' '}
+                      {uiT('Contact', 'αñ╕αñéαñ¬αñ░αÑìαñò')}
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
+                          {uiT('Mobile', 'αñ«αÑïαñ¼αñ╛αñçαñ▓')} *
+                        </label>
+                        <input
+                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                          value={form.mobile}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                            setForm({ ...form, mobile: e.target.value })
+                          }
+                          aria-label={uiT('Mobile number', 'αñ«αÑïαñ¼αñ╛αñçαñ▓ αñ¿αñéαñ¼αñ░')}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
+                          {uiT('Alt Mobile', 'αñ╡αÑêαñòαñ▓αÑìαñ¬αñ┐αñò αñ«αÑïαñ¼αñ╛αñçαñ▓')}
+                        </label>
+                        <input
+                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                          value={form.alternateMobile}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                            setForm({ ...form, alternateMobile: e.target.value })
+                          }
+                          aria-label={uiT(
+                            'Alternate mobile number',
+                            'αñ╡αÑêαñòαñ▓αÑìαñ¬αñ┐αñò αñ«αÑïαñ¼αñ╛αñçαñ▓ αñ¿αñéαñ¼αñ░'
+                          )}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
+                          {uiT('Email', 'αñêαñ«αÑçαñ▓')}
+                        </label>
+                        <input
+                          type="email"
+                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                          value={form.email}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                            setForm({ ...form, email: e.target.value })
+                          }
+                          aria-label={uiT('Email address', 'αñêαñ«αÑçαñ▓ αñ¬αññαñ╛')}
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
-
-                <div className="bg-th-elevated rounded-lg p-4">
-                  <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                    <Tag size={14} className="text-[#1ed760]" /> {uiT('Tags', 'αñƒαÑêαñù')}
-                  </h3>
-                  <input
-                    className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                    placeholder="tag1, tag2"
-                    value={form.tags}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                      setForm({ ...form, tags: e.target.value })
-                    }
-                    aria-label={uiT('Tags', 'αñƒαÑêαñù')}
-                  />
-                </div>
-
-                <div className="bg-th-elevated rounded-lg p-4">
-                  <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                    <Tag size={14} className="text-[#1ed760]" /> Ayushman Bharat Scheme
-                  </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="flex items-center gap-3">
-                      <input type="checkbox" id="isAyushman" checked={form.isAyushman} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, isAyushman: e.target.checked })} className="w-4 h-4 rounded border-th-border text-[#1ed760] focus:ring-[#1ed760]" />
-                      <label htmlFor="isAyushman" className="text-sm text-th-text font-medium">Ayushman Beneficiary</label>
-                    </div>
-                    <div>
-                      <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">ABHA Number</label>
-                      <input className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow" value={form.abhaNumber} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, abhaNumber: e.target.value })} placeholder="ABHA number" aria-label="ABHA number" />
+                  <div className="bg-th-elevated rounded-lg p-4">
+                    <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                      <MapPin size={14} className="text-[#1ed760]" /> {uiT('Address', 'αñ¬αññαñ╛')}
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="md:col-span-2">
+                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
+                          {uiT('Address', 'αñ¬αññαñ╛')}
+                        </label>
+                        <textarea
+                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                          rows={2}
+                          value={form.address}
+                          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+                            setForm({ ...form, address: e.target.value })
+                          }
+                          aria-label={uiT('Address', 'αñ¬αññαñ╛')}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
+                          {uiT('City', 'αñ╢αñ╣αñ░')}
+                        </label>
+                        <SmartSuggestInput
+                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                          value={form.city}
+                          onChange={(value) => setForm({ ...form, city: value })}
+                          suggestions={citySuggestions}
+                          loading={citiesLoading}
+                          showOnEmpty
+                          maxSuggestions={12}
+                          aria-label={uiT('City', 'शहर')}
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>                <div className="flex justify-end gap-2 pt-3 border-t border-th-border">
-                  <button
-                    type="button"
-                    onClick={() => setShowForm(false)}
-                    className="text-[15px] font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text transition-colors"
-                  >
-                    {uiT('Cancel', 'αñ░αñªαÑìαñª αñòαñ░αÑçαñé')}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isLoading}
-                    className="text-[15px] font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
-                  >
-                    {isLoading
-                      ? uiT('Saving...', 'αñ╕αñ╣αÑçαñ£αñ╛ αñ£αñ╛ αñ░αñ╣αñ╛ αñ╣αÑê...')
-                      : editing
-                        ? uiT('Edit', 'αñ╕αñéαñ¬αñ╛αñªαñ┐αññ αñòαñ░αÑçαñé')
-                        : uiT('Add Customer', 'αñùαÑìαñ░αñ╛αñ╣αñò αñ£αÑïαñíαñ╝αÑçαñé')}
-                  </button>
-                </div>
-              </form>
-            </div>
+                  <div className="bg-th-elevated rounded-lg p-4">
+                    <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                      <Tag size={14} className="text-[#1ed760]" /> {uiT('Tags', 'αñƒαÑêαñù')}
+                    </h3>
+                    <input
+                      className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                      placeholder="tag1, tag2"
+                      value={form.tags}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                        setForm({ ...form, tags: e.target.value })
+                      }
+                      aria-label={uiT('Tags', 'αñƒαÑêαñù')}
+                    />
+                  </div>
+                  <div className="bg-th-elevated rounded-lg p-4">
+                    <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                      <Tag size={14} className="text-[#1ed760]" /> Ayushman Bharat Scheme
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="checkbox"
+                          id="isAyushman"
+                          checked={form.isAyushman}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                            setForm({ ...form, isAyushman: e.target.checked })
+                          }
+                          className="w-4 h-4 rounded border-th-border text-[#1ed760] focus:ring-[#1ed760]"
+                        />
+                        <label htmlFor="isAyushman" className="text-sm text-th-text font-medium">
+                          Ayushman Beneficiary
+                        </label>
+                      </div>
+                      <div>
+                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
+                          ABHA Number
+                        </label>
+                        <input
+                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                          value={form.abhaNumber}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                            setForm({ ...form, abhaNumber: e.target.value })
+                          }
+                          placeholder="ABHA number"
+                          aria-label="ABHA number"
+                        />
+                      </div>
+                    </div>
+                  </div>{' '}
+                  <div className="flex justify-end gap-2 pt-3 border-t border-th-border">
+                    <button
+                      type="button"
+                      onClick={() => setShowForm(false)}
+                      className="text-[15px] font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text transition-colors"
+                    >
+                      {uiT('Cancel', 'αñ░αñªαÑìαñª αñòαñ░αÑçαñé')}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="text-[15px] font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
+                    >
+                      {isLoading
+                        ? uiT('Saving...', 'αñ╕αñ╣αÑçαñ£αñ╛ αñ£αñ╛ αñ░αñ╣αñ╛ αñ╣αÑê...')
+                        : editing
+                          ? uiT('Edit', 'αñ╕αñéαñ¬αñ╛αñªαñ┐αññ αñòαñ░αÑçαñé')
+                          : uiT('Add Customer', 'αñùαÑìαñ░αñ╛αñ╣αñò αñ£αÑïαñíαñ╝αÑçαñé')}
+                    </button>
+                  </div>
+                </form>
+              </div>
             </div>
           </div>,
           document.body
         )}
-
     </div>
   );
 }

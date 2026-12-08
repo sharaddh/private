@@ -4,9 +4,23 @@ import { logger } from "../utils/logger";
 export const CACHE_PREFIX = "route:";
 const DEFAULT_TTL = 60;
 const SCAN_COUNT = 100;
+const LOCK_SUFFIX = ":lock";
+const DEFAULT_LOCK_TTL_MS = 5000;
+
+export const CACHE_TTL = {
+  categories: 3600,
+  productCatalog: 600,
+  customerDetails: 300,
+  dashboardStats: 60,
+  inventorySnapshot: 45,
+  userPermissions: 180,
+  branchContext: 120,
+} as const;
+export type CacheTtlName = keyof typeof CACHE_TTL;
 
 type CacheMetricKind = "HIT" | "MISS" | "BYPASS" | "INVALIDATION" | "ERROR";
-type CacheMetricDetail = "explicit" | "dashboard" | "get" | "set" | "del" | "scan";
+type CacheMetricDetail =
+  "explicit" | "dashboard" | "get" | "set" | "del" | "scan" | "lock" | "wait";
 
 const CACHE_METRIC_KINDS: CacheMetricKind[] = ["HIT", "MISS", "BYPASS", "INVALIDATION", "ERROR"];
 const CACHE_METRIC_DETAILS: CacheMetricDetail[] = [
@@ -16,6 +30,8 @@ const CACHE_METRIC_DETAILS: CacheMetricDetail[] = [
   "set",
   "del",
   "scan",
+  "lock",
+  "wait",
 ];
 const cacheCounters: Record<CacheMetricKind, number> = {
   HIT: 0,
@@ -129,6 +145,89 @@ export async function cacheSet(key: string, data: unknown, ttl = DEFAULT_TTL): P
     await client!.setex(prefixed(key), ttl, value);
   } catch {
     recordCacheMetric("ERROR", "set");
+  }
+}
+
+export async function cacheDelete(key: string): Promise<void> {
+  if (!isConnected()) return;
+  try {
+    await client!.del(prefixed(key));
+  } catch {
+    recordCacheMetric("ERROR", "del");
+  }
+}
+
+function lockKey(key: string): string {
+  return prefixed(`${key}${LOCK_SUFFIX}`);
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Best-effort distributed lock used to prevent a cache stampede when a hot key
+ * expires. Returns false when Redis is unavailable or another process holds it.
+ */
+export async function acquireCacheLock(key: string, ttlMs = DEFAULT_LOCK_TTL_MS): Promise<boolean> {
+  if (!isConnected()) return false;
+  try {
+    const result = await client!.set(lockKey(key), "1", "PX", ttlMs, "NX");
+    return result === "OK";
+  } catch {
+    recordCacheMetric("ERROR", "lock");
+    return false;
+  }
+}
+
+export async function releaseCacheLock(key: string): Promise<void> {
+  if (!isConnected()) return;
+  try {
+    await client!.del(lockKey(key));
+  } catch {
+    recordCacheMetric("ERROR", "del");
+  }
+}
+
+export async function waitForCache<T>(
+  key: string,
+  timeoutMs = 1500,
+  intervalMs = 50
+): Promise<T | null> {
+  if (!isConnected()) return null;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await cacheGet<T>(key);
+    if (value !== null) return value;
+    await sleep(intervalMs);
+  }
+  recordCacheMetric("ERROR", "wait");
+  return null;
+}
+
+export async function cacheGetOrSet<T>(
+  key: string,
+  ttl: number,
+  loader: () => Promise<T>
+): Promise<T> {
+  const cached = await cacheGet<T>(key);
+  if (cached !== null) {
+    recordCacheMetric("HIT");
+    return cached;
+  }
+  recordCacheMetric("MISS");
+  const acquired = await acquireCacheLock(key);
+  if (!acquired) {
+    const ready = await waitForCache<T>(key);
+    if (ready !== null) {
+      recordCacheMetric("HIT");
+      return ready;
+    }
+  }
+  try {
+    const value = await loader();
+    await cacheSet(key, value, ttl);
+    return value;
+  } finally {
+    if (acquired) await releaseCacheLock(key);
   }
 }
 

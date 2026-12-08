@@ -262,6 +262,9 @@ export async function deleteCustomer(id: string): Promise<void> {
       include: { stockItems: true },
     });
     for (const order of orders) {
+      // Cancelled orders already restored their stock when they transitioned.
+      // Restoring again here would inflate inventory.
+      if (order.status === "Cancelled") continue;
       await restoreStockForOrder(order as OrderStockRef, tx as any);
     }
 

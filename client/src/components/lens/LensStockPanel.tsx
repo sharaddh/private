@@ -55,13 +55,7 @@ export default function LensStockPanel({
   );
 }
 
-function LensStockPanelInner({
-  scope,
-  staffMode,
-}: {
-  scope: LensStockScope;
-  staffMode: boolean;
-}) {
+function LensStockPanelInner({ scope, staffMode }: { scope: LensStockScope; staffMode: boolean }) {
   const [items, setItems] = useState<LensStockItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [lensType, setLensType] = useState<TabKey>('sph');

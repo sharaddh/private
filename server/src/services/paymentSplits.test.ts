@@ -227,18 +227,11 @@ describe("normalizeSplits — validation", () => {
   });
 
   it("rejects a non-canonical Hindi mode inside splits", () => {
-    expectAppError(
-      () => normalizeSplits({ splits: [{ mode: "नकद", amount: 100 }] }),
-      400
-    );
+    expectAppError(() => normalizeSplits({ splits: [{ mode: "नकद", amount: 100 }] }), 400);
   });
 
   it("rejects a missing mode inside splits", () => {
-    expectAppError(
-      () => normalizeSplits({ splits: [{ amount: 100 }] as never }),
-      400,
-      /mode/i
-    );
+    expectAppError(() => normalizeSplits({ splits: [{ amount: 100 }] as never }), 400, /mode/i);
   });
 
   it("rejects a negative amount inside splits", () => {

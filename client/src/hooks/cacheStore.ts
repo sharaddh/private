@@ -1,7 +1,10 @@
+import { idbClear, idbDelete, idbDeleteExpired, idbGetAll, idbSet } from './idbCache';
+
 interface CacheEntry<T> {
   data: T;
   timestamp: number;
   ttl?: number;
+  etag?: string;
   promise: Promise<T> | null;
 }
 
@@ -10,8 +13,29 @@ const STORAGE_KEY = '__kmj_spa_cache_v1';
 const MAX_ENTRIES = 80;
 const MAX_TOTAL_JSON_SIZE = 4 * 1024 * 1024;
 const BRANCH_KEY = 'currentBranchId';
+const ACCESS_TOKEN_KEY = 'accessToken';
 
 const store = new Map<string, CacheEntry<unknown>>();
+
+function base64UrlDecode(input: string): string {
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/');
+  return atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, '='));
+}
+
+// Durable (IndexedDB) entries outlive a tab, so keys must be scoped by user as
+// well as branch to avoid serving one account's snapshots to another account
+// that later signs in on the same browser.
+function cacheOwner(): string {
+  try {
+    const token = localStorage.getItem(ACCESS_TOKEN_KEY);
+    const part = token?.split('.')[1];
+    if (!part) return 'anon';
+    const payload = JSON.parse(base64UrlDecode(part)) as { sub?: string };
+    return payload.sub || 'anon';
+  } catch {
+    return 'anon';
+  }
+}
 
 // Cache entries are scoped to the active branch. Without this, a switch to
 // another branch in the same browser would keep serving the previous branch's
@@ -24,8 +48,8 @@ function currentBranchId(): string {
   }
 }
 
-function scopedKey(key: string, branchId = currentBranchId()): string {
-  return `${branchId || 'default'}:${key}`;
+function scopedKey(key: string, branchId = currentBranchId(), owner = cacheOwner()): string {
+  return `${owner}:${branchId || 'default'}:${key}`;
 }
 
 function isExpired(entry: CacheEntry<unknown>, customTtl?: number): boolean {
@@ -37,10 +61,18 @@ function hydrate(): void {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return;
-    const parsed = JSON.parse(raw) as Record<string, { data: unknown; timestamp: number }>;
+    const parsed = JSON.parse(raw) as Record<
+      string,
+      { data: unknown; timestamp: number; etag?: string }
+    >;
     for (const [key, entry] of Object.entries(parsed)) {
       if (entry && typeof entry.timestamp === 'number') {
-        store.set(key, { data: entry.data, timestamp: entry.timestamp, promise: null });
+        store.set(key, {
+          data: entry.data,
+          timestamp: entry.timestamp,
+          etag: entry.etag,
+          promise: null,
+        });
       }
     }
   } catch {
@@ -64,9 +96,11 @@ function persist(): void {
       }
     }
 
-    const out: Record<string, { data: unknown; timestamp: number }> = {};
+    const out: Record<string, { data: unknown; timestamp: number; etag?: string }> = {};
     store.forEach((entry, key) => {
-      if (!entry.promise) out[key] = { data: entry.data, timestamp: entry.timestamp };
+      if (!entry.promise) {
+        out[key] = { data: entry.data, timestamp: entry.timestamp, etag: entry.etag };
+      }
     });
 
     let json = JSON.stringify(out);
@@ -94,25 +128,100 @@ function persist(): void {
 export function getCacheSnapshot<T>(
   key: string,
   customTtl?: number
-): { data: T | null; exists: boolean; expired: boolean } {
+): { data: T | null; exists: boolean; expired: boolean; etag?: string } {
   const entry = store.get(scopedKey(key)) as CacheEntry<T> | undefined;
   if (!entry) return { data: null, exists: false, expired: false };
-  return { data: entry.data, exists: true, expired: isExpired(entry, customTtl) };
+  return {
+    data: entry.data,
+    exists: true,
+    expired: isExpired(entry, customTtl),
+    etag: entry.etag,
+  };
 }
 
-export function setCache<T>(key: string, data: T, ttl?: number, branchId?: string): void {
-  store.set(scopedKey(key, branchId), { data, timestamp: Date.now(), ttl, promise: null });
+export function setCache<T>(
+  key: string,
+  data: T,
+  ttl?: number,
+  branchId?: string,
+  etag?: string
+): void {
+  const scoped = scopedKey(key, branchId);
+  const timestamp = Date.now();
+  store.set(scoped, { data, timestamp, ttl, etag, promise: null });
   persist();
+  void idbSet({ key: scoped, data, timestamp, ttl, etag }).catch(() => {});
 }
 
 export function invalidateCache(key: string): void {
-  store.delete(scopedKey(key));
+  const scoped = scopedKey(key);
+  store.delete(scoped);
   persist();
+  void idbDelete(scoped).catch(() => {});
+}
+
+/**
+ * Evicts every cached path (any query string) that starts with `prefix` for
+ * the active branch. Used by the sync engine so one changed entity only drops
+ * the affected route caches instead of the whole browser cache.
+ */
+export function invalidateCacheByPath(prefix: string): number {
+  const owner = cacheOwner();
+  const branch = currentBranchId() || 'default';
+  const needle = `${owner}:${branch}:${prefix}`;
+  const keys = [...store.keys()].filter((key) => key.startsWith(needle));
+  for (const key of keys) {
+    store.delete(key);
+    void idbDelete(key).catch(() => {});
+  }
+  if (keys.length > 0) persist();
+  return keys.length;
 }
 
 export function clearAllCache(): void {
   store.clear();
   persist();
+  void idbClear().catch(() => {});
+}
+
+/**
+ * Rehydrates the durable IndexedDB layer into the in-memory store. Called once
+ * during bootstrap so the first render can serve cached snapshots before the
+ * network round trip completes.
+ */
+export async function hydrateFromIdb(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    await idbDeleteExpired();
+    const records = await idbGetAll();
+    if (records.length === 0) return;
+
+    records.sort((a, b) => a.timestamp - b.timestamp);
+    for (const record of records) {
+      if (!record || typeof record.timestamp !== 'number') continue;
+      const existing = store.get(record.key);
+      if (existing && existing.timestamp >= record.timestamp) continue;
+      store.set(record.key, {
+        data: record.data,
+        timestamp: record.timestamp,
+        ttl: record.ttl,
+        etag: record.etag,
+        promise: null,
+      });
+    }
+
+    if (store.size > MAX_ENTRIES) {
+      const sorted = [...store.entries()]
+        .filter(([, entry]) => !entry.promise)
+        .sort((a, b) => a[1].timestamp - b[1].timestamp);
+      while (store.size > MAX_ENTRIES && sorted.length > 0) {
+        const oldest = sorted.shift();
+        if (oldest) store.delete(oldest[0]);
+      }
+    }
+  } catch {
+    /* IndexedDB unavailable or blocked — memory cache still works */
+  }
 }
 
 hydrate();

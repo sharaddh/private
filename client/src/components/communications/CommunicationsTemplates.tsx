@@ -201,11 +201,16 @@ export default function CommunicationsTemplates() {
 
       <div className="grid grid-cols-1 gap-3">
         {templates.map((template) => (
-          <div key={template.id} className="card flex flex-col gap-3 p-4 md:flex-row md:items-center">
+          <div
+            key={template.id}
+            className="card flex flex-col gap-3 p-4 md:flex-row md:items-center"
+          >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-sm font-medium">{template.eventKey}</span>
-                <span className={`rounded-full px-2 py-0.5 text-xs ${statusClasses(template.localStatus)}`}>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs ${statusClasses(template.localStatus)}`}
+                >
                   {STATUS_LABELS[template.localStatus] || template.localStatus}
                 </span>
                 <span className="rounded-full bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
@@ -229,10 +234,7 @@ export default function CommunicationsTemplates() {
                   <CheckCircle size={16} /> Mark approved
                 </button>
               )}
-              <button
-                className="btn btn-ghost btn-sm"
-                onClick={() => setForm(toForm(template))}
-              >
+              <button className="btn btn-ghost btn-sm" onClick={() => setForm(toForm(template))}>
                 <Pencil size={16} /> Edit
               </button>
             </div>
@@ -257,9 +259,7 @@ export default function CommunicationsTemplates() {
                 <input
                   className="input-field"
                   value={form.metaTemplateName}
-                  onChange={(event) =>
-                    setForm({ ...form, metaTemplateName: event.target.value })
-                  }
+                  onChange={(event) => setForm({ ...form, metaTemplateName: event.target.value })}
                 />
               </label>
               <label className="block text-sm">
@@ -372,4 +372,3 @@ export default function CommunicationsTemplates() {
     </div>
   );
 }
-

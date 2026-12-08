@@ -30,6 +30,15 @@ dist-ssr
 **/.env.local
 **/.env.*.local
 
+# Production environment files (may contain secrets).
+# client/.env.production and warehouse/.env.production are intentionally
+# committed (they only hold empty, non-secret defaults), but any new
+# production env file should stay out of Git.
+**/.env.production
+**/.env.production.*
+**/.env.*.production
+**/.env.production.local
+
 # WhatsApp auth
 .wwebjs_auth/
 .wwebjs_cache/
@@ -81,3 +90,20 @@ opencode-skills/
 
 # Local design review server state (not part of the repo)
 .opencode/brainstorm/visual/state/
+
+# Python bytecode (relay-server/dh-p2p) and relay runtime state
+__pycache__/
+*.pyc
+relay-server/.state/
+
+# Database backup artifacts and keys
+backup/.env.backup
+backup/.env
+backup/keys/
+backup/work/
+backup/tmp/
+backup/**/*.dump
+backup/**/*.dump.age
+backup/**/*.sha256
+backup/**/*.log
+backup/restore-drill-verify.txt

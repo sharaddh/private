@@ -31,15 +31,13 @@ export const SalesDashboardCard = ({ d, uiT }: { d: any; uiT: any }) => {
 
   return (
     <div className="group relative overflow-hidden rounded-2xl border border-white/20 bg-gradient-to-br from-violet-600/90 via-violet-700 to-indigo-900 p-4 sm:p-6 text-white shadow-xl backdrop-blur-md transition-all duration-500 hover:border-white/30 hover:shadow-2xl hover:shadow-violet-900/40">
-      
       {/* Dynamic Glow Overlay on Card Hover */}
       <div className="pointer-events-none absolute -inset-full bg-[radial-gradient(circle_at_50%_120%,rgba(120,119,198,0.3),rgba(255,255,255,0))] opacity-0 transition-opacity duration-700 group-hover:opacity-100" />
-      
+
       {/* Background Decorative Gradient Light */}
       <div className="pointer-events-none absolute -top-24 -right-24 h-60 w-60 rounded-full bg-emerald-500/10 blur-3xl transition-all duration-700 group-hover:bg-emerald-400/20" />
 
       <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-        
         {/* Metrics Grid */}
         <div className="grid grid-cols-2 gap-3 sm:flex sm:items-center sm:gap-2 md:gap-4">
           {metrics.map((metric, idx) => {
@@ -48,15 +46,17 @@ export const SalesDashboardCard = ({ d, uiT }: { d: any; uiT: any }) => {
               <React.Fragment key={idx}>
                 <div className="group/item relative flex-1 overflow-hidden rounded-xl bg-white/5 p-3 sm:p-4 backdrop-blur-sm border border-white/10 transition-all duration-300 hover:-translate-y-1 hover:bg-white/10 hover:border-white/20 hover:shadow-lg">
                   {/* Subtle hover gradient wash per metric */}
-                  <div className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${metric.accent} opacity-0 transition-opacity duration-300 group-hover/item:opacity-100`} />
-                  
+                  <div
+                    className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${metric.accent} opacity-0 transition-opacity duration-300 group-hover/item:opacity-100`}
+                  />
+
                   <div className="relative z-10 flex items-center justify-between">
                     <p className="text-[10px] sm:text-[12px] font-semibold uppercase tracking-wider text-violet-200/80">
                       {metric.label}
                     </p>
                     <Icon className="h-3.5 w-3.5 text-violet-300/60 transition-transform duration-300 group-hover/item:scale-110 group-hover/item:text-white" />
                   </div>
-                  
+
                   <p className="relative z-10 mt-1 text-lg sm:text-2xl font-bold tracking-tight text-white">
                     {metric.value}
                   </p>
@@ -85,7 +85,6 @@ export const SalesDashboardCard = ({ d, uiT }: { d: any; uiT: any }) => {
             </span>
           </div>
         </div>
-
       </div>
     </div>
   );

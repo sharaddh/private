@@ -23,7 +23,8 @@ export default function AnimatedCounter({
     if (targetStr === shownRef.current) return;
     shownRef.current = targetStr;
 
-    const targetNum = typeof value === 'number' ? value : parseFloat(targetStr.replace(/[^0-9.-]/g, ''));
+    const targetNum =
+      typeof value === 'number' ? value : parseFloat(targetStr.replace(/[^0-9.-]/g, ''));
     const startStr = display;
     const startNum = parseFloat(startStr.replace(/[^0-9.-]/g, '')) || 0;
 

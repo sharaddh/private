@@ -20,4 +20,6 @@ const InventoryCountSessionSchemaObj = new Schema(
 );
 
 export const InventoryCountSessionSchema = InventoryCountSessionSchemaObj;
-export const InventoryCountSession = scoped(prisma.inventoryCountSession) as Prisma.InventoryCountSessionDelegate;
+export const InventoryCountSession = scoped(
+  prisma.inventoryCountSession
+) as Prisma.InventoryCountSessionDelegate;

@@ -113,7 +113,7 @@ const CompoundLensCard = memo(function CompoundLensCard({
   atMax,
   onAdd,
   onRemove,
-  }: {
+}: {
   powerKey: string;
   qty: number;
   inCart: boolean;
@@ -446,39 +446,39 @@ const CompoundView = memo(function CompoundView({
                             cylNeg ? g.label === 'Negative SPH' : g.label === 'Positive SPH'
                           )
                           .map((sphGroup) => (
-                          <div key={sphGroup.label}>
-                            <div className="text-body font-bold uppercase tracking-wider mb-2 px-1 text-th-muted">
-                              {sphGroup.label}
+                            <div key={sphGroup.label}>
+                              <div className="text-body font-bold uppercase tracking-wider mb-2 px-1 text-th-muted">
+                                {sphGroup.label}
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-1.5 sm:gap-2">
+                                {sphGroup.values.map((sph) => {
+                                  const key = `${sph}|${cyl}`;
+                                  const qty = quantities[key] || 0;
+                                  const inCart = isInCart(coating, 'compound', key);
+                                  const cartQty = getItemQty(coating, 'compound', key);
+                                  const atMax = qty <= 0 || cartQty >= qty;
+                                  return (
+                                    <CompoundLensCard
+                                      key={key}
+                                      powerKey={key}
+                                      qty={qty}
+                                      inCart={inCart}
+                                      cartQty={cartQty}
+                                      atMax={atMax}
+                                      onAdd={(e) => {
+                                        const stockQty = quantities[key] || 0;
+                                        const currentCartQty = getItemQty(coating, 'compound', key);
+                                        if (stockQty <= 0 || currentCartQty >= stockQty) return;
+                                        addToCart(coating, 'compound', key, 1);
+                                        flyToCart(e.currentTarget);
+                                      }}
+                                      onRemove={() => removeByDetails(coating, 'compound', key)}
+                                    />
+                                  );
+                                })}
+                              </div>
                             </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-1.5 sm:gap-2">
-                              {sphGroup.values.map((sph) => {
-                                const key = `${sph}|${cyl}`;
-                                const qty = quantities[key] || 0;
-                                const inCart = isInCart(coating, 'compound', key);
-                                const cartQty = getItemQty(coating, 'compound', key);
-                                const atMax = qty <= 0 || cartQty >= qty;
-                                return (
-                                  <CompoundLensCard
-                                    key={key}
-                                    powerKey={key}
-                                    qty={qty}
-                                    inCart={inCart}
-                                    cartQty={cartQty}
-                                    atMax={atMax}
-                                    onAdd={(e) => {
-                                      const stockQty = quantities[key] || 0;
-                                      const currentCartQty = getItemQty(coating, 'compound', key);
-                                      if (stockQty <= 0 || currentCartQty >= stockQty) return;
-                                      addToCart(coating, 'compound', key, 1);
-                                      flyToCart(e.currentTarget);
-                                    }}
-                                    onRemove={() => removeByDetails(coating, 'compound', key)}
-                                  />
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ))}
+                          ))}
                       </div>
                     )}
                   </div>
@@ -547,10 +547,7 @@ export default function LensStock() {
         <div className="lg:hidden space-y-2.5">
           <div className="flex gap-2 overflow-x-auto">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div
-                key={i}
-                className="w-28 h-14 rounded-xl bg-th-hover animate-pulse shrink-0"
-              />
+              <div key={i} className="w-28 h-14 rounded-xl bg-th-hover animate-pulse shrink-0" />
             ))}
           </div>
           <div className="flex gap-1 bg-th-elevated rounded-pill p-0.5">
@@ -744,7 +741,6 @@ export default function LensStock() {
           )}
         </div>
       </div>
-
-      </div>
+    </div>
   );
 }

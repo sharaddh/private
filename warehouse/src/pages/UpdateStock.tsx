@@ -203,7 +203,14 @@ export default function UpdateStock() {
     } else {
       toast(res.message || 'Failed to update coating', 'error');
     }
-  }, [selectedItem, mobileRenameName, mobileRenamePriceNeg, mobileRenamePricePos, toast, handleGridUpdate]);
+  }, [
+    selectedItem,
+    mobileRenameName,
+    mobileRenamePriceNeg,
+    mobileRenamePricePos,
+    toast,
+    handleGridUpdate,
+  ]);
 
   const handleMobileDelete = useCallback(
     (item: LensStockItem) => {
@@ -407,69 +414,69 @@ export default function UpdateStock() {
           </div>
         ) : (
           <div className="space-y-2">
-          <div className="flex gap-2 overflow-x-auto scrollbar-thin pb-1">
-            {items.map((item) => {
-              const total = getTotalQty(item);
-              const isSelected = item._id === selectedId;
-              return (
-                <button
-                  key={item._id}
-                  onClick={() => setSelectedId(item._id)}
-                  className={`shrink-0 flex flex-col items-center justify-center gap-1 px-3 py-2.5 min-w-[96px] rounded-xl border transition-all ${
-                    isSelected
-                      ? 'bg-primary-500/10 border-primary-500/30 ring-1 ring-primary-500/10'
-                      : 'border-th-border hover:border-th-border-med bg-th-surface'
-                  }`}
-                >
-                  <span
-                    className={`text-small font-bold w-full text-center leading-snug ${isSelected ? 'text-th-text' : 'text-th-secondary'}`}
+            <div className="flex gap-2 overflow-x-auto scrollbar-thin pb-1">
+              {items.map((item) => {
+                const total = getTotalQty(item);
+                const isSelected = item._id === selectedId;
+                return (
+                  <button
+                    key={item._id}
+                    onClick={() => setSelectedId(item._id)}
+                    className={`shrink-0 flex flex-col items-center justify-center gap-1 px-3 py-2.5 min-w-[96px] rounded-xl border transition-all ${
+                      isSelected
+                        ? 'bg-primary-500/10 border-primary-500/30 ring-1 ring-primary-500/10'
+                        : 'border-th-border hover:border-th-border-med bg-th-surface'
+                    }`}
                   >
-                    {item.coating}
-                  </span>
-                  <span
-                    className={`text-small font-medium ${total > 0 ? 'text-primary-500' : 'text-th-muted'}`}
-                  >
-                    {total > 0 ? `${fmtPairs(total)} in stock` : 'Empty'}
-                  </span>
-                  <span className="text-small font-bold text-th-muted">
-                    {item.priceNeg || item.pricePos
-                      ? `−${formatCurrency(item.priceNeg ?? 0)}/+${formatCurrency(item.pricePos ?? 0)}`
-                      : 'Free'}
-                  </span>
-                </button>
-              );
-            })}
-            <button
-              onClick={() => {
-                setMobileAdding(true);
-                setMobileNewName('');
-                setMobileNewPriceNeg('');
-                setMobileNewPricePos('');
-              }}
-              className="shrink-0 flex flex-col items-center justify-center gap-1 px-3 py-2.5 min-w-[96px] rounded-xl border border-dashed border-th-border hover:border-primary-500/50 bg-th-surface hover:bg-primary-500/5 transition-all"
-            >
-              <Plus size={20} className="text-primary-500" />
-              <span className="text-small font-bold text-th-muted">Add</span>
-            </button>
-          </div>
-          {selectedItem && (
-            <div className="flex items-center gap-2">
+                    <span
+                      className={`text-small font-bold w-full text-center leading-snug ${isSelected ? 'text-th-text' : 'text-th-secondary'}`}
+                    >
+                      {item.coating}
+                    </span>
+                    <span
+                      className={`text-small font-medium ${total > 0 ? 'text-primary-500' : 'text-th-muted'}`}
+                    >
+                      {total > 0 ? `${fmtPairs(total)} in stock` : 'Empty'}
+                    </span>
+                    <span className="text-small font-bold text-th-muted">
+                      {item.priceNeg || item.pricePos
+                        ? `−${formatCurrency(item.priceNeg ?? 0)}/+${formatCurrency(item.pricePos ?? 0)}`
+                        : 'Free'}
+                    </span>
+                  </button>
+                );
+              })}
               <button
-                onClick={startMobileRename}
-                className="flex items-center justify-center gap-1.5 flex-1 px-3.5 py-2.5 rounded-xl bg-th-elevated text-th-text hover:bg-th-elevated/80 text-small-bold active:scale-95 transition-all"
+                onClick={() => {
+                  setMobileAdding(true);
+                  setMobileNewName('');
+                  setMobileNewPriceNeg('');
+                  setMobileNewPricePos('');
+                }}
+                className="shrink-0 flex flex-col items-center justify-center gap-1 px-3 py-2.5 min-w-[96px] rounded-xl border border-dashed border-th-border hover:border-primary-500/50 bg-th-surface hover:bg-primary-500/5 transition-all"
               >
-                <Pencil size={15} />
-                Rename
-              </button>
-              <button
-                onClick={() => handleMobileDelete(selectedItem)}
-                className="flex items-center justify-center gap-1.5 flex-1 px-3.5 py-2.5 rounded-xl bg-negative/10 text-negative hover:bg-negative/20 text-small-bold active:scale-95 transition-all"
-              >
-                <Trash2 size={15} />
-                Delete
+                <Plus size={20} className="text-primary-500" />
+                <span className="text-small font-bold text-th-muted">Add</span>
               </button>
             </div>
-          )}
+            {selectedItem && (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={startMobileRename}
+                  className="flex items-center justify-center gap-1.5 flex-1 px-3.5 py-2.5 rounded-xl bg-th-elevated text-th-text hover:bg-th-elevated/80 text-small-bold active:scale-95 transition-all"
+                >
+                  <Pencil size={15} />
+                  Rename
+                </button>
+                <button
+                  onClick={() => handleMobileDelete(selectedItem)}
+                  className="flex items-center justify-center gap-1.5 flex-1 px-3.5 py-2.5 rounded-xl bg-negative/10 text-negative hover:bg-negative/20 text-small-bold active:scale-95 transition-all"
+                >
+                  <Trash2 size={15} />
+                  Delete
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -98,7 +98,9 @@ export async function getStatus(branchId: string) {
           failedAt: { gte: startOfDay },
         },
       }),
-      prisma.whatsAppOutbox.count({ where: { branchId, status: { in: ["pending", "processing"] } } }),
+      prisma.whatsAppOutbox.count({
+        where: { branchId, status: { in: ["pending", "processing"] } },
+      }),
       prisma.whatsAppOutbox.count({ where: { branchId, status: "failed" } }),
       prisma.whatsAppOutbox.findFirst({
         where: { branchId, status: "failed" },
@@ -115,7 +117,11 @@ export async function getStatus(branchId: string) {
     effectiveSendEnabled:
       cfg.sendEnabled && settings.sendEnabled && !settings.killSwitch && provider.isConfigured(),
     effectiveCampaignSendEnabled:
-      cfg.campaignSendEnabled && settings.campaignSendEnabled && settings.sendEnabled && !settings.killSwitch && provider.isConfigured(),
+      cfg.campaignSendEnabled &&
+      settings.campaignSendEnabled &&
+      settings.sendEnabled &&
+      !settings.killSwitch &&
+      provider.isConfigured(),
     health,
     today: { submitted: submittedToday, delivered: deliveredToday, failed: failedToday },
     queue: { pending: outboxPending, failed: outboxFailed, lastError },
@@ -137,4 +143,3 @@ export async function getStatus(branchId: string) {
     },
   };
 }
-

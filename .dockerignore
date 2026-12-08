@@ -12,10 +12,16 @@ Thumbs.db
 relay-server
 .github
 .ai
+.agents
+.opencode
+opencode-skills
+docs
 coverage
 *.patch
 *.pdf
 *.jpg
+*.png
+*.docx
 null
 app.patch
 dash.patch

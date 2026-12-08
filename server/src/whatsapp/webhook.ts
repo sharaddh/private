@@ -174,14 +174,16 @@ export async function recordWebhookPayload(payload: MetaWebhookPayload) {
 
 function statusRank(status: string | null | undefined): number {
   return (
-    {
-      submitting: 0,
-      submitted: 1,
-      sent: 2,
-      delivered: 3,
-      read: 4,
-    } as Record<string, number>
-  )[status || ""] ?? -1;
+    (
+      {
+        submitting: 0,
+        submitted: 1,
+        sent: 2,
+        delivered: 3,
+        read: 4,
+      } as Record<string, number>
+    )[status || ""] ?? -1
+  );
 }
 
 async function applyStatus(payload: Record<string, unknown>) {
@@ -212,8 +214,10 @@ async function applyStatus(payload: Record<string, unknown>) {
     update.status = "failed";
     update.failedAt = at;
     update.errorCode = payload.errorCode ? String(payload.errorCode) : "provider_failed";
-    update.errorMessageSafe =
-      String(payload.errorTitle || "Message failed at provider").slice(0, 300);
+    update.errorMessageSafe = String(payload.errorTitle || "Message failed at provider").slice(
+      0,
+      300
+    );
   }
 
   const recipientUpdate: Prisma.WhatsAppCampaignRecipientUpdateManyMutationInput = {};
@@ -250,11 +254,7 @@ async function applyInbound(payload: Record<string, unknown>) {
   if (!normalized.e164) return false;
 
   if (payload.optedOut === true) {
-    await recordOptOutByPhone(
-      normalized.e164,
-      "whatsapp_inbound",
-      "Inbound stop keyword received"
-    );
+    await recordOptOutByPhone(normalized.e164, "whatsapp_inbound", "Inbound stop keyword received");
   }
 
   const recent = await prisma.whatsAppMessage.findFirst({
@@ -277,7 +277,9 @@ async function applyInbound(payload: Record<string, unknown>) {
         status: "received",
         idempotencyKey: `inbound:${providerMessageId}`,
         contentPreview:
-          payload.optedOut === true ? "Inbound opt-out keyword" : "Inbound message (content not stored)",
+          payload.optedOut === true
+            ? "Inbound opt-out keyword"
+            : "Inbound message (content not stored)",
         submittedAt: payload.timestamp ? new Date(Number(payload.timestamp) * 1000) : new Date(),
       },
     });

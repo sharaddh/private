@@ -1,6 +1,7 @@
 import { prisma } from "../db/prisma";
 import { Prisma } from "@prisma/client";
 import { AppError } from "../middleware/errorHandler";
+import { requireBranchId } from "../utils/scope";
 import { paginateFind, PaginationOptions } from "../utils/pagination";
 import {
   VALID_INVENTORY_CATEGORIES,
@@ -98,10 +99,7 @@ export async function getStats(thresholdStr?: string, location?: string) {
     if (c.category) categoryCounts[c.category] = c._count;
   }
 
-  const totalValue = valueItems.reduce(
-    (sum, item) => sum + item.quantity * item.sellingPrice,
-    0
-  );
+  const totalValue = valueItems.reduce((sum, item) => sum + item.quantity * item.sellingPrice, 0);
 
   return {
     totalItems,
@@ -202,14 +200,36 @@ export async function createInventory(data: InventoryData) {
 }
 
 export async function adjustStock(id: string, quantity: number) {
-  const item = await prisma.inventory.findUnique({ where: { id } });
-  if (!item) throw new AppError(404, "Inventory item not found");
-  const newQty = item.quantity + quantity;
-  if (newQty < 0) throw new AppError(400, "Stock cannot go below zero");
-  return prisma.inventory.update({
-    where: { id },
-    data: { quantity: newQty },
-  });
+  const amount = Math.trunc(Number(quantity));
+  if (!Number.isFinite(amount) || amount === 0) {
+    const item = await prisma.inventory.findUnique({ where: { id } });
+    if (!item) throw new AppError(404, "Inventory item not found");
+    return item;
+  }
+
+  // Atomic conditional update: the database re-checks the predicate after any
+  // concurrent writer commits, so two simultaneous withdrawals can never push
+  // the quantity below zero.
+  const result =
+    amount < 0
+      ? await prisma.inventory.updateMany({
+          where: { id, quantity: { gte: -amount } },
+          data: { quantity: { increment: amount } },
+        })
+      : await prisma.inventory.updateMany({
+          where: { id },
+          data: { quantity: { increment: amount } },
+        });
+
+  if (result.count === 0) {
+    const item = await prisma.inventory.findUnique({ where: { id } });
+    if (!item) throw new AppError(404, "Inventory item not found");
+    throw new AppError(400, "Stock cannot go below zero");
+  }
+
+  const updated = await prisma.inventory.findUnique({ where: { id } });
+  if (!updated) throw new AppError(404, "Inventory item not found");
+  return updated;
 }
 
 export interface StockItemRef {
@@ -230,11 +250,11 @@ function collectStockRefs(order: OrderStockRef): Array<{ code: string; qty: numb
     return order.stockItems
       .filter((it) => it && typeof it.sku === "string" && it.sku.trim().length > 0)
       .map((it) => ({
-        code: it.sku as string,
+        code: (it.sku as string).trim(),
         qty: Math.max(1, Math.trunc(Number(it.quantity) || 1)),
       }));
   }
-  const qty = Number(order.quantity) > 0 ? Number(order.quantity) : 1;
+  const qty = Number(order.quantity) > 0 ? Math.trunc(Number(order.quantity)) : 1;
   const refs: Array<{ code: string; qty: number }> = [];
   if (order.frame) refs.push({ code: order.frame, qty });
   if (order.lens) refs.push({ code: order.lens, qty: 1 });
@@ -244,81 +264,109 @@ function collectStockRefs(order: OrderStockRef): Array<{ code: string; qty: numb
   return refs;
 }
 
+/**
+ * Merge duplicate lines that refer to the same SKU. Without this, an order with
+ * two lines of the same product would be validated line-by-line and could pass
+ * a stock check even though the combined quantity exceeds available stock.
+ */
+export function resolveStockRefs(order: OrderStockRef): Array<{ code: string; qty: number }> {
+  const merged = new Map<string, number>();
+  for (const ref of collectStockRefs(order)) {
+    const code = typeof ref.code === "string" ? ref.code.trim() : "";
+    if (!code) continue;
+    const qty = Math.trunc(Number(ref.qty));
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    merged.set(code, (merged.get(code) || 0) + qty);
+  }
+  return Array.from(merged, ([code, qty]) => ({ code, qty }));
+}
+
 type StockDb = Prisma.TransactionClient;
 
+async function findStockItem(db: StockDb, branchId: string, code: string) {
+  const item = await db.inventory.findFirst({ where: { branchId, sku: code } });
+  if (item) return item;
+  // Legacy behaviour: orders sometimes carry a model name instead of a SKU.
+  return db.inventory.findFirst({
+    where: { branchId, model: { contains: code, mode: "insensitive" } },
+  });
+}
+
+/**
+ * Apply a signed stock delta and return the quantity actually applied. Returns 0
+ * when no inventory row tracks the SKU (the historical "untracked item" case).
+ * Throws `AppError(400)` when a decrement would take stock below zero.
+ */
 async function applyStockDelta(
   code: string,
   delta: number,
-  db: StockDb = prisma as unknown as StockDb
-): Promise<void> {
-  const amount = Number.isFinite(delta) ? delta : 0;
-  if (!code || amount === 0) return;
+  db: StockDb = prisma as unknown as StockDb,
+  branchId?: string
+): Promise<number> {
+  const amount = Number.isFinite(delta) ? Math.trunc(delta) : 0;
+  if (!code || amount === 0) return 0;
+
+  const scopedBranchId = branchId ?? requireBranchId();
+  const item = await findStockItem(db, scopedBranchId, code);
+  if (!item) return 0;
 
   if (amount < 0) {
     const dec = -amount;
-    const item = await db.inventory.findFirst({
-      where: { sku: code, quantity: { gt: 0 } },
+    // Conditional UPDATE is the atomicity boundary: PostgreSQL re-evaluates the
+    // predicate after waiting for any competing writer, so a stale read can
+    // never oversell the last unit.
+    const result = await db.inventory.updateMany({
+      where: { id: item.id, branchId: scopedBranchId, quantity: { gte: dec } },
+      data: { quantity: { decrement: dec } },
     });
-    if (item) {
-      const newQty = Math.max(0, item.quantity - dec);
-      await db.inventory.update({ where: { id: item.id }, data: { quantity: newQty } });
-    } else {
-      const item2 = await db.inventory.findFirst({
-        where: {
-          model: { contains: code, mode: "insensitive" },
-          quantity: { gt: 0 },
-        },
-      });
-      if (item2) {
-        const newQty = Math.max(0, item2.quantity - dec);
-        await db.inventory.update({
-          where: { id: item2.id },
-          data: { quantity: newQty },
-        });
-      }
-    }
-  } else {
-    const item = await db.inventory.findFirst({ where: { sku: code } });
-    if (item) {
-      await db.inventory.update({
+    if (result.count === 0) {
+      const current = await db.inventory.findUnique({
         where: { id: item.id },
-        data: { quantity: { increment: amount } },
+        select: { quantity: true },
       });
-    } else {
-      const item2 = await db.inventory.findFirst({
-        where: { model: { contains: code, mode: "insensitive" } },
-      });
-      if (item2) {
-        await db.inventory.update({
-          where: { id: item2.id },
-          data: { quantity: { increment: amount } },
-        });
-      }
+      const name = item.brand || item.model || item.sku;
+      throw new AppError(
+        400,
+        `Insufficient stock for "${name}". Available: ${current?.quantity ?? 0}, required: ${dec}`
+      );
     }
+    return dec;
   }
+
+  await db.inventory.updateMany({
+    where: { id: item.id, branchId: scopedBranchId },
+    data: { quantity: { increment: amount } },
+  });
+  return amount;
+}
+
+export interface AppliedStockRef {
+  sku: string;
+  quantity: number;
 }
 
 export async function decrementStockForOrder(
   order: OrderStockRef,
-  db?: StockDb
-): Promise<void> {
-  for (const ref of collectStockRefs(order)) {
-    await applyStockDelta(ref.code, -ref.qty, db);
+  db?: StockDb,
+  branchId?: string
+): Promise<AppliedStockRef[]> {
+  const applied: AppliedStockRef[] = [];
+  for (const ref of resolveStockRefs(order)) {
+    const qty = await applyStockDelta(ref.code, -ref.qty, db, branchId);
+    if (qty > 0) applied.push({ sku: ref.code, quantity: qty });
   }
+  return applied;
 }
 
 export async function assertStockAvailable(
   order: OrderStockRef,
-  db?: StockDb
+  db?: StockDb,
+  branchId?: string
 ): Promise<void> {
   const client = db ?? (prisma as unknown as StockDb);
-  for (const ref of collectStockRefs(order)) {
-    let item = await client.inventory.findFirst({ where: { sku: ref.code } });
-    if (!item) {
-      item = await client.inventory.findFirst({
-        where: { model: { contains: ref.code, mode: "insensitive" } },
-      });
-    }
+  const scopedBranchId = branchId ?? requireBranchId();
+  for (const ref of resolveStockRefs(order)) {
+    const item = await findStockItem(client, scopedBranchId, ref.code);
     if (item && (item.quantity || 0) < ref.qty) {
       const name = item.brand || item.model || item.sku;
       throw new AppError(
@@ -331,10 +379,11 @@ export async function assertStockAvailable(
 
 export async function restoreStockForOrder(
   order: OrderStockRef,
-  db?: StockDb
+  db?: StockDb,
+  branchId?: string
 ): Promise<void> {
-  for (const ref of collectStockRefs(order)) {
-    await applyStockDelta(ref.code, ref.qty, db);
+  for (const ref of resolveStockRefs(order)) {
+    await applyStockDelta(ref.code, ref.qty, db, branchId);
   }
 }
 

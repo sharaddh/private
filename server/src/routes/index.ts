@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { optionalAuth } from "../middleware/auth";
 import { branchScope } from "../middleware/branch";
+import { syncRecorder } from "../middleware/syncRecorder";
 import { isConnected as redisConnected } from "../services/cache";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
@@ -29,6 +30,7 @@ import warehouse from "./warehouse";
 import cart from "./cart";
 import fogMarks from "./fogMarks";
 import withdrawals from "./inventoryWithdrawal";
+import sync from "./sync";
 
 const router = Router();
 
@@ -65,6 +67,7 @@ router.get("/ready", async (_req, res) => {
 });
 
 router.use(optionalAuth);
+router.use(syncRecorder);
 
 router.use("/branches", branches);
 router.use("/auth", auth);
@@ -89,6 +92,7 @@ router.use("/settings", branchScope, settings);
 router.use("/workspace", branchScope, workspace);
 router.use("/communications", branchScope, communications);
 router.use("/cache", cacheAdmin);
+router.use("/sync", branchScope, sync);
 router.use("/cameras", cameras);
 router.use("/recalculate", recalculate);
 

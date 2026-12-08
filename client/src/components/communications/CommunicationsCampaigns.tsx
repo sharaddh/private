@@ -180,11 +180,16 @@ export default function CommunicationsCampaigns() {
 
       <div className="grid grid-cols-1 gap-3">
         {campaigns.map((campaign) => (
-          <div key={campaign.id} className="card flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
+          <div
+            key={campaign.id}
+            className="card flex flex-col gap-3 p-4 lg:flex-row lg:items-center"
+          >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{campaign.name}</span>
-                <span className={`rounded-full px-2 py-0.5 text-xs ${statusColor(campaign.status)}`}>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs ${statusColor(campaign.status)}`}
+                >
                   {campaign.status}
                 </span>
                 <span className="rounded-full bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
@@ -252,12 +257,7 @@ export default function CommunicationsCampaigns() {
         )}
       </div>
 
-      <Modal
-        open={!!form}
-        onClose={() => setForm(null)}
-        title="New marketing campaign"
-        size="lg"
-      >
+      <Modal open={!!form} onClose={() => setForm(null)} title="New marketing campaign" size="lg">
         {form && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -348,7 +348,11 @@ export default function CommunicationsCampaigns() {
               <button className="btn btn-ghost" onClick={() => setForm(null)} disabled={saving}>
                 Cancel
               </button>
-              <button className="btn btn-primary" onClick={() => void createCampaign()} disabled={saving}>
+              <button
+                className="btn btn-primary"
+                onClick={() => void createCampaign()}
+                disabled={saving}
+              >
                 {saving ? 'Creating…' : 'Create campaign'}
               </button>
             </div>

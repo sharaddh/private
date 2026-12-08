@@ -14,7 +14,9 @@ function normalizeDatabaseUrl(raw: string): string {
       url.searchParams.set("pgbouncer", "true");
     }
     if (!url.searchParams.has("connection_limit")) {
-      url.searchParams.set("connection_limit", pooled ? "3" : "10");
+      const override = Number.parseInt(process.env.PRISMA_CONNECTION_LIMIT ?? "", 10);
+      const limit = Number.isFinite(override) && override > 0 ? override : pooled ? 8 : 10;
+      url.searchParams.set("connection_limit", String(limit));
     }
     if (pooled && !url.searchParams.has("pool_timeout")) {
       url.searchParams.set("pool_timeout", "10");

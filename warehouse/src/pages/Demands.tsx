@@ -68,9 +68,11 @@ export default function Demands() {
   const [demandTarget, setDemandTarget] = useState(10);
   const [entries, setEntries] = useState<[string, number][]>([]);
   const [saving, setSaving] = useState(false);
-  const [confirm, setConfirm] = useState<
-    { type: 'send' | 'close' | 'delete'; id: string; num: number } | null
-  >(null);
+  const [confirm, setConfirm] = useState<{
+    type: 'send' | 'close' | 'delete';
+    id: string;
+    num: number;
+  } | null>(null);
   const { toast } = useToast();
 
   // ── load data ───────────────────────────────────────────────────
@@ -229,7 +231,9 @@ export default function Demands() {
     const items = Array.from(demandSel.entries()).flatMap(([key, qty]) => {
       const parsed = parseDemandKey(key);
       if (!parsed) return [];
-      return [{ coating: parsed.coating, lensType: parsed.lensType, powerKey: parsed.powerKey, qty }];
+      return [
+        { coating: parsed.coating, lensType: parsed.lensType, powerKey: parsed.powerKey, qty },
+      ];
     });
     if (items.length === 0) {
       toast('Select at least one lens to save a demand', 'error');
@@ -266,7 +270,11 @@ export default function Demands() {
     setSaving(false);
     setConfirm(null);
     if (res.success) {
-      const msgs = { send: 'Demand marked as sent', close: 'Demand closed', delete: 'Demand deleted' };
+      const msgs = {
+        send: 'Demand marked as sent',
+        close: 'Demand closed',
+        delete: 'Demand deleted',
+      };
       toast(msgs[confirm.type], 'success');
       setView('lists');
       await refreshLists();
@@ -436,7 +444,9 @@ export default function Demands() {
         {visibleLists.length === 0 ? (
           <EmptyState
             icon={ClipboardList}
-            title={filter === 'all' ? 'No demand lists yet' : `No ${STATUS[filter]?.label ?? ''} lists`}
+            title={
+              filter === 'all' ? 'No demand lists yet' : `No ${STATUS[filter]?.label ?? ''} lists`
+            }
             message="Create a demand list to send to your supplier."
             action={filter === 'all' ? { label: 'New Demand', onClick: startNew } : undefined}
           />
@@ -714,7 +724,9 @@ export default function Demands() {
               key={t.key}
               onClick={() => setLensType(t.key)}
               className={`flex-1 px-2 py-2.5 rounded-pill text-small-bold transition-all ${
-                lensType === t.key ? 'bg-primary-500 text-surface-950 shadow-sm' : 'text-th-secondary'
+                lensType === t.key
+                  ? 'bg-primary-500 text-surface-950 shadow-sm'
+                  : 'text-th-secondary'
               }`}
             >
               {t.label}

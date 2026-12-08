@@ -62,6 +62,7 @@ app.use(
   cors({
     origin: CORS_ORIGINS,
     credentials: true,
+    exposedHeaders: ["ETag"],
   })
 );
 app.use(compression({ level: 6, threshold: 1024 }));

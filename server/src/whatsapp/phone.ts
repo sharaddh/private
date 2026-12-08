@@ -52,7 +52,8 @@ export function normalizePhone(raw: string | null | undefined): NormalizedPhone 
   }
 
   if (!parsed) return { e164: null, country: null, valid: false, reason: "unparseable" };
-  if (!parsed.isValid()) return { e164: null, country: parsed.country || null, valid: false, reason: "invalid" };
+  if (!parsed.isValid())
+    return { e164: null, country: parsed.country || null, valid: false, reason: "invalid" };
 
   return {
     e164: parsed.number,
@@ -71,7 +72,9 @@ export function maskPhone(phone: string | null | undefined): string {
   if (!value) return "";
   const digits = value.replace(/\D/g, "");
   if (digits.length <= 4) return `****${digits}`;
-  const prefix = value.startsWith("+") ? `+${digits.slice(0, Math.max(1, digits.length - 10))}` : "";
+  const prefix = value.startsWith("+")
+    ? `+${digits.slice(0, Math.max(1, digits.length - 10))}`
+    : "";
   return `${prefix}******${digits.slice(-4)}`;
 }
 
@@ -106,5 +109,7 @@ export function isOptOutKeyword(text: string | null | undefined): boolean {
     .replace(/\s+/g, " ")
     .trim();
   if (!normalized) return false;
-  return getOptOutKeywords().some((keyword) => normalized === keyword || normalized.startsWith(`${keyword} `));
+  return getOptOutKeywords().some(
+    (keyword) => normalized === keyword || normalized.startsWith(`${keyword} `)
+  );
 }

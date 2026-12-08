@@ -2,10 +2,16 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Request, Response } from "express";
 import type { BranchRequest } from "../types";
 
-const { findUnique } = vi.hoisted(() => ({ findUnique: vi.fn() }));
+const { branchFindUnique, userFindUnique } = vi.hoisted(() => ({
+  branchFindUnique: vi.fn(),
+  userFindUnique: vi.fn(),
+}));
 
 vi.mock("../db/prisma", () => ({
-  prisma: { branch: { findUnique } },
+  prisma: {
+    branch: { findUnique: branchFindUnique },
+    user: { findUnique: userFindUnique },
+  },
 }));
 
 vi.mock("../utils/logger", () => ({
@@ -59,11 +65,15 @@ describe("requestId", () => {
   });
 
   it("preserves requestId when branchScope creates its context", async () => {
-    findUnique.mockResolvedValue({
+    branchFindUnique.mockResolvedValue({
       id: "branch-1",
       dbName: "branch_db",
       name: "Branch One",
       isActive: true,
+    });
+    userFindUnique.mockResolvedValue({
+      primaryBranchId: "branch-1",
+      branches: [{ id: "branch-1" }],
     });
     const req = {
       headers: { "x-branch-id": "branch-1" },
@@ -87,6 +97,6 @@ describe("requestId", () => {
       branchId: "branch-1",
       branchName: "Branch One",
     });
-    expect(findUnique).toHaveBeenCalledWith({ where: { id: "branch-1" } });
+    expect(branchFindUnique).toHaveBeenCalledWith({ where: { id: "branch-1" } });
   });
 });

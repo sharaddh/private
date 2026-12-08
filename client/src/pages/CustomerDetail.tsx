@@ -391,7 +391,6 @@ export default function CustomerDetail() {
     setEditingRx(true);
   }
 
-
   function cleanEyeEdit(eye: any) {
     const out: any = {};
     for (const sub of ['dv', 'nv', 'pc'] as const) {
@@ -587,7 +586,6 @@ export default function CustomerDetail() {
       setSavingBill(false);
     }
   }
-
 
   const tabs = [
     { key: 'overview', label: uiT('Overview', 'अवलोकन'), icon: User },
@@ -1011,7 +1009,9 @@ export default function CustomerDetail() {
                                 day: 'numeric',
                                 month: 'short',
                               })}
-                              {b.items?.length ? ` · ${b.items.length} item${b.items.length > 1 ? 's' : ''}` : ''}
+                              {b.items?.length
+                                ? ` · ${b.items.length} item${b.items.length > 1 ? 's' : ''}`
+                                : ''}
                             </p>
                           </div>
                           <div className="text-right shrink-0">
@@ -1067,10 +1067,13 @@ export default function CustomerDetail() {
                             month: 'short',
                           })
                         : o.createdAt
-                          ? `${uiT('Placed', 'बनाया')} ${new Date(o.createdAt).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                            })}`
+                          ? `${uiT('Placed', 'बनाया')} ${new Date(o.createdAt).toLocaleDateString(
+                              'en-IN',
+                              {
+                                day: 'numeric',
+                                month: 'short',
+                              }
+                            )}`
                           : '';
                       return (
                         <div
@@ -1698,158 +1701,157 @@ export default function CustomerDetail() {
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
             onClick={() => setEditing(false)}
           >
-          <div
-            className="bg-th-surface rounded-lg w-full max-w-2xl max-h-[90vh] flex flex-col shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-th-border">
-              <h3 className="text-base font-bold text-th-text flex items-center gap-2">
-                <Edit3 size={15} className="text-[#1ed760]" />
-                {uiT('Edit Profile', 'प्रोफ़ाइल संपादित करें')}
-              </h3>
-              <button
-                onClick={() => setEditing(false)}
-                className="p-1.5 hover:bg-th-elevated rounded-full text-th-secondary hover:text-th-text transition-colors"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto scrollbar-none p-6 space-y-4">
-              <div className="bg-th-elevated rounded-lg p-4">
-                <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                  <User size={14} className="text-[#1ed760]" />{' '}
-                  {uiT('Personal Info', 'व्यक्तिगत जानकारी')}
-                </h4>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
-                    <label className={labelCls}>{uiT('Name', 'नाम')} *</label>
-                    <SmartSuggestInput
-                      className={inputCls}
-                      suggestions={nameSuggestions}
-                      value={editForm.name || ''}
-                      onChange={(value) => setEditForm({ ...editForm, name: value })}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>{uiT('Age', 'आयु')}</label>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                      value={editForm.age || ''}
-                      onChange={(e) => setEditForm({ ...editForm, age: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>{uiT('Gender', 'लिंग')}</label>
-                    <select
-                      className={inputCls}
-                      value={editForm.gender || ''}
-                      onChange={(e) => setEditForm({ ...editForm, gender: e.target.value })}
-                    >
-                      <option value="">{uiT('Select', 'चुनें')}</option>
-                      <option value="Male">{uiT('Male', 'पुरुष')}</option>
-                      <option value="Female">{uiT('Female', 'महिला')}</option>
-                      <option value="Other">{uiT('Other', 'अन्य')}</option>
-                    </select>
+            <div
+              className="bg-th-surface rounded-lg w-full max-w-2xl max-h-[90vh] flex flex-col shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-6 py-4 border-b border-th-border">
+                <h3 className="text-base font-bold text-th-text flex items-center gap-2">
+                  <Edit3 size={15} className="text-[#1ed760]" />
+                  {uiT('Edit Profile', 'प्रोफ़ाइल संपादित करें')}
+                </h3>
+                <button
+                  onClick={() => setEditing(false)}
+                  className="p-1.5 hover:bg-th-elevated rounded-full text-th-secondary hover:text-th-text transition-colors"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto scrollbar-none p-6 space-y-4">
+                <div className="bg-th-elevated rounded-lg p-4">
+                  <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                    <User size={14} className="text-[#1ed760]" />{' '}
+                    {uiT('Personal Info', 'व्यक्तिगत जानकारी')}
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                      <label className={labelCls}>{uiT('Name', 'नाम')} *</label>
+                      <SmartSuggestInput
+                        className={inputCls}
+                        suggestions={nameSuggestions}
+                        value={editForm.name || ''}
+                        onChange={(value) => setEditForm({ ...editForm, name: value })}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>{uiT('Age', 'आयु')}</label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                        value={editForm.age || ''}
+                        onChange={(e) => setEditForm({ ...editForm, age: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>{uiT('Gender', 'लिंग')}</label>
+                      <select
+                        className={inputCls}
+                        value={editForm.gender || ''}
+                        onChange={(e) => setEditForm({ ...editForm, gender: e.target.value })}
+                      >
+                        <option value="">{uiT('Select', 'चुनें')}</option>
+                        <option value="Male">{uiT('Male', 'पुरुष')}</option>
+                        <option value="Female">{uiT('Female', 'महिला')}</option>
+                        <option value="Other">{uiT('Other', 'अन्य')}</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="bg-th-elevated rounded-lg p-4">
-                <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                  <Phone size={14} className="text-[#1ed760]" /> {uiT('Contact', 'संपर्क')}
-                </h4>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
-                    <label className={labelCls}>{uiT('Mobile', 'मोबाइल')} *</label>
-                    <input
-                      className={inputCls}
-                      value={editForm.mobile || ''}
-                      onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>{uiT('Alt Mobile', 'वैकल्पिक मोबाइल')}</label>
-                    <input
-                      className={inputCls}
-                      value={editForm.alternateMobile || ''}
-                      onChange={(e) =>
-                        setEditForm({ ...editForm, alternateMobile: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>{uiT('Email', 'ईमेल')}</label>
-                    <input
-                      type="email"
-                      className={inputCls}
-                      value={editForm.email || ''}
-                      onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
-                    />
+                <div className="bg-th-elevated rounded-lg p-4">
+                  <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                    <Phone size={14} className="text-[#1ed760]" /> {uiT('Contact', 'संपर्क')}
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                      <label className={labelCls}>{uiT('Mobile', 'मोबाइल')} *</label>
+                      <input
+                        className={inputCls}
+                        value={editForm.mobile || ''}
+                        onChange={(e) => setEditForm({ ...editForm, mobile: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>{uiT('Alt Mobile', 'वैकल्पिक मोबाइल')}</label>
+                      <input
+                        className={inputCls}
+                        value={editForm.alternateMobile || ''}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, alternateMobile: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>{uiT('Email', 'ईमेल')}</label>
+                      <input
+                        type="email"
+                        className={inputCls}
+                        value={editForm.email || ''}
+                        onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="bg-th-elevated rounded-lg p-4">
-                <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                  <MapPin size={14} className="text-[#1ed760]" /> {uiT('Address', 'पता')}
-                </h4>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div className="md:col-span-2">
-                    <label className={labelCls}>{uiT('Address', 'पता')}</label>
-                    <textarea
-                      className={inputCls}
-                      rows={2}
-                      value={editForm.address || ''}
-                      onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>{uiT('City', 'शहर')}</label>
-                    <SmartSuggestInput
-                      className={inputCls}
-                      suggestions={citySuggestions}
-                      value={editForm.city || ''}
-                      onChange={(value) => setEditForm({ ...editForm, city: value })}
-                      showOnEmpty
-                    />
+                <div className="bg-th-elevated rounded-lg p-4">
+                  <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                    <MapPin size={14} className="text-[#1ed760]" /> {uiT('Address', 'पता')}
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="md:col-span-2">
+                      <label className={labelCls}>{uiT('Address', 'पता')}</label>
+                      <textarea
+                        className={inputCls}
+                        rows={2}
+                        value={editForm.address || ''}
+                        onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>{uiT('City', 'शहर')}</label>
+                      <SmartSuggestInput
+                        className={inputCls}
+                        suggestions={citySuggestions}
+                        value={editForm.city || ''}
+                        onChange={(value) => setEditForm({ ...editForm, city: value })}
+                        showOnEmpty
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="bg-th-elevated rounded-lg p-4">
-                <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                  <TrendingUp size={14} className="text-[#1ed760]" /> {uiT('Tags', 'टैग')}
-                </h4>
-                <input
-                  className={inputCls}
-                  placeholder="tag1, tag2"
-                  value={editForm.tags || ''}
-                  onChange={(e) => setEditForm({ ...editForm, tags: e.target.value })}
-                />
+                <div className="bg-th-elevated rounded-lg p-4">
+                  <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                    <TrendingUp size={14} className="text-[#1ed760]" /> {uiT('Tags', 'टैग')}
+                  </h4>
+                  <input
+                    className={inputCls}
+                    placeholder="tag1, tag2"
+                    value={editForm.tags || ''}
+                    onChange={(e) => setEditForm({ ...editForm, tags: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 px-6 py-4 border-t border-th-border">
+                <button
+                  onClick={() => setEditing(false)}
+                  className="text-base font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text transition-colors"
+                >
+                  {uiT('Cancel', 'रद्द करें')}
+                </button>
+                <button
+                  onClick={handleEditSave}
+                  disabled={saving}
+                  className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
+                >
+                  <Save size={13} /> {saving ? 'Saving...' : uiT('Save', 'सहेजें')}
+                </button>
               </div>
             </div>
-            <div className="flex justify-end gap-2 px-6 py-4 border-t border-th-border">
-              <button
-                onClick={() => setEditing(false)}
-                className="text-base font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text transition-colors"
-              >
-                {uiT('Cancel', 'रद्द करें')}
-              </button>
-              <button
-                onClick={handleEditSave}
-                disabled={saving}
-                className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
-              >
-                <Save size={13} /> {saving ? 'Saving...' : uiT('Save', 'सहेजें')}
-              </button>
-            </div>
-          </div>
-        </div>,
-          document.body,
-        )
-      }
+          </div>,
+          document.body
+        )}
 
       {/* ── Visit Detail Modal ── */}
       {selectedVisit &&
@@ -1858,994 +1860,1005 @@ export default function CustomerDetail() {
             className="fixed inset-0 z-[60] flex items-center justify-center p-4"
             onClick={() => setSelectedVisit(null)}
           >
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" />
-          <div
-            className="relative w-full max-w-3xl bg-th-surface rounded-xl max-h-[90vh] overflow-y-auto shadow-xl scrollbar-none"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="sticky top-0 z-10 bg-th-surface border-b border-th-border px-6 py-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-th-text flex items-center gap-2">
-                  <Calendar size={16} className="text-[#1ed760]" />
-                  {new Date(selectedVisit.visitDate).toLocaleDateString('en-IN', {
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric',
-                  })}
-                  {selectedVisit.visitType && (
-                    <span className="px-1.5 py-0.5 bg-th-hover text-th-secondary text-base font-bold uppercase tracking-wider rounded">
-                      {selectedVisit.visitType}
+            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" />
+            <div
+              className="relative w-full max-w-3xl bg-th-surface rounded-xl max-h-[90vh] overflow-y-auto shadow-xl scrollbar-none"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="sticky top-0 z-10 bg-th-surface border-b border-th-border px-6 py-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-th-text flex items-center gap-2">
+                    <Calendar size={16} className="text-[#1ed760]" />
+                    {new Date(selectedVisit.visitDate).toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+                    {selectedVisit.visitType && (
+                      <span className="px-1.5 py-0.5 bg-th-hover text-th-secondary text-base font-bold uppercase tracking-wider rounded">
+                        {selectedVisit.visitType}
+                      </span>
+                    )}
+                  </h2>
+                  <div className="flex items-center gap-2">
+                    {!editingVisit && (
+                      <button
+                        onClick={() => setEditingVisit(true)}
+                        className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 transition-colors"
+                      >
+                        <Edit3 size={12} /> {uiT('Edit', 'संपादित')}
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setSelectedVisit(null)}
+                      className="p-1.5 hover:bg-th-elevated rounded-lg transition-colors"
+                    >
+                      <X size={16} className="text-th-secondary" />
+                    </button>
+                  </div>
+                </div>
+                {/* Linked data indicators */}
+                <div className="flex items-center gap-3 mt-2">
+                  {linkedPrescription && (
+                    <span className="flex items-center gap-1 text-base font-bold uppercase tracking-wider text-purple-400">
+                      <Eye size={10} /> {uiT('Rx', 'प्रिस्क्रिप्शन')}
                     </span>
                   )}
-                </h2>
-                <div className="flex items-center gap-2">
-                  {!editingVisit && (
-                    <button
-                      onClick={() => setEditingVisit(true)}
-                      className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 transition-colors"
+                  {linkedOrder && (
+                    <span
+                      className={`flex items-center gap-1 text-base font-bold uppercase tracking-wider ${
+                        linkedOrder.status === 'Delivered' ? 'text-[#1ed760]' : 'text-[#e8a427]'
+                      }`}
                     >
-                      <Edit3 size={12} /> {uiT('Edit', 'संपादित')}
-                    </button>
+                      <ShoppingCart size={10} /> {uiT('Order', 'ऑर्डर')} ·{' '}
+                      {linkedOrder.status || 'Draft'}
+                    </span>
                   )}
-                  <button
-                    onClick={() => setSelectedVisit(null)}
-                    className="p-1.5 hover:bg-th-elevated rounded-lg transition-colors"
-                  >
-                    <X size={16} className="text-th-secondary" />
-                  </button>
+                  {linkedBill && (
+                    <span
+                      className={`flex items-center gap-1 text-base font-bold uppercase tracking-wider ${
+                        (linkedBill.pendingAmount || 0) > 0 ? 'text-[#e8a427]' : 'text-[#1ed760]'
+                      }`}
+                    >
+                      <Receipt size={10} /> ₹{(linkedBill.totalAmount || 0).toLocaleString()}
+                      {(linkedBill.pendingAmount || 0) > 0 && (
+                        <span> · ₹{linkedBill.pendingAmount} due</span>
+                      )}
+                    </span>
+                  )}
+                  {!linkedPrescription && !linkedOrder && !linkedBill && (
+                    <span className="text-base text-th-secondary italic">
+                      {uiT('No linked data', 'कोई लिंक डेटा नहीं')}
+                    </span>
+                  )}
                 </div>
               </div>
-              {/* Linked data indicators */}
-              <div className="flex items-center gap-3 mt-2">
-                {linkedPrescription && (
-                  <span className="flex items-center gap-1 text-base font-bold uppercase tracking-wider text-purple-400">
-                    <Eye size={10} /> {uiT('Rx', 'प्रिस्क्रिप्शन')}
-                  </span>
-                )}
-                {linkedOrder && (
-                  <span
-                    className={`flex items-center gap-1 text-base font-bold uppercase tracking-wider ${
-                      linkedOrder.status === 'Delivered' ? 'text-[#1ed760]' : 'text-[#e8a427]'
-                    }`}
-                  >
-                    <ShoppingCart size={10} /> {uiT('Order', 'ऑर्डर')} ·{' '}
-                    {linkedOrder.status || 'Draft'}
-                  </span>
-                )}
-                {linkedBill && (
-                  <span
-                    className={`flex items-center gap-1 text-base font-bold uppercase tracking-wider ${
-                      (linkedBill.pendingAmount || 0) > 0 ? 'text-[#e8a427]' : 'text-[#1ed760]'
-                    }`}
-                  >
-                    <Receipt size={10} /> ₹{(linkedBill.totalAmount || 0).toLocaleString()}
-                    {(linkedBill.pendingAmount || 0) > 0 && (
-                      <span> · ₹{linkedBill.pendingAmount} due</span>
-                    )}
-                  </span>
-                )}
-                {!linkedPrescription && !linkedOrder && !linkedBill && (
-                  <span className="text-base text-th-secondary italic">
-                    {uiT('No linked data', 'कोई लिंक डेटा नहीं')}
-                  </span>
-                )}
-              </div>
-            </div>
 
-            <div className="p-6 space-y-4">
-              {/* Visit Info */}
-              <div className="bg-th-elevated rounded-lg p-4">
-                {editingVisit ? (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-2 gap-3">
+              <div className="p-6 space-y-4">
+                {/* Visit Info */}
+                <div className="bg-th-elevated rounded-lg p-4">
+                  {editingVisit ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className={labelCls}>{uiT('Visit Date', 'विज़िट तिथि')}</label>
+                          <input
+                            type="date"
+                            className={inputCls}
+                            value={editVisitForm.visitDate || ''}
+                            onChange={(e) =>
+                              setEditVisitForm({ ...editVisitForm, visitDate: e.target.value })
+                            }
+                          />
+                        </div>
+                        <div>
+                          <label className={labelCls}>{uiT('Visit Type', 'विज़िट प्रकार')}</label>
+                          <select
+                            className={inputCls}
+                            value={editVisitForm.visitType || 'new'}
+                            onChange={(e) =>
+                              setEditVisitForm({ ...editVisitForm, visitType: e.target.value })
+                            }
+                          >
+                            <option value="new">{uiT('New', 'नई')}</option>
+                            <option value="frame_change">
+                              {uiT('Frame Change', 'फ्रेम बदलाव')}
+                            </option>
+                            <option value="new_lens">{uiT('New Lens', 'नया लेंस')}</option>
+                            <option value="contact_lens">
+                              {uiT('Contact Lens', 'कॉन्टैक्ट लेंस')}
+                            </option>
+                            <option value="service">{uiT('Service', 'सेवा')}</option>
+                            <option value="other">{uiT('Other', 'अन्य')}</option>
+                          </select>
+                        </div>
+                      </div>
                       <div>
-                        <label className={labelCls}>{uiT('Visit Date', 'विज़िट तिथि')}</label>
+                        <label className={labelCls}>{uiT('Doctor Name', 'डॉक्टर का नाम')}</label>
                         <input
-                          type="date"
                           className={inputCls}
-                          value={editVisitForm.visitDate || ''}
+                          value={editVisitForm.doctorName || ''}
                           onChange={(e) =>
-                            setEditVisitForm({ ...editVisitForm, visitDate: e.target.value })
+                            setEditVisitForm({ ...editVisitForm, doctorName: e.target.value })
                           }
                         />
                       </div>
                       <div>
-                        <label className={labelCls}>{uiT('Visit Type', 'विज़िट प्रकार')}</label>
-                        <select
+                        <label className={labelCls}>{uiT('Remarks', 'टिप्पणी')}</label>
+                        <textarea
                           className={inputCls}
-                          value={editVisitForm.visitType || 'new'}
+                          rows={2}
+                          value={editVisitForm.remarks || ''}
                           onChange={(e) =>
-                            setEditVisitForm({ ...editVisitForm, visitType: e.target.value })
+                            setEditVisitForm({ ...editVisitForm, remarks: e.target.value })
                           }
+                        />
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={handleVisitSave}
+                          disabled={savingVisit}
+                          className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
                         >
-                          <option value="new">{uiT('New', 'नई')}</option>
-                          <option value="frame_change">{uiT('Frame Change', 'फ्रेम बदलाव')}</option>
-                          <option value="new_lens">{uiT('New Lens', 'नया लेंस')}</option>
-                          <option value="contact_lens">
-                            {uiT('Contact Lens', 'कॉन्टैक्ट लेंस')}
-                          </option>
-                          <option value="service">{uiT('Service', 'सेवा')}</option>
-                          <option value="other">{uiT('Other', 'अन्य')}</option>
-                        </select>
+                          <Save size={12} /> {savingVisit ? 'Saving...' : uiT('Save', 'सहेजें')}
+                        </button>
+                        <button
+                          onClick={() => setEditingVisit(false)}
+                          className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
+                        >
+                          <X size={12} /> {uiT('Cancel', 'रद्द करें')}
+                        </button>
                       </div>
                     </div>
-                    <div>
-                      <label className={labelCls}>{uiT('Doctor Name', 'डॉक्टर का नाम')}</label>
-                      <input
-                        className={inputCls}
-                        value={editVisitForm.doctorName || ''}
-                        onChange={(e) =>
-                          setEditVisitForm({ ...editVisitForm, doctorName: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className={labelCls}>{uiT('Remarks', 'टिप्पणी')}</label>
-                      <textarea
-                        className={inputCls}
-                        rows={2}
-                        value={editVisitForm.remarks || ''}
-                        onChange={(e) =>
-                          setEditVisitForm({ ...editVisitForm, remarks: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={handleVisitSave}
-                        disabled={savingVisit}
-                        className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
-                      >
-                        <Save size={12} /> {savingVisit ? 'Saving...' : uiT('Save', 'सहेजें')}
-                      </button>
-                      <button
-                        onClick={() => setEditingVisit(false)}
-                        className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                      >
-                        <X size={12} /> {uiT('Cancel', 'रद्द करें')}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="flex items-center gap-3 text-base text-th-secondary">
-                        {selectedVisit.visitType && selectedVisit.visitType !== 'new' && (
-                          <span className="px-1.5 py-0.5 bg-th-hover text-th-secondary text-base font-bold uppercase tracking-wider rounded">
-                            {selectedVisit.visitType.replace('_', ' ')}
-                          </span>
-                        )}
-                        {selectedVisit.doctorName && (
+                  ) : (
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <div className="flex items-center gap-3 text-base text-th-secondary">
+                          {selectedVisit.visitType && selectedVisit.visitType !== 'new' && (
+                            <span className="px-1.5 py-0.5 bg-th-hover text-th-secondary text-base font-bold uppercase tracking-wider rounded">
+                              {selectedVisit.visitType.replace('_', ' ')}
+                            </span>
+                          )}
+                          {selectedVisit.doctorName && (
+                            <span className="flex items-center gap-1">
+                              <Stethoscope size={12} /> Dr. {selectedVisit.doctorName}
+                            </span>
+                          )}
                           <span className="flex items-center gap-1">
-                            <Stethoscope size={12} /> Dr. {selectedVisit.doctorName}
+                            <Clock size={12} />{' '}
+                            {new Date(selectedVisit.createdAt).toLocaleDateString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })}
                           </span>
+                        </div>
+                        {selectedVisit.remarks && (
+                          <p className="text-base text-th-secondary mt-2 bg-th-hover rounded-md p-3">
+                            {selectedVisit.remarks}
+                          </p>
                         )}
-                        <span className="flex items-center gap-1">
-                          <Clock size={12} />{' '}
-                          {new Date(selectedVisit.createdAt).toLocaleDateString('en-IN', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric',
-                          })}
-                        </span>
                       </div>
-                      {selectedVisit.remarks && (
-                        <p className="text-base text-th-secondary mt-2 bg-th-hover rounded-md p-3">
-                          {selectedVisit.remarks}
-                        </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Prescription */}
+                {linkedPrescription && (
+                  <div className="bg-th-elevated rounded-lg p-4">
+                    <div className="flex items-center gap-2 mb-3">
+                      <Eye size={14} className="text-purple-400" />
+                      <p className="text-base font-bold uppercase tracking-wider text-th-text">
+                        {uiT('Prescription', 'प्रिस्क्रिप्शन')}
+                      </p>
+                      {!editingRx && (
+                        <div className="flex items-center gap-1.5 ml-auto">
+                          <span className="text-base text-th-secondary">
+                            {new Date(linkedPrescription.createdAt).toLocaleDateString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })}
+                          </span>
+                          <button
+                            onClick={openRxEdit}
+                            className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
+                          >
+                            <Edit3 size={11} /> {uiT('Edit', 'संपादित')}
+                          </button>
+                        </div>
                       )}
                     </div>
+                    {editingRx ? (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {(['rightEye', 'leftEye'] as const).map((eye) => (
+                            <div key={eye} className="bg-th-hover rounded-md p-3">
+                              <p
+                                className={`text-base font-bold uppercase tracking-wider mb-2 ${eye === 'rightEye' ? 'text-[#6ea8fe]' : 'text-[#e8a427]'}`}
+                              >
+                                {eye === 'rightEye'
+                                  ? uiT('Right Eye', 'दाहिनी आंख')
+                                  : uiT('Left Eye', 'बाईं आंख')}
+                              </p>
+                              {(['dv', 'nv', 'pc'] as const).map((sub) => (
+                                <div key={sub} className="flex items-center gap-1.5 mb-1.5">
+                                  <span className="text-base font-bold uppercase tracking-wider text-th-secondary w-7">
+                                    {sub.toUpperCase()}
+                                  </span>
+                                  {(['sph', 'cyl', 'axis', 'va'] as const).map((k) => (
+                                    <PowerSelect
+                                      key={k}
+                                      kind={RX_FIELD_KIND[k]}
+                                      placeholder={k.toUpperCase()}
+                                      ariaLabel={`${eye} ${sub} ${k}`}
+                                      className="w-16 bg-th-elevated text-th-text px-1.5 py-1 rounded text-base text-center outline-none focus:ring-1 focus:ring-[#1ed760]"
+                                      value={String(editRxForm[eye]?.[sub]?.[k] ?? '')}
+                                      onChange={(value) =>
+                                        setEditRxForm({
+                                          ...editRxForm,
+                                          [eye]: {
+                                            ...editRxForm[eye],
+                                            [sub]: { ...editRxForm[eye]?.[sub], [k]: value },
+                                          },
+                                        })
+                                      }
+                                    />
+                                  ))}
+                                </div>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className={labelCls}>PD</label>
+                            <PowerSelect
+                              kind="pd"
+                              className={inputCls}
+                              value={editRxForm.pd || ''}
+                              onChange={(value) => setEditRxForm({ ...editRxForm, pd: value })}
+                              ariaLabel="Pupillary distance"
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Notes', 'नोट्स')}</label>
+                            <input
+                              className={inputCls}
+                              value={editRxForm.notes || ''}
+                              onChange={(e) =>
+                                setEditRxForm({ ...editRxForm, notes: e.target.value })
+                              }
+                            />
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={handleRxSave}
+                            disabled={savingRx}
+                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
+                          >
+                            <Save size={12} /> {savingRx ? 'Saving...' : uiT('Save', 'सहेजें')}
+                          </button>
+                          <button
+                            onClick={() => setEditingRx(false)}
+                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
+                          >
+                            <X size={12} /> {uiT('Cancel', 'रद्द करें')}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="bg-th-hover rounded-md p-3">
+                            <p className="text-base font-bold uppercase tracking-wider text-[#6ea8fe] mb-2 flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#6ea8fe]" />{' '}
+                              {uiT('Right Eye', 'दाहिनी आंख')}
+                            </p>
+                            {linkedPrescription.rightEye?.dv && (
+                              <EyeRow label="DV" data={linkedPrescription.rightEye.dv} />
+                            )}
+                            {linkedPrescription.rightEye?.nv && (
+                              <EyeRow label="NV" data={linkedPrescription.rightEye.nv} />
+                            )}
+                            {linkedPrescription.rightEye?.pc && (
+                              <EyeRow label="PC" data={linkedPrescription.rightEye.pc} />
+                            )}
+                            {!linkedPrescription.rightEye?.dv &&
+                              !linkedPrescription.rightEye?.nv &&
+                              !linkedPrescription.rightEye?.pc && (
+                                <p className="text-base text-th-secondary italic">
+                                  {uiT('Plain', 'प्लेन')}
+                                </p>
+                              )}
+                          </div>
+                          <div className="bg-th-hover rounded-md p-3">
+                            <p className="text-base font-bold uppercase tracking-wider text-[#e8a427] mb-2 flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#e8a427]" />{' '}
+                              {uiT('Left Eye', 'बाईं आंख')}
+                            </p>
+                            {linkedPrescription.leftEye?.dv && (
+                              <EyeRow label="DV" data={linkedPrescription.leftEye.dv} />
+                            )}
+                            {linkedPrescription.leftEye?.nv && (
+                              <EyeRow label="NV" data={linkedPrescription.leftEye.nv} />
+                            )}
+                            {linkedPrescription.leftEye?.pc && (
+                              <EyeRow label="PC" data={linkedPrescription.leftEye.pc} />
+                            )}
+                            {!linkedPrescription.leftEye?.dv &&
+                              !linkedPrescription.leftEye?.nv &&
+                              !linkedPrescription.leftEye?.pc && (
+                                <p className="text-base text-th-secondary italic">
+                                  {uiT('Plain', 'प्लेन')}
+                                </p>
+                              )}
+                          </div>
+                        </div>
+                        {(linkedPrescription.pd || linkedPrescription.notes) && (
+                          <div className="flex gap-4 mt-3 pt-3 border-t border-th-border text-base">
+                            {linkedPrescription.pd && (
+                              <p className="text-th-secondary">
+                                <span className="font-medium">PD:</span> {linkedPrescription.pd}
+                              </p>
+                            )}
+                            {linkedPrescription.notes && (
+                              <p className="text-th-secondary">
+                                <span className="font-medium">{uiT('Notes:', 'नोट्स:')}</span>{' '}
+                                {linkedPrescription.notes}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
-              </div>
 
-              {/* Prescription */}
-              {linkedPrescription && (
-                <div className="bg-th-elevated rounded-lg p-4">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Eye size={14} className="text-purple-400" />
-                    <p className="text-base font-bold uppercase tracking-wider text-th-text">
-                      {uiT('Prescription', 'प्रिस्क्रिप्शन')}
-                    </p>
-                    {!editingRx && (
-                      <div className="flex items-center gap-1.5 ml-auto">
-                        <span className="text-base text-th-secondary">
-                          {new Date(linkedPrescription.createdAt).toLocaleDateString('en-IN', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric',
-                          })}
-                        </span>
+                {/* Order */}
+                {linkedOrder && (
+                  <div className="bg-th-elevated rounded-lg p-4">
+                    <div className="flex items-center gap-2 mb-3">
+                      <ShoppingCart size={14} className="text-[#e8a427]" />
+                      <p className="text-base font-bold uppercase tracking-wider text-th-text">
+                        {uiT('Order', 'ऑर्डर')}
+                      </p>
+                      <span
+                        className={`text-sm font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ml-auto ${
+                          linkedOrder.status === 'Delivered'
+                            ? 'bg-[#1ed760]/10 text-[#1ed760]'
+                            : linkedOrder.status === 'Ready'
+                              ? 'bg-[#6ea8fe]/10 text-[#6ea8fe]'
+                              : linkedOrder.status === 'Cancelled'
+                                ? 'bg-red-500/10 text-red-400'
+                                : 'bg-[#e8a427]/10 text-[#e8a427]'
+                        }`}
+                      >
+                        {linkedOrder.status || 'Draft'}
+                      </span>
+                      {!editingOrder && (
                         <button
-                          onClick={openRxEdit}
+                          onClick={openOrderEdit}
                           className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
                         >
                           <Edit3 size={11} /> {uiT('Edit', 'संपादित')}
                         </button>
-                      </div>
-                    )}
-                  </div>
-                  {editingRx ? (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {(['rightEye', 'leftEye'] as const).map((eye) => (
-                          <div key={eye} className="bg-th-hover rounded-md p-3">
-                            <p
-                              className={`text-base font-bold uppercase tracking-wider mb-2 ${eye === 'rightEye' ? 'text-[#6ea8fe]' : 'text-[#e8a427]'}`}
+                      )}
+                    </div>
+                    {editingOrder ? (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className={labelCls}>{uiT('Frame', 'फ्रेम')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.frame || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, frame: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Frame Brand', 'फ्रेम ब्रांड')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.frameBrand || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, frameBrand: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Frame Model', 'फ्रेम मॉडल')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.frameModel || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, frameModel: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Frame Color', 'फ्रेम रंग')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.frameColor || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, frameColor: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Frame Size', 'फ्रेम आकार')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.frameSize || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, frameSize: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Frame Price', 'फ्रेम मूल्य')}</label>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                              value={editOrderForm.framePrice ?? ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, framePrice: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Lens', 'लेंस')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.lens || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, lens: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Lens Brand', 'लेंस ब्रांड')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.lensBrand || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, lensBrand: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Lens Type', 'लेंस प्रकार')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.lensType || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, lensType: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Lens Index', 'लेंस इंडेक्स')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.lensIndex || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, lensIndex: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Lens Price', 'लेंस मूल्य')}</label>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                              value={editOrderForm.lensPrice ?? ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, lensPrice: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Coating', 'कोटिंग')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.coating || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, coating: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>
+                              {uiT('Coating Price', 'कोटिंग मूल्य')}
+                            </label>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                              value={editOrderForm.coatingPrice ?? ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, coatingPrice: e.target.value })
+                              }
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className={labelCls}>{uiT('Accessories', 'सहायक')}</label>
+                          <input
+                            className={inputCls}
+                            placeholder="comma separated"
+                            value={editOrderForm.accessories || ''}
+                            onChange={(e) =>
+                              setEditOrderForm({ ...editOrderForm, accessories: e.target.value })
+                            }
+                          />
+                        </div>
+                        <div className="grid grid-cols-3 gap-3">
+                          <div>
+                            <label className={labelCls}>{uiT('Qty', 'मात्रा')}</label>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                              value={editOrderForm.quantity ?? 1}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, quantity: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Delivery', 'डिलीवरी')}</label>
+                            <input
+                              type="date"
+                              className={inputCls}
+                              value={editOrderForm.deliveryDate || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, deliveryDate: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Status', 'स्थिति')}</label>
+                            <select
+                              className={inputCls}
+                              value={editOrderForm.status || 'Draft'}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, status: e.target.value })
+                              }
                             >
-                              {eye === 'rightEye'
-                                ? uiT('Right Eye', 'दाहिनी आंख')
-                                : uiT('Left Eye', 'बाईं आंख')}
-                            </p>
-                            {(['dv', 'nv', 'pc'] as const).map((sub) => (
-                              <div key={sub} className="flex items-center gap-1.5 mb-1.5">
-                                <span className="text-base font-bold uppercase tracking-wider text-th-secondary w-7">
-                                  {sub.toUpperCase()}
-                                </span>
-                                {(['sph', 'cyl', 'axis', 'va'] as const).map((k) => (
-                                  <PowerSelect
-                                    key={k}
-                                    kind={RX_FIELD_KIND[k]}
-                                    placeholder={k.toUpperCase()}
-                                    ariaLabel={`${eye} ${sub} ${k}`}
-                                    className="w-16 bg-th-elevated text-th-text px-1.5 py-1 rounded text-base text-center outline-none focus:ring-1 focus:ring-[#1ed760]"
-                                    value={String(editRxForm[eye]?.[sub]?.[k] ?? '')}
-                                    onChange={(value) =>
-                                      setEditRxForm({
-                                        ...editRxForm,
-                                        [eye]: {
-                                          ...editRxForm[eye],
-                                          [sub]: { ...editRxForm[eye]?.[sub], [k]: value },
-                                        },
-                                      })
-                                    }
-                                  />
-                                ))}
-                              </div>
-                            ))}
+                              <option value="Draft">Draft</option>
+                              <option value="Ordered">Ordered</option>
+                              <option value="In Lab">In Lab</option>
+                              <option value="Ready">Ready</option>
+                              <option value="Delivered">Delivered</option>
+                              <option value="Cancelled">Cancelled</option>
+                            </select>
                           </div>
-                        ))}
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className={labelCls}>PD</label>
-                          <PowerSelect
-                            kind="pd"
-                            className={inputCls}
-                            value={editRxForm.pd || ''}
-                            onChange={(value) => setEditRxForm({ ...editRxForm, pd: value })}
-                            ariaLabel="Pupillary distance"
-                          />
                         </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Notes', 'नोट्स')}</label>
-                          <input
-                            className={inputCls}
-                            value={editRxForm.notes || ''}
-                            onChange={(e) =>
-                              setEditRxForm({ ...editRxForm, notes: e.target.value })
-                            }
-                          />
+                        <div className="grid grid-cols-3 gap-3">
+                          <div>
+                            <label className={labelCls}>{uiT('Lab', 'लैब')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.labAssigned || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, labAssigned: e.target.value })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>
+                              {uiT('Lab Expected', 'लैब अपेक्षित')}
+                            </label>
+                            <input
+                              type="date"
+                              className={inputCls}
+                              value={editOrderForm.labExpectedDate || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({
+                                  ...editOrderForm,
+                                  labExpectedDate: e.target.value,
+                                })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>{uiT('Lab Remarks', 'लैब टिप्पणी')}</label>
+                            <input
+                              className={inputCls}
+                              value={editOrderForm.labRemarks || ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, labRemarks: e.target.value })
+                              }
+                            />
+                          </div>
                         </div>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={handleRxSave}
-                          disabled={savingRx}
-                          className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
-                        >
-                          <Save size={12} /> {savingRx ? 'Saving...' : uiT('Save', 'सहेजें')}
-                        </button>
-                        <button
-                          onClick={() => setEditingRx(false)}
-                          className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                        >
-                          <X size={12} /> {uiT('Cancel', 'रद्द करें')}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="bg-th-hover rounded-md p-3">
-                          <p className="text-base font-bold uppercase tracking-wider text-[#6ea8fe] mb-2 flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#6ea8fe]" />{' '}
-                            {uiT('Right Eye', 'दाहिनी आंख')}
-                          </p>
-                          {linkedPrescription.rightEye?.dv && (
-                            <EyeRow label="DV" data={linkedPrescription.rightEye.dv} />
-                          )}
-                          {linkedPrescription.rightEye?.nv && (
-                            <EyeRow label="NV" data={linkedPrescription.rightEye.nv} />
-                          )}
-                          {linkedPrescription.rightEye?.pc && (
-                            <EyeRow label="PC" data={linkedPrescription.rightEye.pc} />
-                          )}
-                          {!linkedPrescription.rightEye?.dv &&
-                            !linkedPrescription.rightEye?.nv &&
-                            !linkedPrescription.rightEye?.pc && (
-                              <p className="text-base text-th-secondary italic">
-                                {uiT('Plain', 'प्लेन')}
-                              </p>
-                            )}
-                        </div>
-                        <div className="bg-th-hover rounded-md p-3">
-                          <p className="text-base font-bold uppercase tracking-wider text-[#e8a427] mb-2 flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#e8a427]" />{' '}
-                            {uiT('Left Eye', 'बाईं आंख')}
-                          </p>
-                          {linkedPrescription.leftEye?.dv && (
-                            <EyeRow label="DV" data={linkedPrescription.leftEye.dv} />
-                          )}
-                          {linkedPrescription.leftEye?.nv && (
-                            <EyeRow label="NV" data={linkedPrescription.leftEye.nv} />
-                          )}
-                          {linkedPrescription.leftEye?.pc && (
-                            <EyeRow label="PC" data={linkedPrescription.leftEye.pc} />
-                          )}
-                          {!linkedPrescription.leftEye?.dv &&
-                            !linkedPrescription.leftEye?.nv &&
-                            !linkedPrescription.leftEye?.pc && (
-                              <p className="text-base text-th-secondary italic">
-                                {uiT('Plain', 'प्लेन')}
-                              </p>
-                            )}
-                        </div>
-                      </div>
-                      {(linkedPrescription.pd || linkedPrescription.notes) && (
-                        <div className="flex gap-4 mt-3 pt-3 border-t border-th-border text-base">
-                          {linkedPrescription.pd && (
-                            <p className="text-th-secondary">
-                              <span className="font-medium">PD:</span> {linkedPrescription.pd}
-                            </p>
-                          )}
-                          {linkedPrescription.notes && (
-                            <p className="text-th-secondary">
-                              <span className="font-medium">{uiT('Notes:', 'नोट्स:')}</span>{' '}
-                              {linkedPrescription.notes}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-
-              {/* Order */}
-              {linkedOrder && (
-                <div className="bg-th-elevated rounded-lg p-4">
-                  <div className="flex items-center gap-2 mb-3">
-                    <ShoppingCart size={14} className="text-[#e8a427]" />
-                    <p className="text-base font-bold uppercase tracking-wider text-th-text">
-                      {uiT('Order', 'ऑर्डर')}
-                    </p>
-                    <span
-                      className={`text-sm font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ml-auto ${
-                        linkedOrder.status === 'Delivered'
-                          ? 'bg-[#1ed760]/10 text-[#1ed760]'
-                          : linkedOrder.status === 'Ready'
-                            ? 'bg-[#6ea8fe]/10 text-[#6ea8fe]'
-                            : linkedOrder.status === 'Cancelled'
-                              ? 'bg-red-500/10 text-red-400'
-                              : 'bg-[#e8a427]/10 text-[#e8a427]'
-                      }`}
-                    >
-                      {linkedOrder.status || 'Draft'}
-                    </span>
-                    {!editingOrder && (
-                      <button
-                        onClick={openOrderEdit}
-                        className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                      >
-                        <Edit3 size={11} /> {uiT('Edit', 'संपादित')}
-                      </button>
-                    )}
-                  </div>
-                  {editingOrder ? (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className={labelCls}>{uiT('Frame', 'फ्रेम')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.frame || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, frame: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Frame Brand', 'फ्रेम ब्रांड')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.frameBrand || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, frameBrand: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Frame Model', 'फ्रेम मॉडल')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.frameModel || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, frameModel: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Frame Color', 'फ्रेम रंग')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.frameColor || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, frameColor: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Frame Size', 'फ्रेम आकार')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.frameSize || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, frameSize: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Frame Price', 'फ्रेम मूल्य')}</label>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                            value={editOrderForm.framePrice ?? ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, framePrice: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Lens', 'लेंस')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.lens || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, lens: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Lens Brand', 'लेंस ब्रांड')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.lensBrand || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, lensBrand: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Lens Type', 'लेंस प्रकार')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.lensType || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, lensType: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Lens Index', 'लेंस इंडेक्स')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.lensIndex || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, lensIndex: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Lens Price', 'लेंस मूल्य')}</label>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                            value={editOrderForm.lensPrice ?? ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, lensPrice: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Coating', 'कोटिंग')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.coating || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, coating: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Coating Price', 'कोटिंग मूल्य')}</label>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                            value={editOrderForm.coatingPrice ?? ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, coatingPrice: e.target.value })
-                            }
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <label className={labelCls}>{uiT('Accessories', 'सहायक')}</label>
-                        <input
-                          className={inputCls}
-                          placeholder="comma separated"
-                          value={editOrderForm.accessories || ''}
-                          onChange={(e) =>
-                            setEditOrderForm({ ...editOrderForm, accessories: e.target.value })
-                          }
-                        />
-                      </div>
-                      <div className="grid grid-cols-3 gap-3">
-                        <div>
-                          <label className={labelCls}>{uiT('Qty', 'मात्रा')}</label>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                            value={editOrderForm.quantity ?? 1}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, quantity: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Delivery', 'डिलीवरी')}</label>
-                          <input
-                            type="date"
-                            className={inputCls}
-                            value={editOrderForm.deliveryDate || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, deliveryDate: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Status', 'स्थिति')}</label>
-                          <select
-                            className={inputCls}
-                            value={editOrderForm.status || 'Draft'}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, status: e.target.value })
-                            }
+                        <div className="flex gap-2">
+                          <button
+                            onClick={handleOrderSave}
+                            disabled={savingOrder}
+                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
                           >
-                            <option value="Draft">Draft</option>
-                            <option value="Ordered">Ordered</option>
-                            <option value="In Lab">In Lab</option>
-                            <option value="Ready">Ready</option>
-                            <option value="Delivered">Delivered</option>
-                            <option value="Cancelled">Cancelled</option>
-                          </select>
+                            <Save size={12} /> {savingOrder ? 'Saving...' : uiT('Save', 'सहेजें')}
+                          </button>
+                          <button
+                            onClick={() => setEditingOrder(false)}
+                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
+                          >
+                            <X size={12} /> {uiT('Cancel', 'रद्द करें')}
+                          </button>
                         </div>
                       </div>
-                      <div className="grid grid-cols-3 gap-3">
-                        <div>
-                          <label className={labelCls}>{uiT('Lab', 'लैब')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.labAssigned || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, labAssigned: e.target.value })
-                            }
-                          />
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-base">
+                          {linkedOrder.frame && (
+                            <>
+                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
+                                {uiT('Frame', 'फ्रेम')}
+                              </p>
+                              <p className="font-semibold text-th-text text-right">
+                                {[
+                                  linkedOrder.frameBrand,
+                                  linkedOrder.frameModel,
+                                  linkedOrder.frameColor,
+                                  linkedOrder.frameSize,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' / ') || linkedOrder.frame}
+                                {linkedOrder.framePrice ? ` (₹${linkedOrder.framePrice})` : ''}
+                              </p>
+                            </>
+                          )}
+                          {linkedOrder.lens && (
+                            <>
+                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
+                                {uiT('Lens', 'लेंस')}
+                              </p>
+                              <p className="font-semibold text-th-text text-right">
+                                {[
+                                  linkedOrder.lensBrand,
+                                  linkedOrder.lensType,
+                                  linkedOrder.lensIndex,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' / ') || linkedOrder.lens}
+                                {linkedOrder.lensPrice ? ` (₹${linkedOrder.lensPrice})` : ''}
+                              </p>
+                            </>
+                          )}
+                          {linkedOrder.coating && (
+                            <>
+                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
+                                {uiT('Coating', 'कोटिंग')}
+                              </p>
+                              <p className="font-semibold text-th-text text-right">
+                                {linkedOrder.coating}
+                                {linkedOrder.coatingPrice ? ` (₹${linkedOrder.coatingPrice})` : ''}
+                              </p>
+                            </>
+                          )}
+                          {linkedOrder.accessories?.length > 0 && (
+                            <>
+                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
+                                {uiT('Accessories', 'सहायक')}
+                              </p>
+                              <p className="font-semibold text-th-text text-right">
+                                {linkedOrder.accessories.join(', ')}
+                              </p>
+                            </>
+                          )}
+                          <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
+                            {uiT('Qty', 'मात्रा')}
+                          </p>
+                          <p className="font-semibold text-th-text text-right">
+                            {linkedOrder.quantity || 1}
+                          </p>
+                          {linkedOrder.deliveryDate && (
+                            <>
+                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
+                                {uiT('Delivery', 'डिलीवरी')}
+                              </p>
+                              <p className="font-semibold text-th-text text-right">
+                                {new Date(linkedOrder.deliveryDate).toLocaleDateString('en-IN', {
+                                  day: 'numeric',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}
+                              </p>
+                            </>
+                          )}
+                          {linkedOrder.labAssigned && (
+                            <>
+                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
+                                {uiT('Lab', 'लैब')}
+                              </p>
+                              <p className="font-semibold text-th-text text-right">
+                                {linkedOrder.labAssigned}
+                                {linkedOrder.labExpectedDate
+                                  ? ` (by ${new Date(linkedOrder.labExpectedDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })})`
+                                  : ''}
+                              </p>
+                            </>
+                          )}
                         </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Lab Expected', 'लैब अपेक्षित')}</label>
-                          <input
-                            type="date"
-                            className={inputCls}
-                            value={editOrderForm.labExpectedDate || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({
-                                ...editOrderForm,
-                                labExpectedDate: e.target.value,
-                              })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Lab Remarks', 'लैब टिप्पणी')}</label>
-                          <input
-                            className={inputCls}
-                            value={editOrderForm.labRemarks || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, labRemarks: e.target.value })
-                            }
-                          />
-                        </div>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={handleOrderSave}
-                          disabled={savingOrder}
-                          className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
-                        >
-                          <Save size={12} /> {savingOrder ? 'Saving...' : uiT('Save', 'सहेजें')}
-                        </button>
-                        <button
-                          onClick={() => setEditingOrder(false)}
-                          className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                        >
-                          <X size={12} /> {uiT('Cancel', 'रद्द करें')}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-base">
-                        {linkedOrder.frame && (
-                          <>
-                            <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                              {uiT('Frame', 'फ्रेम')}
-                            </p>
-                            <p className="font-semibold text-th-text text-right">
-                              {[
-                                linkedOrder.frameBrand,
-                                linkedOrder.frameModel,
-                                linkedOrder.frameColor,
-                                linkedOrder.frameSize,
-                              ]
-                                .filter(Boolean)
-                                .join(' / ') || linkedOrder.frame}
-                              {linkedOrder.framePrice ? ` (₹${linkedOrder.framePrice})` : ''}
-                            </p>
-                          </>
+                        {linkedOrder.labRemarks && (
+                          <p className="text-base text-th-secondary mt-2 pt-2 border-t border-th-border">
+                            {uiT('Lab Remarks', 'लैब टिप्पणी')}: {linkedOrder.labRemarks}
+                          </p>
                         )}
-                        {linkedOrder.lens && (
-                          <>
-                            <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                              {uiT('Lens', 'लेंस')}
-                            </p>
-                            <p className="font-semibold text-th-text text-right">
-                              {[linkedOrder.lensBrand, linkedOrder.lensType, linkedOrder.lensIndex]
-                                .filter(Boolean)
-                                .join(' / ') || linkedOrder.lens}
-                              {linkedOrder.lensPrice ? ` (₹${linkedOrder.lensPrice})` : ''}
-                            </p>
-                          </>
-                        )}
-                        {linkedOrder.coating && (
-                          <>
-                            <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                              {uiT('Coating', 'कोटिंग')}
-                            </p>
-                            <p className="font-semibold text-th-text text-right">
-                              {linkedOrder.coating}
-                              {linkedOrder.coatingPrice ? ` (₹${linkedOrder.coatingPrice})` : ''}
-                            </p>
-                          </>
-                        )}
-                        {linkedOrder.accessories?.length > 0 && (
-                          <>
-                            <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                              {uiT('Accessories', 'सहायक')}
-                            </p>
-                            <p className="font-semibold text-th-text text-right">
-                              {linkedOrder.accessories.join(', ')}
-                            </p>
-                          </>
-                        )}
-                        <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                          {uiT('Qty', 'मात्रा')}
-                        </p>
-                        <p className="font-semibold text-th-text text-right">
-                          {linkedOrder.quantity || 1}
-                        </p>
-                        {linkedOrder.deliveryDate && (
-                          <>
-                            <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                              {uiT('Delivery', 'डिलीवरी')}
-                            </p>
-                            <p className="font-semibold text-th-text text-right">
-                              {new Date(linkedOrder.deliveryDate).toLocaleDateString('en-IN', {
-                                day: 'numeric',
-                                month: 'short',
-                                year: 'numeric',
-                              })}
-                            </p>
-                          </>
-                        )}
-                        {linkedOrder.labAssigned && (
-                          <>
-                            <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                              {uiT('Lab', 'लैब')}
-                            </p>
-                            <p className="font-semibold text-th-text text-right">
-                              {linkedOrder.labAssigned}
-                              {linkedOrder.labExpectedDate
-                                ? ` (by ${new Date(linkedOrder.labExpectedDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })})`
-                                : ''}
-                            </p>
-                          </>
-                        )}
-                      </div>
-                      {linkedOrder.labRemarks && (
-                        <p className="text-base text-th-secondary mt-2 pt-2 border-t border-th-border">
-                          {uiT('Lab Remarks', 'लैब टिप्पणी')}: {linkedOrder.labRemarks}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-
-              {/* Bill */}
-              {linkedBill && (
-                <div className="bg-th-elevated rounded-lg p-4">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Receipt size={14} className="text-[#1ed760]" />
-                    <p className="text-base font-bold uppercase tracking-wider text-th-text">
-                      {uiT('Bill', 'बिल')}
-                    </p>
-                    <span className="text-base text-th-secondary ml-auto font-mono">
-                      {linkedBill.billNumber}
-                    </span>
-                    {!editingBill && (
-                      <button
-                        onClick={openBillEdit}
-                        className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                      >
-                        <Edit3 size={11} /> {uiT('Edit', 'संपादित')}
-                      </button>
+                      </>
                     )}
                   </div>
-                  {editingBill ? (
-                    <div className="space-y-3">
-                      <div className="space-y-2">
-                        {(editBillForm.items || []).map((it: any, idx: number) => (
-                          <div key={idx} className="flex items-center gap-2">
-                            <input
-                              className={`${inputCls} flex-1`}
-                              placeholder={uiT('Item name', 'आइटम का नाम')}
-                              value={it.description}
-                              onChange={(e) => updateBillItem(idx, 'description', e.target.value)}
-                            />
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              className={`${inputCls} w-16 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                              placeholder="Qty"
-                              value={it.quantity}
-                              onChange={(e) => updateBillItem(idx, 'quantity', e.target.value)}
-                            />
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              className={`${inputCls} w-24 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                              placeholder={uiT('Price', 'मूल्य')}
-                              value={it.unitPrice}
-                              onChange={(e) => updateBillItem(idx, 'unitPrice', e.target.value)}
-                            />
-                            <span className="text-base font-semibold text-th-text w-20 text-right">
-                              ₹
-                              {((Number(it.quantity) || 1) * (Number(it.unitPrice) || 0)).toFixed(
-                                0
-                              )}
-                            </span>
-                            {editBillForm.items.length > 1 && (
-                              <button
-                                onClick={() => removeBillItem(idx)}
-                                className="p-1 hover:bg-red-500/10 rounded text-red-400 transition-colors"
-                              >
-                                <X size={12} />
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                      <button
-                        onClick={addBillItem}
-                        className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-2 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                      >
-                        <Plus size={11} /> {uiT('Add Item', 'आइटम जोड़ें')}
-                      </button>
-                      <div className="grid grid-cols-3 gap-3">
-                        <div>
-                          <label className={labelCls}>{uiT('Discount', 'छूट')}</label>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                            value={editBillForm.discount ?? ''}
-                            onChange={(e) =>
-                              setEditBillForm((f: any) => ({ ...f, discount: e.target.value }))
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('GST', 'जीएसटी')}</label>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                            value={editBillForm.tax ?? ''}
-                            onChange={(e) =>
-                              setEditBillForm((f: any) => ({ ...f, tax: e.target.value }))
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Paid', 'भुगतान')}</label>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                            value={editBillForm.advancePaid ?? ''}
-                            onChange={(e) =>
-                              setEditBillForm((f: any) => ({ ...f, advancePaid: e.target.value }))
-                            }
-                          />
-                        </div>
-                      </div>
-                      <div className="flex gap-2">
+                )}
+
+                {/* Bill */}
+                {linkedBill && (
+                  <div className="bg-th-elevated rounded-lg p-4">
+                    <div className="flex items-center gap-2 mb-3">
+                      <Receipt size={14} className="text-[#1ed760]" />
+                      <p className="text-base font-bold uppercase tracking-wider text-th-text">
+                        {uiT('Bill', 'बिल')}
+                      </p>
+                      <span className="text-base text-th-secondary ml-auto font-mono">
+                        {linkedBill.billNumber}
+                      </span>
+                      {!editingBill && (
                         <button
-                          onClick={handleBillSave}
-                          disabled={savingBill}
-                          className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
+                          onClick={openBillEdit}
+                          className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
                         >
-                          <Save size={12} /> {savingBill ? 'Saving...' : uiT('Save', 'सहेजें')}
+                          <Edit3 size={11} /> {uiT('Edit', 'संपादित')}
                         </button>
-                        <button
-                          onClick={() => setEditingBill(false)}
-                          className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                        >
-                          <X size={12} /> {uiT('Cancel', 'रद्द करें')}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      {linkedBill.items?.length > 0 && (
-                        <div className="overflow-x-auto mb-3 rounded-md">
-                          <table className="w-full text-base">
-                            <thead>
-                              <tr className="border-b border-th-border">
-                                <th className="text-left py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
-                                  {uiT('Item', 'आइटम')}
-                                </th>
-                                <th className="text-center py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
-                                  Qty
-                                </th>
-                                <th className="text-right py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
-                                  {uiT('Price', 'मूल्य')}
-                                </th>
-                                <th className="text-right py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
-                                  {uiT('Total', 'कुल')}
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-th-border">
-                              {linkedBill.items.map((it: any, i: number) => (
-                                <tr key={it._id || it.description || i}>
-                                  <td className="py-2 px-2 text-th-text">
-                                    {it.description || uiT('Item', 'आइटम')}
-                                  </td>
-                                  <td className="py-2 px-2 text-center text-th-secondary">
-                                    {it.quantity || 1}
-                                  </td>
-                                  <td className="py-2 px-2 text-right text-th-secondary">
-                                    ₹{(it.unitPrice || 0).toFixed(0)}
-                                  </td>
-                                  <td className="py-2 px-2 text-right font-semibold text-th-text">
-                                    ₹{((it.quantity || 1) * (it.unitPrice || 0)).toFixed(0)}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
                       )}
-                      <div className="space-y-1.5 text-base">
-                        <div className="flex justify-between text-th-secondary">
-                          <span>{uiT('Subtotal', 'उप-कुल')}</span>
-                          <span>₹{(linkedBill.subtotal || 0).toFixed(0)}</span>
-                        </div>
-                        {linkedBill.discount ? (
-                          <div className="flex justify-between text-red-400">
-                            <span>{uiT('Discount', 'छूट')}</span>
-                            <span>-₹{linkedBill.discount.toFixed(0)}</span>
-                          </div>
-                        ) : null}
-                        {linkedBill.tax ? (
-                          <div className="flex justify-between text-[#1ed760]">
-                            <span>{uiT('GST', 'जीएसटी')}</span>
-                            <span>+₹{linkedBill.tax.toFixed(0)}</span>
-                          </div>
-                        ) : null}
-                        <div className="flex justify-between font-bold text-th-text pt-1.5 border-t border-th-border">
-                          <span>{uiT('Total', 'कुल')}</span>
-                          <span>₹{(linkedBill.totalAmount || 0).toFixed(0)}</span>
-                        </div>
-                        {linkedBill.advancePaid !== undefined && (
-                          <div className="flex justify-between text-[#1ed760] items-center pt-1">
-                            <span>{uiT('Paid', 'भुगतान')}</span>
-                            {editingBillAdvance ? (
-                              <div className="flex items-center gap-1">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="0.01"
-                                  className="w-24 bg-th-hover text-th-text px-2 py-1 rounded text-base text-right outline-none focus:ring-1 focus:ring-[#1ed760]"
-                                  value={editBillAdvanceAmount}
-                                  onFocus={(e) => e.target.select()}
-                                  onChange={(e) => setEditBillAdvanceAmount(Number(e.target.value))}
-                                />
+                    </div>
+                    {editingBill ? (
+                      <div className="space-y-3">
+                        <div className="space-y-2">
+                          {(editBillForm.items || []).map((it: any, idx: number) => (
+                            <div key={idx} className="flex items-center gap-2">
+                              <input
+                                className={`${inputCls} flex-1`}
+                                placeholder={uiT('Item name', 'आइटम का नाम')}
+                                value={it.description}
+                                onChange={(e) => updateBillItem(idx, 'description', e.target.value)}
+                              />
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                className={`${inputCls} w-16 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                                placeholder="Qty"
+                                value={it.quantity}
+                                onChange={(e) => updateBillItem(idx, 'quantity', e.target.value)}
+                              />
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                className={`${inputCls} w-24 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                                placeholder={uiT('Price', 'मूल्य')}
+                                value={it.unitPrice}
+                                onChange={(e) => updateBillItem(idx, 'unitPrice', e.target.value)}
+                              />
+                              <span className="text-base font-semibold text-th-text w-20 text-right">
+                                ₹
+                                {((Number(it.quantity) || 1) * (Number(it.unitPrice) || 0)).toFixed(
+                                  0
+                                )}
+                              </span>
+                              {editBillForm.items.length > 1 && (
                                 <button
-                                  onClick={handleBillAdvanceSave}
-                                  disabled={savingBillAdvance}
-                                  className="p-1 hover:bg-[#1ed760]/10 rounded text-[#1ed760] transition-colors"
-                                >
-                                  {savingBillAdvance ? (
-                                    <div className="animate-spin w-3 h-3 border-2 border-[#1ed760] border-t-transparent rounded-full" />
-                                  ) : (
-                                    <Save size={12} />
-                                  )}
-                                </button>
-                                <button
-                                  onClick={() => setEditingBillAdvance(false)}
+                                  onClick={() => removeBillItem(idx)}
                                   className="p-1 hover:bg-red-500/10 rounded text-red-400 transition-colors"
                                 >
                                   <X size={12} />
                                 </button>
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-semibold">
-                                  ₹{linkedBill.advancePaid.toFixed(0)}
-                                </span>
-                                <button
-                                  onClick={() => {
-                                    setEditBillAdvanceAmount(linkedBill.advancePaid || 0);
-                                    setEditingBillAdvance(true);
-                                  }}
-                                  className="px-2 py-0.5 bg-[#1ed760]/10 text-[#1ed760] rounded text-base font-medium hover:bg-[#1ed760]/20 transition-colors flex items-center gap-0.5"
-                                >
-                                  <Edit3 size={10} /> {uiT('Edit', 'संपादित')}
-                                </button>
-                              </div>
-                            )}
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                        <button
+                          onClick={addBillItem}
+                          className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-2 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
+                        >
+                          <Plus size={11} /> {uiT('Add Item', 'आइटम जोड़ें')}
+                        </button>
+                        <div className="grid grid-cols-3 gap-3">
+                          <div>
+                            <label className={labelCls}>{uiT('Discount', 'छूट')}</label>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                              value={editBillForm.discount ?? ''}
+                              onChange={(e) =>
+                                setEditBillForm((f: any) => ({ ...f, discount: e.target.value }))
+                              }
+                            />
                           </div>
-                        )}
-                        {(linkedBill.pendingAmount || 0) > 0 && (
-                          <div className="flex justify-between text-[#e8a427] font-bold pt-1">
-                            <span>{uiT('Balance Due', 'बकाया राशि')}</span>
-                            <span>₹{linkedBill.pendingAmount.toFixed(0)}</span>
+                          <div>
+                            <label className={labelCls}>{uiT('GST', 'जीएसटी')}</label>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                              value={editBillForm.tax ?? ''}
+                              onChange={(e) =>
+                                setEditBillForm((f: any) => ({ ...f, tax: e.target.value }))
+                              }
+                            />
                           </div>
-                        )}
+                          <div>
+                            <label className={labelCls}>{uiT('Paid', 'भुगतान')}</label>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                              value={editBillForm.advancePaid ?? ''}
+                              onChange={(e) =>
+                                setEditBillForm((f: any) => ({ ...f, advancePaid: e.target.value }))
+                              }
+                            />
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={handleBillSave}
+                            disabled={savingBill}
+                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
+                          >
+                            <Save size={12} /> {savingBill ? 'Saving...' : uiT('Save', 'सहेजें')}
+                          </button>
+                          <button
+                            onClick={() => setEditingBill(false)}
+                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
+                          >
+                            <X size={12} /> {uiT('Cancel', 'रद्द करें')}
+                          </button>
+                        </div>
                       </div>
-                    </>
-                  )}
-                </div>
-              )}
+                    ) : (
+                      <>
+                        {linkedBill.items?.length > 0 && (
+                          <div className="overflow-x-auto mb-3 rounded-md">
+                            <table className="w-full text-base">
+                              <thead>
+                                <tr className="border-b border-th-border">
+                                  <th className="text-left py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
+                                    {uiT('Item', 'आइटम')}
+                                  </th>
+                                  <th className="text-center py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
+                                    Qty
+                                  </th>
+                                  <th className="text-right py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
+                                    {uiT('Price', 'मूल्य')}
+                                  </th>
+                                  <th className="text-right py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
+                                    {uiT('Total', 'कुल')}
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-th-border">
+                                {linkedBill.items.map((it: any, i: number) => (
+                                  <tr key={it._id || it.description || i}>
+                                    <td className="py-2 px-2 text-th-text">
+                                      {it.description || uiT('Item', 'आइटम')}
+                                    </td>
+                                    <td className="py-2 px-2 text-center text-th-secondary">
+                                      {it.quantity || 1}
+                                    </td>
+                                    <td className="py-2 px-2 text-right text-th-secondary">
+                                      ₹{(it.unitPrice || 0).toFixed(0)}
+                                    </td>
+                                    <td className="py-2 px-2 text-right font-semibold text-th-text">
+                                      ₹{((it.quantity || 1) * (it.unitPrice || 0)).toFixed(0)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                        <div className="space-y-1.5 text-base">
+                          <div className="flex justify-between text-th-secondary">
+                            <span>{uiT('Subtotal', 'उप-कुल')}</span>
+                            <span>₹{(linkedBill.subtotal || 0).toFixed(0)}</span>
+                          </div>
+                          {linkedBill.discount ? (
+                            <div className="flex justify-between text-red-400">
+                              <span>{uiT('Discount', 'छूट')}</span>
+                              <span>-₹{linkedBill.discount.toFixed(0)}</span>
+                            </div>
+                          ) : null}
+                          {linkedBill.tax ? (
+                            <div className="flex justify-between text-[#1ed760]">
+                              <span>{uiT('GST', 'जीएसटी')}</span>
+                              <span>+₹{linkedBill.tax.toFixed(0)}</span>
+                            </div>
+                          ) : null}
+                          <div className="flex justify-between font-bold text-th-text pt-1.5 border-t border-th-border">
+                            <span>{uiT('Total', 'कुल')}</span>
+                            <span>₹{(linkedBill.totalAmount || 0).toFixed(0)}</span>
+                          </div>
+                          {linkedBill.advancePaid !== undefined && (
+                            <div className="flex justify-between text-[#1ed760] items-center pt-1">
+                              <span>{uiT('Paid', 'भुगतान')}</span>
+                              {editingBillAdvance ? (
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    className="w-24 bg-th-hover text-th-text px-2 py-1 rounded text-base text-right outline-none focus:ring-1 focus:ring-[#1ed760]"
+                                    value={editBillAdvanceAmount}
+                                    onFocus={(e) => e.target.select()}
+                                    onChange={(e) =>
+                                      setEditBillAdvanceAmount(Number(e.target.value))
+                                    }
+                                  />
+                                  <button
+                                    onClick={handleBillAdvanceSave}
+                                    disabled={savingBillAdvance}
+                                    className="p-1 hover:bg-[#1ed760]/10 rounded text-[#1ed760] transition-colors"
+                                  >
+                                    {savingBillAdvance ? (
+                                      <div className="animate-spin w-3 h-3 border-2 border-[#1ed760] border-t-transparent rounded-full" />
+                                    ) : (
+                                      <Save size={12} />
+                                    )}
+                                  </button>
+                                  <button
+                                    onClick={() => setEditingBillAdvance(false)}
+                                    className="p-1 hover:bg-red-500/10 rounded text-red-400 transition-colors"
+                                  >
+                                    <X size={12} />
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-semibold">
+                                    ₹{linkedBill.advancePaid.toFixed(0)}
+                                  </span>
+                                  <button
+                                    onClick={() => {
+                                      setEditBillAdvanceAmount(linkedBill.advancePaid || 0);
+                                      setEditingBillAdvance(true);
+                                    }}
+                                    className="px-2 py-0.5 bg-[#1ed760]/10 text-[#1ed760] rounded text-base font-medium hover:bg-[#1ed760]/20 transition-colors flex items-center gap-0.5"
+                                  >
+                                    <Edit3 size={10} /> {uiT('Edit', 'संपादित')}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          {(linkedBill.pendingAmount || 0) > 0 && (
+                            <div className="flex justify-between text-[#e8a427] font-bold pt-1">
+                              <span>{uiT('Balance Due', 'बकाया राशि')}</span>
+                              <span>₹{linkedBill.pendingAmount.toFixed(0)}</span>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
 
-              {!linkedPrescription && !linkedOrder && !linkedBill && (
-                <p className="text-base text-th-secondary py-8 text-center">
-                  {uiT('No linked data for this visit.', 'इस विज़िट के लिए कोई लिंक डेटा नहीं।')}
-                </p>
-              )}
+                {!linkedPrescription && !linkedOrder && !linkedBill && (
+                  <p className="text-base text-th-secondary py-8 text-center">
+                    {uiT('No linked data for this visit.', 'इस विज़िट के लिए कोई लिंक डेटा नहीं।')}
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
-        </div>,
-          document.body,
-        )
-      }
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { getCacheSnapshot, setCache, clearAllCache } from './hooks/cacheStore';
 const API_URL = import.meta.env.VITE_API_URL || '';
 
 const GET_CACHE_TTL = 60 * 1000;
+const NON_CACHE_PATHS = ['/api/sync'];
 const AUTH_PATHS = [
   '/auth/login',
   '/auth/register',
@@ -123,17 +124,37 @@ function clearTokens(): void {
   }
 }
 
-function refreshInBackground(path: string, init: RequestInit, cacheBranchId: string): void {
+function refreshInBackground(
+  path: string,
+  init: RequestInit,
+  cacheBranchId: string,
+  etag?: string
+): void {
   void (async () => {
     try {
-      const clean: RequestInit = { ...init, signal: undefined };
+      const headers: Record<string, string> = {
+        ...((init.headers as Record<string, string>) || {}),
+      };
+      if (etag) headers['If-None-Match'] = etag;
+
+      const clean: RequestInit = { ...init, headers, signal: undefined };
       const res = await fetch(`${API_URL}${path}`, clean);
+
+      if (res.status === 304) {
+        const snap = getCacheSnapshot(path);
+        if (snap.exists) {
+          setCache(path, snap.data, GET_CACHE_TTL, cacheBranchId, etag);
+        }
+        return;
+      }
+
       if (!res.ok) return;
       if (!(res.headers.get('content-type') || '').includes('application/json')) return;
       const text = await res.text();
       const payload = text ? JSON.parse(text) : {};
       if (payload?.success && payload.data !== undefined) {
-        setCache(path, payload.data, GET_CACHE_TTL, cacheBranchId);
+        const nextEtag = res.headers.get('etag') || undefined;
+        setCache(path, payload.data, GET_CACHE_TTL, cacheBranchId, nextEtag);
       }
     } catch {
       /* background refresh failure is non-fatal */
@@ -149,7 +170,11 @@ async function request<T = unknown>(
 ): Promise<ApiResponse<T>> {
   const isLoginPath = AUTH_PATHS.some((p) => path.includes(p));
   const isGet = !init.method || init.method.toUpperCase() === 'GET';
-  const canCache = isGet && !isLoginPath && !init.signal?.aborted;
+  const canCache =
+    isGet &&
+    !isLoginPath &&
+    !NON_CACHE_PATHS.some((p) => path.includes(p)) &&
+    !init.signal?.aborted;
 
   if (canCache) {
     const snap = getCacheSnapshot<T>(path);
@@ -157,7 +182,7 @@ async function request<T = unknown>(
       if (!snap.expired) {
         return { success: true, data: snap.data as T };
       }
-      void refreshInBackground(path, init, cacheBranchId);
+      void refreshInBackground(path, init, cacheBranchId, snap.etag);
       return { success: true, data: snap.data as T };
     }
   }
@@ -187,6 +212,11 @@ async function request<T = unknown>(
       window.location.hash = '#/login';
       return { success: false, message: 'Session expired. Please login again.' };
     }
+  }
+
+  if (res.status === 304) {
+    const snap = getCacheSnapshot<T>(path);
+    return snap.exists ? { success: true, data: snap.data as T } : { success: true };
   }
 
   const text = await res.text();
@@ -219,7 +249,8 @@ async function request<T = unknown>(
     payload.success &&
     payload.data !== undefined
   ) {
-    setCache(path, payload.data, GET_CACHE_TTL, cacheBranchId);
+    const etag = res.headers.get('etag') || undefined;
+    setCache(path, payload.data, GET_CACHE_TTL, cacheBranchId, etag);
   }
   return payload;
 }

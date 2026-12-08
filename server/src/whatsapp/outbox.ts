@@ -201,7 +201,11 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
     return;
   }
   if (existing?.status === "failed") {
-    await failOutbox(item.id, existing.errorMessageSafe || "Message previously failed", "message_failed");
+    await failOutbox(
+      item.id,
+      existing.errorMessageSafe || "Message previously failed",
+      "message_failed"
+    );
     return;
   }
 
@@ -271,9 +275,7 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
   } catch (err) {
     if (err instanceof WhatsAppProviderError) {
       const canRetry =
-        err.retryable &&
-        err.safeToRetry &&
-        item.attempts < getWhatsAppConfig().maxAttempts;
+        err.retryable && err.safeToRetry && item.attempts < getWhatsAppConfig().maxAttempts;
       await prisma.whatsAppMessage.update({
         where: { id: message.id },
         data: {

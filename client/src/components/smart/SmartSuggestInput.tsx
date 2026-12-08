@@ -4,8 +4,10 @@ import { fuzzyRankSuggestions } from '../../utils/fuzzy';
 
 export type SuggestionFilter = (query: string, suggestions: string[]) => string[];
 
-interface SmartSuggestInputProps
-  extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onSelect'> {
+interface SmartSuggestInputProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'value' | 'onChange' | 'onSelect'
+> {
   value: string;
   onChange: (value: string) => void;
   suggestions: string[];

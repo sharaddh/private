@@ -306,7 +306,10 @@ export default function Withdrawals() {
         {loadingHistory ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="bg-th-card border border-th-border rounded-xl overflow-hidden">
+              <div
+                key={i}
+                className="bg-th-card border border-th-border rounded-xl overflow-hidden"
+              >
                 <div className="flex items-center justify-between gap-3 px-4 py-3 sm:py-2.5 border-b border-th-border">
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-lg bg-th-hover animate-pulse shrink-0" />

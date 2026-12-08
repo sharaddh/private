@@ -331,6 +331,17 @@ model BillStockItem {
   @@map("bill_stock_items")
 }
 
+// Global (cross-branch) daily bill-number sequence. Incremented with a single
+// atomic INSERT ... ON CONFLICT DO UPDATE so concurrent checkouts cannot clash.
+// Kept separate from Bill so numbering history survives bill edits/deletes.
+model BillNumberCounter {
+  dateKey    String   @id
+  lastNumber Int      @default(0)
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("bill_number_counters")
+}
+
 model Payment {
   id          String   @id @default(uuid()) @map("_id")
   branchId    String
@@ -1336,4 +1347,20 @@ model FogMark {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("fog_marks")
+}
+
+// ===========================================================================
+// INCREMENTAL SYNC
+// ===========================================================================
+
+model SyncChange {
+  id        BigInt   @id @default(autoincrement())
+  branchId  String
+  entity    String
+  entityId  String   @default("")
+  operation String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([branchId, id])
+  @@map("sync_changes")
 }

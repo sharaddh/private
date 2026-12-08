@@ -21,7 +21,13 @@ export const templateCreateSchema = z
     languageCode: z.string().min(2).max(20).optional(),
     category: z.enum(["utility", "marketing"]).optional(),
     localStatus: z
-      .enum(["unconfigured", "configured", "awaiting_external_confirmation", "approved_confirmed", "rejected"])
+      .enum([
+        "unconfigured",
+        "configured",
+        "awaiting_external_confirmation",
+        "approved_confirmed",
+        "rejected",
+      ])
       .optional(),
     headerType: z.enum(["none", "document", "text"]).optional(),
     bodyParamCount: z.number().int().min(0).max(20).optional(),

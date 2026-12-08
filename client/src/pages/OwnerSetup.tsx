@@ -175,9 +175,7 @@ export default function OwnerSetup() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-th-secondary mb-1.5">
-                  Mobile
-                </label>
+                <label className="block text-sm font-medium text-th-secondary mb-1.5">Mobile</label>
                 <input
                   type="tel"
                   value={mobile}

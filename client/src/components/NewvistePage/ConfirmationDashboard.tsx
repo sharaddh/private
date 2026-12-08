@@ -384,10 +384,7 @@ export default function ConfirmationDashboard({
           <div className="border-t border-[#1f1f1f] mt-3 pt-3 space-y-1.5">
             {splitRows.length > 0 ? (
               splitRows.map((row, i) => (
-                <div
-                  key={`${row.mode}-${i}`}
-                  className="flex justify-between text-sm"
-                >
+                <div key={`${row.mode}-${i}`} className="flex justify-between text-sm">
                   <span className="text-th-accent">
                     {uiT('Advance Paid', 'अग्रिम भुगतान')} ({row.mode})
                   </span>

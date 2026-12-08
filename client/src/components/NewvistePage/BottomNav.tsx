@@ -52,7 +52,9 @@ export default function BottomNav({
         </motion.button>
 
         {!canNext && nextHint && (
-          <p className="text-xs font-semibold text-red-600 dark:text-red-400 text-center px-3">{nextHint}</p>
+          <p className="text-xs font-semibold text-red-600 dark:text-red-400 text-center px-3">
+            {nextHint}
+          </p>
         )}
 
         {/* Next / Save */}

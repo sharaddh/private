@@ -1062,8 +1062,7 @@ export default function Pickup() {
                           </span>
                         </p>
                         <p className="text-lg font-bold text-th-text">
-                          {uiT('Total', 'कुल')}: ₹
-                          {billTotal.toFixed(0)}
+                          {uiT('Total', 'कुल')}: ₹{billTotal.toFixed(0)}
                         </p>
                       </div>
                     </div>

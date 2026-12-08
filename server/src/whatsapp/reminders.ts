@@ -43,21 +43,24 @@ export async function scheduleRemindersForBill(branchId: string, billId: string)
   return created;
 }
 
-export async function cancelRemindersForBill(
-  billId: string,
-  reason = "bill_settled_or_cancelled"
-) {
-  return prisma.whatsAppReminder.updateMany({
-    where: { billId, status: "pending" },
-    data: { status: "cancelled" },
-    // Keep the skip reason on the outbox, not the reminder row, to avoid an
-    // unplanned schema migration. The cancellation reason is logged for audit.
-  }).then((result) => {
-    if (result.count > 0) {
-      logger.info("Cancelled pending WhatsApp reminders", { billId, reason, count: result.count });
-    }
-    return result.count;
-  });
+export async function cancelRemindersForBill(billId: string, reason = "bill_settled_or_cancelled") {
+  return prisma.whatsAppReminder
+    .updateMany({
+      where: { billId, status: "pending" },
+      data: { status: "cancelled" },
+      // Keep the skip reason on the outbox, not the reminder row, to avoid an
+      // unplanned schema migration. The cancellation reason is logged for audit.
+    })
+    .then((result) => {
+      if (result.count > 0) {
+        logger.info("Cancelled pending WhatsApp reminders", {
+          billId,
+          reason,
+          count: result.count,
+        });
+      }
+      return result.count;
+    });
 }
 
 export async function processDueReminders(limit = 20): Promise<number> {

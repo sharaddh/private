@@ -71,9 +71,7 @@ export async function getCommunicationsStatus(req: BranchRequest, res: Response)
       ...status,
       queue: { ...status.queue, byStatus: queue },
       reminders,
-      campaigns: Object.fromEntries(
-        campaignCounts.map((row) => [row.status, row._count])
-      ),
+      campaigns: Object.fromEntries(campaignCounts.map((row) => [row.status, row._count])),
       messages: Object.fromEntries(messages.map((row) => [row.status, row._count])),
     },
   });
@@ -144,11 +142,7 @@ export async function postCampaignPreview(req: BranchRequest, res: Response) {
 }
 
 export async function postCampaignSchedule(req: BranchRequest, res: Response) {
-  const data = await scheduleCampaign(
-    branchIdOf(req),
-    req.params.id,
-    req.body.scheduledAt
-  );
+  const data = await scheduleCampaign(branchIdOf(req), req.params.id, req.body.scheduledAt);
   res.json({ success: true, data });
 }
 
@@ -302,12 +296,7 @@ export async function getCustomerPreferences(req: BranchRequest, res: Response) 
 }
 
 export async function patchCustomerPreferences(req: BranchRequest, res: Response) {
-  const data = await updateConsent(
-    branchIdOf(req),
-    req.params.customerId,
-    req.body,
-    actorOf(req)
-  );
+  const data = await updateConsent(branchIdOf(req), req.params.customerId, req.body, actorOf(req));
   res.json({ success: true, data });
 }
 
@@ -356,11 +345,7 @@ export async function patchReminderRule(req: BranchRequest, res: Response) {
   if (req.body.enabled && !(req.body.templateId || existing.templateId)) {
     throw new AppError(400, "Select an approved template before enabling reminders");
   }
-  const data = await saveReminderRule(
-    branchId,
-    { ...req.body, id: existing.id },
-    req.user?.sub
-  );
+  const data = await saveReminderRule(branchId, { ...req.body, id: existing.id }, req.user?.sub);
   res.json({ success: true, data });
 }
 

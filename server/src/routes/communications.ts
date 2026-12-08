@@ -108,11 +108,7 @@ router.patch(
 
 router.get("/reminder-rules", asyncHandler(getReminderRules));
 router.post("/reminder-rules", validate(reminderRuleSchema), asyncHandler(postReminderRule));
-router.patch(
-  "/reminder-rules/:id",
-  validate(reminderRuleSchema),
-  asyncHandler(patchReminderRule)
-);
+router.patch("/reminder-rules/:id", validate(reminderRuleSchema), asyncHandler(patchReminderRule));
 router.delete("/reminder-rules/:id", asyncHandler(deleteReminderRuleHandler));
 
 export default router;

@@ -39,7 +39,14 @@ const ownerUser = {
   mobile: "123",
   role: "owner",
   branches: [
-    { id: "branch-1", name: "Govindpuri", code: "GVP", dbName: "kmj_govindpuri", isActive: true, settings: null },
+    {
+      id: "branch-1",
+      name: "Govindpuri",
+      code: "GVP",
+      dbName: "kmj_govindpuri",
+      isActive: true,
+      settings: null,
+    },
   ],
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -92,18 +99,18 @@ describe("auth.service", () => {
   });
 
   it("staffLogin requires a branch assignment", async () => {
-    vi.mocked(User.findFirst).mockResolvedValue(
-      { ...ownerUser, role: "staff", branches: [] } as never
-    );
+    vi.mocked(User.findFirst).mockResolvedValue({
+      ...ownerUser,
+      role: "staff",
+      branches: [],
+    } as never);
     await expect(staffLogin({ username: "staff", password: "x" })).rejects.toThrow(
       "has not been assigned to any branch"
     );
   });
 
   it("staffLogin returns branchId for an assigned staff member", async () => {
-    vi.mocked(User.findFirst).mockResolvedValue(
-      { ...ownerUser, role: "staff" } as never
-    );
+    vi.mocked(User.findFirst).mockResolvedValue({ ...ownerUser, role: "staff" } as never);
     const result = await staffLogin({ username: "staff", password: "correct" });
     expect(result.branchId).toBe("branch-1");
     expect(vi.mocked(User.findFirst).mock.calls[0][0]).toMatchObject({

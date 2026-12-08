@@ -1,7 +1,6 @@
 import { Order } from "../models/order";
 import { Customer } from "../models/customer";
 import { Bill } from "../models/bill";
-import { Payment } from "../models/payment";
 import { Delivery } from "../models/delivery";
 import { Prescription } from "../models/prescription";
 import { prisma } from "../db/prisma";
@@ -15,7 +14,9 @@ import {
   type OrderStockRef,
 } from "./inventory.service";
 import { VALID_TRANSITIONS, VALID_CLASSIFICATIONS } from "../types";
-import { enqueueEventSafely, orderStatusEvent } from "../whatsapp/events";
+import { enqueueEventSafely, orderStatusEvent, paymentEventType } from "../whatsapp/events";
+import { cancelRemindersForBill } from "../whatsapp/reminders";
+import { normalizeSplits, recordPayments, type PaymentSplit } from "./paymentSplits";
 import type { PaginatedResult, OrderStatus } from "../types";
 
 interface CreateOrderData {
@@ -71,6 +72,7 @@ interface StatusUpdateData {
   status: string;
   collectPayment?: number;
   paymentMode?: string;
+  splits?: unknown;
   advanceQuantity?: number;
 }
 
@@ -131,6 +133,7 @@ interface StatusUpdateResult {
   delivery?: Record<string, any> | null;
 
   payment?: Record<string, any> | null;
+  payments?: unknown[];
 
   bill?: Record<string, any> | null;
 }
@@ -145,34 +148,62 @@ export async function createOrder(data: CreateOrderData): Promise<OrderResult> {
     throw new AppError(404, "Customer not found");
   }
 
-  await assertStockAvailable(data);
+  const branchId = requireBranchId();
 
-  const order = await Order.create({
-    data: {
-      customerId: data.customerId,
-      visitId: data.visitId ?? null,
-      frame: data.frame ?? null,
-      frameBrand: data.frameBrand ?? null,
-      frameModel: data.frameModel ?? null,
-      frameColor: data.frameColor ?? null,
-      frameSize: data.frameSize ?? null,
-      framePrice: data.framePrice || 0,
-      lens: data.lens ?? null,
-      lensBrand: data.lensBrand ?? null,
-      lensType: data.lensType ?? null,
-      lensIndex: data.lensIndex ?? null,
-      lensPrice: data.lensPrice || 0,
-      coating: data.coating ?? null,
-      coatingPrice: data.coatingPrice || 0,
-      accessories: data.accessories || [],
-      quantity: data.quantity || 1,
-      deliveryDate: data.deliveryDate ? new Date(data.deliveryDate) : null,
-      status: (data.status || "Draft") as any,
-      branchId: requireBranchId(),
-    },
+  // Order row and stock deduction commit together. If the conditional
+  // deduction finds insufficient stock the whole transaction rolls back, so a
+  // failed order never leaves a phantom order or a partially drained shelf.
+  const order = await prisma.$transaction(async (tx) => {
+    await assertStockAvailable(data, tx, branchId);
+
+    const created = await tx.order.create({
+      data: {
+        customerId: data.customerId,
+        visitId: data.visitId ?? null,
+        frame: data.frame ?? null,
+        frameBrand: data.frameBrand ?? null,
+        frameModel: data.frameModel ?? null,
+        frameColor: data.frameColor ?? null,
+        frameSize: data.frameSize ?? null,
+        framePrice: data.framePrice || 0,
+        lens: data.lens ?? null,
+        lensBrand: data.lensBrand ?? null,
+        lensType: data.lensType ?? null,
+        lensIndex: data.lensIndex ?? null,
+        lensPrice: data.lensPrice || 0,
+        coating: data.coating ?? null,
+        coatingPrice: data.coatingPrice || 0,
+        accessories: data.accessories || [],
+        quantity: data.quantity || 1,
+        deliveryDate: data.deliveryDate ? new Date(data.deliveryDate) : null,
+        status: (data.status || "Draft") as any,
+        branchId,
+      },
+    });
+
+    const applied = await decrementStockForOrder(data, tx, branchId);
+    // Persist exactly what was deducted so cancel/delete can restore the same
+    // set (including duplicate/aggregated lines) and never over-restore.
+    if (applied.length > 0) {
+      await tx.orderStockItem.createMany({
+        data: applied.map((ref) => ({
+          orderId: created.id,
+          sku: ref.sku,
+          quantity: ref.quantity,
+        })),
+      });
+    }
+
+    return tx.order.findFirst({
+      where: { id: created.id, branchId },
+      include: { stockItems: true },
+    });
   });
 
-  await decrementStockForOrder(order);
+  if (!order) {
+    throw new AppError(500, "Order could not be created");
+  }
+
   await enqueueEventSafely({
     eventType: "ORDER_CREATED",
     entityType: "order",
@@ -212,17 +243,56 @@ const UPDATE_WHITELIST = [
 ] as const;
 
 export async function updateOrder(orderId: string, updates: UpdateOrderData): Promise<OrderResult> {
+  const branchId = requireBranchId();
   const filtered: Record<string, unknown> = {};
   for (const key of UPDATE_WHITELIST) {
-    if (key in updates) {
+    if (key in updates && key !== "status") {
       filtered[key] = (updates as Record<string, unknown>)[key];
     }
   }
-  const existing = await Order.findUnique({ where: { id: orderId } });
+
+  const existing = await prisma.order.findFirst({
+    where: { id: orderId, branchId },
+    include: { stockItems: true },
+  });
   if (!existing) {
     throw new AppError(404, "Order not found");
   }
-  const order = await Order.update({ where: { id: orderId }, data: filtered as any });
+
+  const newStatus = typeof updates.status === "string" ? updates.status : existing.status;
+
+  // A generic edit can also carry `status` (the edit form sends it). Applying
+  // that as a blind write would bypass the cancel/restore guards, so the status
+  // change is claimed atomically and the stock transition is applied in the
+  // same transaction. Non-status fields write unconditionally.
+  const order = await prisma.$transaction(async (tx) => {
+    if (Object.keys(filtered).length > 0) {
+      await tx.order.updateMany({ where: { id: orderId, branchId }, data: filtered as any });
+    }
+
+    if (newStatus !== existing.status) {
+      const claim = await tx.order.updateMany({
+        where: { id: orderId, branchId, status: existing.status },
+        data: { status: newStatus, forwardedCount: 0 } as any,
+      });
+      if (claim.count === 0) {
+        throw new AppError(409, "Order was updated concurrently; refresh and retry");
+      }
+      if (newStatus === "Cancelled") {
+        await restoreStockForOrder(existing as OrderStockRef, tx, branchId);
+      } else if (existing.status === "Cancelled") {
+        await decrementStockForOrder(existing as OrderStockRef, tx, branchId);
+      }
+    }
+
+    const fresh = await tx.order.findFirst({
+      where: { id: orderId, branchId },
+      include: { stockItems: true },
+    });
+    if (!fresh) throw new AppError(404, "Order not found");
+    return fresh;
+  });
+
   if (order.status !== existing.status) {
     const eventType = orderStatusEvent(order.status);
     if (eventType) {
@@ -240,18 +310,27 @@ export async function updateOrder(orderId: string, updates: UpdateOrderData): Pr
 }
 
 export async function deleteOrder(orderId: string): Promise<void> {
-  const order = await Order.findUnique({ where: { id: orderId }, include: { stockItems: true } });
+  const branchId = requireBranchId();
+  const order = await prisma.order.findFirst({
+    where: { id: orderId, branchId },
+    include: { stockItems: true },
+  });
   if (!order) {
     throw new AppError(404, "Order not found");
   }
 
   await prisma.$transaction(async (tx) => {
-    if (Array.isArray(order.stockItems) && order.stockItems.length > 0) {
-      await restoreStockForOrder(order as OrderStockRef, tx as any);
-    }
-    // Remove RESTRICT children before deleting the order itself.
+    // Remove RESTRICT children, then claim the delete. Only the transaction
+    // whose DELETE actually removes the row restores stock, so a concurrent
+    // double-delete restores exactly once.
     await tx.orderStockItem.deleteMany({ where: { orderId } });
-    await tx.order.delete({ where: { id: orderId } });
+    const claimed = await tx.order.deleteMany({ where: { id: orderId, branchId } });
+    if (claimed.count === 0) {
+      throw new AppError(404, "Order not found");
+    }
+    if (Array.isArray(order.stockItems) && order.stockItems.length > 0) {
+      await restoreStockForOrder(order as OrderStockRef, tx, branchId);
+    }
   });
 }
 
@@ -297,9 +376,7 @@ export function buildOrderWhere(filters: OrderFilters): Record<string, unknown> 
  * the status filter itself so every tab has a count. Uses a cheap groupBy that
  * returns one row per status instead of materialising every order.
  */
-export async function getOrderStatusCounts(
-  filters: OrderFilters
-): Promise<Record<string, number>> {
+export async function getOrderStatusCounts(filters: OrderFilters): Promise<Record<string, number>> {
   const where = buildOrderWhere({ ...filters, status: undefined });
   const grouped = await Order.groupBy({
     by: ["status"],
@@ -316,7 +393,7 @@ export async function getOrderStatusCounts(
 export async function listOrders(filters: OrderFilters): Promise<PaginatedResult<OrderResult>> {
   const where = buildOrderWhere(filters);
 
-  const result = await paginateFind(
+  const result = (await paginateFind(
     (args) =>
       Order.findMany({
         ...args,
@@ -325,8 +402,8 @@ export async function listOrders(filters: OrderFilters): Promise<PaginatedResult
       }),
     (w) => Order.count({ where: w }),
     { page: filters.page, limit: filters.limit, cursor: filters.cursor },
-    { where, orderBy: { createdAt: "desc" } },
-  ) as unknown as PaginatedResult<OrderResult>;
+    { where, orderBy: { createdAt: "desc" } }
+  )) as unknown as PaginatedResult<OrderResult>;
 
   const orderVisitIds: { orderId: string; visitId: string }[] = result.data
     .map((o: OrderResult) => {
@@ -385,7 +462,11 @@ export async function updateOrderStatus(
   orderId: string,
   statusData: StatusUpdateData
 ): Promise<StatusUpdateResult> {
-  const order = await Order.findUnique({ where: { id: orderId } });
+  const branchId = requireBranchId();
+  const order = await prisma.order.findFirst({
+    where: { id: orderId, branchId },
+    include: { stockItems: true },
+  });
   if (!order) {
     throw new AppError(404, "Order not found");
   }
@@ -404,8 +485,9 @@ export async function updateOrderStatus(
   const newForwarded = currentForwarded + advQty;
 
   const oldStatus = order.status;
+  const fullTransition = newForwarded >= qty;
   const updateData: Record<string, unknown> = {};
-  if (newForwarded >= qty) {
+  if (fullTransition) {
     updateData.status = statusData.status;
     updateData.forwardedCount = 0;
     if (statusData.status === "Delivered") {
@@ -414,37 +496,63 @@ export async function updateOrderStatus(
   } else {
     updateData.forwardedCount = newForwarded;
   }
-  const updatedOrder = await Order.update({ where: { id: orderId }, data: updateData as any });
 
-  if (newForwarded >= qty) {
-    if (statusData.status === "Cancelled" && oldStatus !== "Cancelled") {
-      await restoreStockForOrder(updatedOrder);
-    } else if (oldStatus === "Cancelled" && statusData.status !== "Cancelled") {
-      await decrementStockForOrder(updatedOrder);
+  // Claim the status row atomically. The `status`/`forwardedCount` predicate
+  // means two simultaneous requests (double-tap cancel, cancel vs. deliver)
+  // cannot both win: only the request that actually flips the row may touch
+  // stock. The loser gets a 409 instead of double-restoring inventory.
+  const updatedOrder = await prisma.$transaction(async (tx) => {
+    const claim = await tx.order.updateMany({
+      where: {
+        id: orderId,
+        branchId,
+        status: oldStatus,
+        forwardedCount: order.forwardedCount,
+      },
+      data: updateData as any,
+    });
+    if (claim.count === 0) {
+      throw new AppError(409, "Order was updated concurrently; refresh and retry");
     }
-    if (updatedOrder.status !== oldStatus) {
-      const eventType = orderStatusEvent(updatedOrder.status);
-      if (eventType) {
-        await enqueueEventSafely({
-          eventType,
-          entityType: "order",
-          entityId: updatedOrder.id,
-          customerId: updatedOrder.customerId,
-          branchId: updatedOrder.branchId,
-          payload: { fromStatus: oldStatus, toStatus: updatedOrder.status },
-        });
+
+    if (fullTransition) {
+      if (statusData.status === "Cancelled" && oldStatus !== "Cancelled") {
+        await restoreStockForOrder(order as OrderStockRef, tx, branchId);
+      } else if (oldStatus === "Cancelled" && statusData.status !== "Cancelled") {
+        await decrementStockForOrder(order as OrderStockRef, tx, branchId);
       }
+    }
+
+    const fresh = await tx.order.findFirst({
+      where: { id: orderId, branchId },
+      include: { stockItems: true },
+    });
+    if (!fresh) throw new AppError(404, "Order not found");
+    return fresh;
+  });
+
+  if (fullTransition && updatedOrder.status !== oldStatus) {
+    const eventType = orderStatusEvent(updatedOrder.status);
+    if (eventType) {
+      await enqueueEventSafely({
+        eventType,
+        entityType: "order",
+        entityId: updatedOrder.id,
+        customerId: updatedOrder.customerId,
+        branchId: updatedOrder.branchId,
+        payload: { fromStatus: oldStatus, toStatus: updatedOrder.status },
+      });
     }
   }
 
   const result: StatusUpdateResult = {
     order: updatedOrder as unknown as OrderResult,
-    partial: newForwarded < qty,
-    forwardedCount: newForwarded < qty ? newForwarded : 0,
+    partial: !fullTransition,
+    forwardedCount: fullTransition ? 0 : newForwarded,
   };
 
   // Auto-update delivery (only on full transition)
-  if (newForwarded >= qty) {
+  if (fullTransition) {
     const delivery = await Delivery.findFirst({ where: { orderId: order.id } });
     if (delivery) {
       const deliveryUpdate: Record<string, unknown> = {};
@@ -467,44 +575,89 @@ export async function updateOrderStatus(
   // Handle due collection on delivery (full transition only)
   if (
     statusData.status === "Delivered" &&
-    newForwarded >= qty &&
+    fullTransition &&
     statusData.collectPayment &&
     statusData.collectPayment > 0
   ) {
-    let bill = await Bill.findFirst({ where: { visitId: order.visitId || order.id } });
+    let bill = await Bill.findFirst({
+      where: { branchId, visitId: order.visitId || order.id },
+    });
     if (!bill) {
       bill = await Bill.findFirst({
-        where: { customerId: order.customerId },
+        where: { branchId, customerId: order.customerId },
         orderBy: { createdAt: "desc" },
       });
     }
     if (bill && bill.pendingAmount > 0) {
-      const payment = await Payment.create({
-        data: {
+      const targetBill = bill;
+      const normalized = normalizeSplits({
+        amount: statusData.collectPayment,
+        paymentMode: statusData.paymentMode,
+        splits: statusData.splits,
+      });
+      let rows: PaymentSplit[];
+      if (normalized.usedSplits) {
+        if (normalized.total > targetBill.pendingAmount) {
+          throw new AppError(
+            400,
+            `Collected ₹${normalized.total} but only ₹${targetBill.pendingAmount} is pending on this bill`
+          );
+        }
+        rows = normalized.rows;
+      } else {
+        const actualCollect = Math.min(statusData.collectPayment, targetBill.pendingAmount);
+        rows = normalized.rows.map((row) => ({ ...row, amount: actualCollect }));
+      }
+
+      const collected = rows.reduce((sum, row) => sum + row.amount, 0);
+      const newAdvancePaid = (targetBill.advancePaid || 0) + collected;
+      const newPendingAmount = Math.max(0, (targetBill.totalAmount || 0) - newAdvancePaid);
+
+      const { payments } = await prisma.$transaction(async (tx) => {
+        const written = await recordPayments(tx, {
           customerId: order.customerId,
-          billId: bill.id,
-          amount: statusData.collectPayment,
-          paymentMode: (statusData.paymentMode || "Cash") as any,
-          paymentDate: new Date(),
+          billId: targetBill.id,
+          rows,
           notes: `Collected on delivery (order ${order.id})`,
-          branchId: requireBranchId(),
-        },
+          branchId,
+        });
+        await tx.bill.update({
+          where: { id: targetBill.id },
+          data: { advancePaid: newAdvancePaid, pendingAmount: newPendingAmount },
+        });
+        await tx.customer.update({
+          where: { id: order.customerId },
+          data: { pendingAmount: { decrement: collected } },
+        });
+        return written;
       });
 
-      const newAdvancePaid = (bill.advancePaid || 0) + statusData.collectPayment;
-      const newPendingAmount = Math.max(0, (bill.totalAmount || 0) - newAdvancePaid);
-      const updatedBill = await Bill.update({
-        where: { id: bill.id },
-        data: { advancePaid: newAdvancePaid, pendingAmount: newPendingAmount },
-      });
+      result.payment = payments[0];
+      result.payments = payments;
+      result.bill = {
+        ...targetBill,
+        advancePaid: newAdvancePaid,
+        pendingAmount: newPendingAmount,
+      };
 
-      await Customer.update({
-        where: { id: order.customerId },
-        data: { pendingAmount: { decrement: statusData.collectPayment } },
-      });
-
-      result.payment = payment;
-      result.bill = updatedBill;
+      if (newPendingAmount <= 0) {
+        await cancelRemindersForBill(targetBill.id, "bill_settled");
+      }
+      const statusPayment = payments[0] as { id?: string } | undefined;
+      if (statusPayment?.id) {
+        await enqueueEventSafely({
+          eventType: paymentEventType(newPendingAmount),
+          entityType: "payment",
+          entityId: statusPayment.id,
+          customerId: order.customerId,
+          branchId: order.branchId,
+          payload: {
+            billId: targetBill.id,
+            paymentId: statusPayment.id,
+            amount: collected,
+          },
+        });
+      }
     }
   }
 
