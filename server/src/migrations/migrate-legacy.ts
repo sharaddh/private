@@ -13,22 +13,24 @@ async function importCustomers(filePath: string) {
   for (const c of arr) {
     const existing = await Customer.findOne({ customerId: c.customerId });
     if (existing) continue;
-    const doc = await Customer.create([{
-      customerId: c.customerId,
-      name: c.name,
-      age: c.age,
-      gender: c.gender,
-      mobile: c.mobile,
-      alternateMobile: c.alternateMobile,
-      address: c.address,
-      city: c.city,
-      tags: c.tags || [],
-      totalVisits: c.totalVisits || 0,
-      totalSpent: c.totalSpent || 0,
-      pendingAmount: c.pendingAmount || 0,
-      createdAt: c.createdAt ? new Date(c.createdAt) : undefined,
-      updatedAt: c.updatedAt ? new Date(c.updatedAt) : undefined,
-    }]);
+    const doc = await Customer.create([
+      {
+        customerId: c.customerId,
+        name: c.name,
+        age: c.age,
+        gender: c.gender,
+        mobile: c.mobile,
+        alternateMobile: c.alternateMobile,
+        address: c.address,
+        city: c.city,
+        tags: c.tags || [],
+        totalVisits: c.totalVisits || 0,
+        totalSpent: c.totalSpent || 0,
+        pendingAmount: c.pendingAmount || 0,
+        createdAt: c.createdAt ? new Date(c.createdAt) : undefined,
+        updatedAt: c.updatedAt ? new Date(c.updatedAt) : undefined,
+      },
+    ]);
     const saved = doc[0];
     console.log(`Imported customer ${saved.customerId} -> ${saved._id}`);
   }
@@ -44,14 +46,16 @@ async function importVisits(filePath: string) {
       console.warn(`Skipping visit for missing customerId ${v.customerId}`);
       continue;
     }
-    const doc = await Visit.create([{
-      customerId: cust._id,
-      visitDate: v.visitDate ? new Date(v.visitDate) : undefined,
-      doctorName: v.doctorName,
-      shopId: v.shopId,
-      remarks: v.remarks,
-      createdAt: v.createdAt ? new Date(v.createdAt) : undefined,
-    }]);
+    const doc = await Visit.create([
+      {
+        customerId: cust._id,
+        visitDate: v.visitDate ? new Date(v.visitDate) : undefined,
+        doctorName: v.doctorName,
+        shopId: v.shopId,
+        remarks: v.remarks,
+        createdAt: v.createdAt ? new Date(v.createdAt) : undefined,
+      },
+    ]);
     console.log(`Imported visit ${doc[0]._id} for customer ${cust.customerId}`);
   }
 }
@@ -67,15 +71,17 @@ async function importPrescriptions(filePath: string) {
       continue;
     }
     const visit = p.visitId ? await Visit.findOne({ _id: p.visitId }) : null;
-    const doc = await Prescription.create([{
-      customerId: cust._id,
-      visitId: visit?._id,
-      rightEye: p.rightEye,
-      leftEye: p.leftEye,
-      pd: p.pd,
-      notes: p.notes,
-      createdAt: p.createdAt ? new Date(p.createdAt) : undefined,
-    } as any]);
+    const doc = await Prescription.create([
+      {
+        customerId: cust._id,
+        visitId: visit?._id,
+        rightEye: p.rightEye,
+        leftEye: p.leftEye,
+        pd: p.pd,
+        notes: p.notes,
+        createdAt: p.createdAt ? new Date(p.createdAt) : undefined,
+      } as any,
+    ]);
     console.log(`Imported prescription ${doc[0]._id} for customer ${cust.customerId}`);
   }
 }

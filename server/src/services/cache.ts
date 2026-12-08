@@ -20,14 +20,7 @@ export type CacheTtlName = keyof typeof CACHE_TTL;
 
 type CacheMetricKind = "HIT" | "MISS" | "BYPASS" | "INVALIDATION" | "ERROR";
 type CacheMetricDetail =
-  | "explicit"
-  | "dashboard"
-  | "get"
-  | "set"
-  | "del"
-  | "scan"
-  | "lock"
-  | "wait";
+  "explicit" | "dashboard" | "get" | "set" | "del" | "scan" | "lock" | "wait";
 
 const CACHE_METRIC_KINDS: CacheMetricKind[] = ["HIT", "MISS", "BYPASS", "INVALIDATION", "ERROR"];
 const CACHE_METRIC_DETAILS: CacheMetricDetail[] = [
@@ -174,10 +167,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Best-effort distributed lock used to prevent a cache stampede when a hot key
  * expires. Returns false when Redis is unavailable or another process holds it.
  */
-export async function acquireCacheLock(
-  key: string,
-  ttlMs = DEFAULT_LOCK_TTL_MS
-): Promise<boolean> {
+export async function acquireCacheLock(key: string, ttlMs = DEFAULT_LOCK_TTL_MS): Promise<boolean> {
   if (!isConnected()) return false;
   try {
     const result = await client!.set(lockKey(key), "1", "PX", ttlMs, "NX");

@@ -97,5 +97,7 @@ export async function getChanges(
 
 export async function pruneSyncChanges(retentionDays = RETENTION_DAYS): Promise<number> {
   const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
-  return prisma.syncChange.deleteMany({ where: { createdAt: { lt: cutoff } } }).then((r) => r.count);
+  return prisma.syncChange
+    .deleteMany({ where: { createdAt: { lt: cutoff } } })
+    .then((r) => r.count);
 }

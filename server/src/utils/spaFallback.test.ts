@@ -49,9 +49,9 @@ describe("resolveSpaRoute", () => {
   });
 
   it("serves the local build when available", () => {
-    expect(
-      resolveSpaRoute({ ...base, hasClientBuild: true, path: "/dashboard" })
-    ).toEqual({ kind: "serve-client" });
+    expect(resolveSpaRoute({ ...base, hasClientBuild: true, path: "/dashboard" })).toEqual({
+      kind: "serve-client",
+    });
     expect(
       resolveSpaRoute({ ...base, hasWarehouseBuild: true, path: "/warehouse/demand" })
     ).toEqual({ kind: "serve-warehouse" });

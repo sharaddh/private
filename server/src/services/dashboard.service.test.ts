@@ -363,8 +363,12 @@ describe("getStats — query bounds and projections", () => {
     const calls = (prisma.$queryRaw as any).mock.calls;
     expect(calls).toHaveLength(4);
 
-    const scalarCalls = calls.filter(([query]: any[]) => rawText(query).includes('"customerCount"'));
-    const chartCalls = calls.filter(([query]: any[]) => !rawText(query).includes('"customerCount"'));
+    const scalarCalls = calls.filter(([query]: any[]) =>
+      rawText(query).includes('"customerCount"')
+    );
+    const chartCalls = calls.filter(
+      ([query]: any[]) => !rawText(query).includes('"customerCount"')
+    );
 
     expect(scalarCalls).toHaveLength(1);
     expect(chartCalls).toHaveLength(3);

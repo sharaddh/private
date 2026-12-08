@@ -31,7 +31,9 @@ const DEFAULT_SETTINGS = {
 export async function getSettings() {
   let settings = await Settings.findFirst();
   if (!settings) {
-    settings = await Settings.create({ data: { ...DEFAULT_SETTINGS, branchId: requireBranchId() } });
+    settings = await Settings.create({
+      data: { ...DEFAULT_SETTINGS, branchId: requireBranchId() },
+    });
     return settings;
   }
   return settings;
@@ -47,7 +49,9 @@ export async function updateSettings(data: SettingsData) {
 
   const existing = await Settings.findFirst();
   if (!existing) {
-    return Settings.create({ data: { ...DEFAULT_SETTINGS, ...filtered, branchId: requireBranchId() } });
+    return Settings.create({
+      data: { ...DEFAULT_SETTINGS, ...filtered, branchId: requireBranchId() },
+    });
   }
 
   return Settings.update({ where: { id: existing.id }, data: filtered });

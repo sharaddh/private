@@ -24,15 +24,9 @@ export async function recalculateCustomerTotals() {
     }),
   ]);
 
-  const visitMap = new Map(
-    visitCounts.map((v) => [v.customerId, v._count])
-  );
-  const billMap = new Map(
-    billAggs.map((b) => [b.customerId, b])
-  );
-  const paymentMap = new Map(
-    paymentAggs.map((p) => [p.customerId, p._sum.amount || 0])
-  );
+  const visitMap = new Map(visitCounts.map((v) => [v.customerId, v._count]));
+  const billMap = new Map(billAggs.map((b) => [b.customerId, b]));
+  const paymentMap = new Map(paymentAggs.map((p) => [p.customerId, p._sum.amount || 0]));
 
   const updates = customers.map((customer) => {
     const cid = customer.id;
