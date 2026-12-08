@@ -1,10 +1,7 @@
 import { Router, raw } from "express";
 import rateLimit from "express-rate-limit";
 import { asyncHandler } from "../middleware/asyncHandler";
-import {
-  receiveWebhook,
-  verifyWebhook,
-} from "../controllers/whatsappWebhook.controller";
+import { receiveWebhook, verifyWebhook } from "../controllers/whatsappWebhook.controller";
 
 const router = Router();
 
