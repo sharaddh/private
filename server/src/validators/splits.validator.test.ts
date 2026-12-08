@@ -100,7 +100,13 @@ describe("order statusUpdateSchema — splits", () => {
 
   it("rejects an invalid mode inside splits", () => {
     expect(() =>
-      statusUpdateSchema.parse({ status: "Delivered", splits: [{ mode: "Cash", amount: 1 }, { mode: "Nope", amount: 1 }] })
+      statusUpdateSchema.parse({
+        status: "Delivered",
+        splits: [
+          { mode: "Cash", amount: 1 },
+          { mode: "Nope", amount: 1 },
+        ],
+      })
     ).toThrow();
   });
 });
