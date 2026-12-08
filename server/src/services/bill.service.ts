@@ -1,4 +1,5 @@
 import { prisma } from "../db/prisma";
+import { Prisma } from "@prisma/client";
 import { paginateFind, prismaDateRange, parseDateRange } from "../utils/pagination";
 import { istDateKey } from "../utils/date";
 import { requireBranchId } from "../utils/scope";
@@ -95,16 +96,53 @@ const billInclude = {
   stockItems: true,
 } as const;
 
-export async function generateBillNumber(): Promise<string> {
+export type BillDb = Prisma.TransactionClient;
+
+/**
+ * Reserve the next bill sequence number for the current IST business day.
+ *
+ * The counter row is incremented by a single `INSERT ... ON CONFLICT DO UPDATE`
+ * statement, which PostgreSQL serialises per date key. There is no read-then-
+ * write window, so two concurrent checkouts cannot receive the same number.
+ *
+ * The insert branch seeds from the highest existing `BILL-YYYYMMDD-NNNN` row
+ * (legacy bills created before the counter existed), and the conflict branch
+ * takes `GREATEST(counter, seededMax) + 1`, so applying this change to a live
+ * database never renumbers or collides with existing bills.
+ *
+ * Numbering scope/format is unchanged: `BILL-YYYYMMDD-NNNN`, one sequence per
+ * IST day shared across branches, matching the previous global count.
+ */
+export async function generateBillNumber(
+  db: BillDb = prisma as unknown as BillDb
+): Promise<string> {
   const datePart = istDateKey(new Date()).replace(/-/g, "");
   const prefix = `BILL-${datePart}-`;
 
-  const count = await prisma.bill.count({
-    where: { billNumber: { startsWith: prefix } },
-  });
+  const rows = await db.$queryRaw<Array<{ lastNumber: number }>>`
+    INSERT INTO "bill_number_counters" ("dateKey", "lastNumber", "updated_at")
+    VALUES (
+      ${datePart},
+      COALESCE((
+        SELECT MAX(SUBSTRING("billNumber" FROM 15)::int)
+        FROM "bills"
+        WHERE "billNumber" LIKE ${`${prefix}%`}
+          AND "billNumber" ~ '^BILL-[0-9]{8}-[0-9]+$'
+      ), 0) + 1,
+      CURRENT_TIMESTAMP
+    )
+    ON CONFLICT ("dateKey") DO UPDATE
+    SET
+      "lastNumber" = GREATEST(
+        "bill_number_counters"."lastNumber",
+        EXCLUDED."lastNumber" - 1
+      ) + 1,
+      "updated_at" = CURRENT_TIMESTAMP
+    RETURNING "lastNumber";
+  `;
 
-  const seqStr = String(count + 1).padStart(4, "0");
-  return `${prefix}${seqStr}`;
+  const seq = Number(rows[0]?.lastNumber ?? 1);
+  return `${prefix}${String(seq).padStart(4, "0")}`;
 }
 
 const MAX_BILL_NUMBER_ATTEMPTS = 5;
@@ -168,34 +206,53 @@ export async function createBill(
 
   let bill: any = null;
   for (let attempt = 0; attempt < MAX_BILL_NUMBER_ATTEMPTS; attempt++) {
-    const billNumber = await generateBillNumber();
     try {
-      bill = await prisma.bill.create({
-        data: {
-          billNumber,
-          customerId,
-          visitId: resolvedVisitId,
-          branchId,
-          items: {
-            create: items.map((it) => ({
-              description: it.description,
-              quantity: it.quantity || 1,
-              unitPrice: it.unitPrice || 0,
-              total: (it.quantity || 1) * (it.unitPrice || 0),
-            })),
+      bill = await prisma.$transaction(async (tx) => {
+        const billNumber = await generateBillNumber(tx);
+        const created = await tx.bill.create({
+          data: {
+            billNumber,
+            customerId,
+            visitId: resolvedVisitId,
+            branchId,
+            items: {
+              create: items.map((it) => ({
+                description: it.description,
+                quantity: it.quantity || 1,
+                unitPrice: it.unitPrice || 0,
+                total: (it.quantity || 1) * (it.unitPrice || 0),
+              })),
+            },
+            subtotal,
+            discount,
+            tax,
+            advancePaid,
+            pendingAmount,
+            totalAmount,
+            status: "Active",
+            ...(ayushmanAppliedFlag
+              ? { ayushmanApplied: true, ayushmanDiscount: ayushmanDiscountCalc }
+              : {}),
           },
-          subtotal,
-          discount,
-          tax,
-          advancePaid,
-          pendingAmount,
-          totalAmount,
-          status: "Active",
-          ...(ayushmanAppliedFlag
-            ? { ayushmanApplied: true, ayushmanDiscount: ayushmanDiscountCalc }
-            : {}),
-        },
-        include: billInclude,
+          include: billInclude,
+        });
+
+        await tx.customer.update({
+          where: { id: customerId },
+          data: {
+            totalSpent: { increment: totalAmount },
+            pendingAmount: { increment: pendingAmount },
+            ...(ayushmanAppliedFlag && ayushmanDiscountCalc > 0
+              ? {
+                  ayushmanLastUsedAt: new Date(),
+                  ayushmanUsedYear: new Date().getFullYear(),
+                  isAyushman: true,
+                }
+              : {}),
+          },
+        });
+
+        return created;
       });
       break;
     } catch (err: any) {
@@ -206,20 +263,9 @@ export async function createBill(
     }
   }
 
-  await prisma.customer.update({
-    where: { id: customerId },
-    data: {
-      totalSpent: { increment: totalAmount },
-      pendingAmount: { increment: pendingAmount },
-      ...(ayushmanAppliedFlag && ayushmanDiscountCalc > 0
-        ? {
-            ayushmanLastUsedAt: new Date(),
-            ayushmanUsedYear: new Date().getFullYear(),
-            isAyushman: true,
-          }
-        : {}),
-    },
-  });
+  if (!bill) {
+    throw new AppError(500, "Bill could not be created");
+  }
 
   await scheduleRemindersForBill(branchId, bill.id);
   await enqueueEventSafely({
@@ -235,92 +281,113 @@ export async function createBill(
 }
 
 export async function updateBill(billId: string, updates: UpdateBillData): Promise<BillResult> {
-  const existing = await prisma.bill.findUnique({ where: { id: billId }, include: billInclude });
-  if (!existing) {
-    throw new AppError(404, "Bill not found");
-  }
+  const branchId = requireBranchId();
+  let oldStatus = "";
 
-  const oldTotal = existing.totalAmount || 0;
-  const oldPending = existing.pendingAmount || 0;
-  const oldStatus = existing.status;
+  const bill = await prisma.$transaction(async (tx) => {
+    const existing = await tx.bill.findFirst({
+      where: { id: billId, branchId },
+      include: billInclude,
+    });
+    if (!existing) {
+      throw new AppError(404, "Bill not found");
+    }
 
-  const items =
-    updates.items ||
-    (existing.items as Array<{ description: string; quantity: number; unitPrice: number }>).map(
-      (it) => ({
-        description: it.description,
-        quantity: it.quantity,
-        unitPrice: it.unitPrice,
-      })
+    const oldTotal = existing.totalAmount || 0;
+    const oldPending = existing.pendingAmount || 0;
+    oldStatus = existing.status;
+
+    const items =
+      updates.items ||
+      (existing.items as Array<{ description: string; quantity: number; unitPrice: number }>).map(
+        (it) => ({
+          description: it.description,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+        })
+      );
+    const discount = updates.discount !== undefined ? updates.discount : existing.discount;
+    const tax = updates.tax !== undefined ? updates.tax : existing.tax;
+    const advancePaid =
+      updates.advancePaid !== undefined ? updates.advancePaid : existing.advancePaid;
+
+    const { subtotal, totalAmount, pendingAmount } = calculateBillAmounts(
+      items,
+      discount,
+      tax,
+      advancePaid
     );
-  const discount = updates.discount !== undefined ? updates.discount : existing.discount;
-  const tax = updates.tax !== undefined ? updates.tax : existing.tax;
-  const advancePaid =
-    updates.advancePaid !== undefined ? updates.advancePaid : existing.advancePaid;
 
-  const { subtotal, totalAmount, pendingAmount } = calculateBillAmounts(
-    items,
-    discount,
-    tax,
-    advancePaid
-  );
+    const newStatus = updates.status || existing.status;
 
-  const newStatus = updates.status || existing.status;
-
-  if (oldStatus !== newStatus && existing.stockItems && existing.stockItems.length > 0) {
-    if (newStatus === "Cancelled") {
-      await restoreStockForOrder({
-        stockItems: existing.stockItems as Array<{ sku?: string; quantity?: number }>,
-      });
-    } else if (oldStatus === "Cancelled") {
-      await decrementStockForOrder({
-        stockItems: existing.stockItems as Array<{ sku?: string; quantity?: number }>,
+    if (updates.items) {
+      const newItems = items.map((it: BillItemInput) => ({
+        description: it.description,
+        quantity: it.quantity || 1,
+        unitPrice: it.unitPrice || 0,
+        total: (it.quantity || 1) * (it.unitPrice || 0),
+      }));
+      await tx.billItem.deleteMany({ where: { billId } });
+      await tx.billItem.createMany({
+        data: newItems.map((it) => ({ ...it, billId })),
       });
     }
-  }
 
-  const billData: Record<string, unknown> = {
-    discount,
-    tax,
-    advancePaid,
-    subtotal,
-    totalAmount,
-    pendingAmount,
-    status: newStatus,
-  };
-
-  if (updates.items) {
-    const newItems = items.map((it: BillItemInput) => ({
-      description: it.description,
-      quantity: it.quantity || 1,
-      unitPrice: it.unitPrice || 0,
-      total: (it.quantity || 1) * (it.unitPrice || 0),
-    }));
-    await prisma.billItem.deleteMany({ where: { billId } });
-    await prisma.billItem.createMany({
-      data: newItems.map((it) => ({ ...it, billId })),
+    // Claim the transition atomically against the status we read. A concurrent
+    // cancel and reactivation cannot both win, so stock is restored/decremented
+    // exactly once for the request that actually changed the status.
+    const claimed = await tx.bill.updateMany({
+      where: { id: billId, branchId, status: oldStatus },
+      data: {
+        discount,
+        tax,
+        advancePaid,
+        subtotal,
+        totalAmount,
+        pendingAmount,
+        status: newStatus,
+      } as any,
     });
-  }
+    if (claimed.count === 0) {
+      throw new AppError(409, "Bill was updated concurrently; refresh and retry");
+    }
 
-  const bill = await prisma.bill.update({
-    where: { id: billId },
-    data: billData,
-    include: billInclude,
+    if (oldStatus !== newStatus && existing.stockItems && existing.stockItems.length > 0) {
+      const stockItems = existing.stockItems as Array<{ sku?: string; quantity?: number }>;
+      if (newStatus === "Cancelled") {
+        await restoreStockForOrder({ stockItems }, tx, branchId);
+      } else if (oldStatus === "Cancelled") {
+        await decrementStockForOrder({ stockItems }, tx, branchId);
+      }
+    }
+
+    const totalDiff = totalAmount - oldTotal;
+    const pendingDiff = pendingAmount - oldPending;
+
+    const customerData: Record<string, unknown> = {};
+    if (Math.abs(totalDiff) > 0.01) customerData.totalSpent = { increment: totalDiff };
+    if (Math.abs(pendingDiff) > 0.01) customerData.pendingAmount = { increment: pendingDiff };
+
+    if (Object.keys(customerData).length > 0) {
+      await tx.customer.update({ where: { id: existing.customerId }, data: customerData });
+    }
+
+    const fresh = await tx.bill.findFirst({
+      where: { id: billId, branchId },
+      include: billInclude,
+    });
+    if (!fresh) {
+      throw new AppError(404, "Bill not found");
+    }
+    return fresh;
   });
 
-  const totalDiff = totalAmount - oldTotal;
-  const pendingDiff = pendingAmount - oldPending;
-
-  const customerData: Record<string, unknown> = {};
-  if (Math.abs(totalDiff) > 0.01) customerData.totalSpent = { increment: totalDiff };
-  if (Math.abs(pendingDiff) > 0.01) customerData.pendingAmount = { increment: pendingDiff };
-
-  if (Object.keys(customerData).length > 0) {
-    await prisma.customer.update({ where: { id: bill.customerId }, data: customerData });
-  }
-
-  if (newStatus === "Cancelled" || pendingAmount <= 0) {
-    await cancelRemindersForBill(bill.id, newStatus === "Cancelled" ? "bill_cancelled" : "bill_settled");
+  const newStatus = bill.status;
+  if (newStatus === "Cancelled" || bill.pendingAmount <= 0) {
+    await cancelRemindersForBill(
+      bill.id,
+      newStatus === "Cancelled" ? "bill_cancelled" : "bill_settled"
+    );
   } else if (oldStatus === "Cancelled" && newStatus !== "Cancelled") {
     await scheduleRemindersForBill(bill.branchId, bill.id);
   }
@@ -406,8 +473,9 @@ export async function collectBillPayment(
 }
 
 export async function deleteBill(billId: string): Promise<void> {
-  const bill = await prisma.bill.findUnique({
-    where: { id: billId },
+  const branchId = requireBranchId();
+  const bill = await prisma.bill.findFirst({
+    where: { id: billId, branchId },
     include: { stockItems: true },
   });
   if (!bill) {
@@ -417,19 +485,24 @@ export async function deleteBill(billId: string): Promise<void> {
   await cancelRemindersForBill(bill.id, "bill_deleted");
 
   await prisma.$transaction(async (tx) => {
+    // Remove RESTRICT children, then claim the delete. Only the transaction
+    // that actually removes the bill row restores stock, so a double-delete
+    // cannot restore inventory twice.
+    await tx.billItem.deleteMany({ where: { billId } });
+    await tx.billStockItem.deleteMany({ where: { billId } });
+
+    const claimed = await tx.bill.deleteMany({ where: { id: billId, branchId } });
+    if (claimed.count === 0) {
+      throw new AppError(404, "Bill not found");
+    }
+
     if (
       Array.isArray(bill.stockItems) &&
       (bill.stockItems as unknown as Array<{ sku?: string; quantity?: number }>).length > 0
     ) {
       const stockItems = bill.stockItems as unknown as Array<{ sku?: string; quantity?: number }>;
-      await restoreStockForOrder({ stockItems }, tx as any);
+      await restoreStockForOrder({ stockItems }, tx, branchId);
     }
-
-    // Remove RESTRICT children before deleting the bill itself.
-    await tx.billItem.deleteMany({ where: { billId } });
-    await tx.billStockItem.deleteMany({ where: { billId } });
-
-    await tx.bill.delete({ where: { id: billId } });
 
     await tx.customer.update({
       where: { id: bill.customerId },

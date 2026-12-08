@@ -2,6 +2,7 @@ import { prisma } from "../db/prisma";
 import { requireBranchId } from "../utils/scope";
 import { AppError } from "../middleware/errorHandler";
 import { normalizeSplits, recordPayments } from "./paymentSplits";
+import { generateBillNumber } from "./bill.service";
 import {
   decrementStockForOrder,
   assertStockAvailable,
@@ -142,7 +143,7 @@ export async function executeTransaction(
       // Normalize date-only strings (e.g. "2026-09-20") to full ISO-8601 DateTime
       // before passing to Prisma; otherwise order.create rejects with
       // "Invalid value for argument `deliveryDate`".
-      for (const field of ['deliveryDate', 'actualDeliveryDate', 'labExpectedDate']) {
+      for (const field of ["deliveryDate", "actualDeliveryDate", "labExpectedDate"]) {
         const val = orderData[field];
         if (val) orderData[field] = new Date(val);
       }
@@ -153,16 +154,27 @@ export async function executeTransaction(
           branchId: requireBranchId(),
           ...orderData,
           stockItems: {
-            create: (Array.isArray(orderStockItems) ? orderStockItems : []).map(
-              (it: any) => ({
-                sku: it.sku || "",
-                quantity: it.quantity || 0,
-              })
-            ),
+            create: (Array.isArray(orderStockItems) ? orderStockItems : []).map((it: any) => ({
+              sku: it.sku || "",
+              quantity: it.quantity || 0,
+            })),
           },
         },
       });
-      await decrementStockForOrder(body.order as OrderStockRef, tx);
+      const applied = await decrementStockForOrder(body.order as OrderStockRef, tx);
+      // When the caller did not send explicit stock lines, persist what was
+      // actually deducted so a later cancel/delete restores the correct set.
+      if (!Array.isArray(orderStockItems) || orderStockItems.length === 0) {
+        if (applied.length > 0) {
+          await tx.orderStockItem.createMany({
+            data: applied.map((ref) => ({
+              orderId: order.id,
+              sku: ref.sku,
+              quantity: ref.quantity,
+            })),
+          });
+        }
+      }
       result.order = order;
     } else if (stockRef) {
       await decrementStockForOrder(stockRef, tx);
@@ -195,9 +207,10 @@ export async function executeTransaction(
         );
       }
 
+      const billNumber = await generateBillNumber(tx);
       const bill = await tx.bill.create({
         data: {
-          billNumber: `BILL-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          billNumber,
           customerId: customer.id,
           visitId: (result.visit as any)?.id,
           branchId: requireBranchId(),
@@ -280,4 +293,3 @@ export async function executeTransaction(
 
   return result;
 }
-
