@@ -85,16 +85,13 @@ export default function CommunicationsConsent() {
     if (!view || !form) return;
     setSaving(true);
     try {
-      const res = await communicationsService.patchCustomerPreferences(
-        view.customer.id,
-        {
-          consentStatus: form.consentStatus,
-          transactionalConsent: form.transactionalConsent,
-          marketingConsent: form.marketingConsent,
-          source: form.source.trim() || 'admin',
-          evidence: form.evidence.trim() || undefined,
-        }
-      );
+      const res = await communicationsService.patchCustomerPreferences(view.customer.id, {
+        consentStatus: form.consentStatus,
+        transactionalConsent: form.transactionalConsent,
+        marketingConsent: form.marketingConsent,
+        source: form.source.trim() || 'admin',
+        evidence: form.evidence.trim() || undefined,
+      });
       if (res.success) {
         toast.success('Consent updated');
         await loadView(view.customer.id);
@@ -211,9 +208,7 @@ export default function CommunicationsConsent() {
                   className="toggle h-4 w-8"
                   checked={form.marketingConsent}
                   disabled={form.consentStatus === 'opted_out'}
-                  onChange={(event) =>
-                    setForm({ ...form, marketingConsent: event.target.checked })
-                  }
+                  onChange={(event) => setForm({ ...form, marketingConsent: event.target.checked })}
                 />
                 <span>Marketing consent</span>
               </label>

@@ -2,10 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import Modal from '../Modal';
 import { useToast } from '../../context/ToastContext';
-import {
-  communicationsService,
-  type MessageLogEntry,
-} from '../../services/communications.service';
+import { communicationsService, type MessageLogEntry } from '../../services/communications.service';
 
 interface MessageDetail extends MessageLogEntry {
   outbox?: {
@@ -162,7 +159,9 @@ export default function CommunicationsLogs() {
                 <p className="mt-1 text-xs text-[#e74c3c]">{log.errorMessageSafe}</p>
               )}
             </div>
-            <span className={`self-start rounded-full px-2 py-0.5 text-xs ${statusColor(log.status)}`}>
+            <span
+              className={`self-start rounded-full px-2 py-0.5 text-xs ${statusColor(log.status)}`}
+            >
               {log.status}
             </span>
             <span className="self-start rounded-full bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
@@ -175,12 +174,7 @@ export default function CommunicationsLogs() {
         )}
       </div>
 
-      <Modal
-        open={!!detail}
-        onClose={() => setDetail(null)}
-        title="Message detail"
-        size="lg"
-      >
+      <Modal open={!!detail} onClose={() => setDetail(null)} title="Message detail" size="lg">
         {detail && (
           <div className="space-y-4 text-sm">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -192,12 +186,10 @@ export default function CommunicationsLogs() {
                 <span className="text-th-secondary">Phone:</span> {detail.phoneMasked}
               </p>
               <p>
-                <span className="text-th-secondary">Template:</span>{' '}
-                {detail.templateName || '—'}
+                <span className="text-th-secondary">Template:</span> {detail.templateName || '—'}
               </p>
               <p>
-                <span className="text-th-secondary">Language:</span>{' '}
-                {detail.languageCode || '—'}
+                <span className="text-th-secondary">Language:</span> {detail.languageCode || '—'}
               </p>
               <p>
                 <span className="text-th-secondary">Status:</span>{' '}
@@ -206,8 +198,7 @@ export default function CommunicationsLogs() {
                 </span>
               </p>
               <p>
-                <span className="text-th-secondary">Event:</span>{' '}
-                {detail.outbox?.eventType || '—'}
+                <span className="text-th-secondary">Event:</span> {detail.outbox?.eventType || '—'}
               </p>
             </div>
 
@@ -228,9 +219,7 @@ export default function CommunicationsLogs() {
 
             {(detail.errorCode || detail.errorMessageSafe) && (
               <div className="rounded border border-[#e74c3c]/40 bg-[#e74c3c]/10 p-3">
-                <p className="font-medium text-[#e74c3c]">
-                  Error {detail.errorCode || ''}
-                </p>
+                <p className="font-medium text-[#e74c3c]">Error {detail.errorCode || ''}</p>
                 <p className="text-th-secondary">{detail.errorMessageSafe || 'Unknown error'}</p>
                 {detail.outbox?.lastError && (
                   <p className="mt-1 text-xs text-th-secondary">

@@ -102,7 +102,16 @@ export interface WhatsAppCampaign {
     minTotalSpent?: number;
     maxTotalSpent?: number;
   };
-  status: 'DRAFT' | 'SCHEDULED' | 'QUEUED' | 'PROCESSING' | 'PAUSED' | 'COMPLETED' | 'COMPLETED_WITH_ERRORS' | 'CANCELLED' | 'FAILED';
+  status:
+    | 'DRAFT'
+    | 'SCHEDULED'
+    | 'QUEUED'
+    | 'PROCESSING'
+    | 'PAUSED'
+    | 'COMPLETED'
+    | 'COMPLETED_WITH_ERRORS'
+    | 'CANCELLED'
+    | 'FAILED';
   audienceMatched?: number;
   eligibleCount?: number;
   skippedCount?: number;
@@ -346,7 +355,10 @@ export class CommunicationsService extends ApiService {
     return api.post<WhatsAppTemplateMapping>(`${this.basePath}/templates`, data);
   }
 
-  async patchTemplate(id: string, data: TemplateUpdateInput): Promise<ApiResponse<WhatsAppTemplateMapping>> {
+  async patchTemplate(
+    id: string,
+    data: TemplateUpdateInput
+  ): Promise<ApiResponse<WhatsAppTemplateMapping>> {
     return api.patch<WhatsAppTemplateMapping>(`${this.basePath}/templates/${id}`, data);
   }
 
@@ -373,10 +385,7 @@ export class CommunicationsService extends ApiService {
     return api.post<CampaignPreview>(`${this.basePath}/campaigns/${id}/preview`, {});
   }
 
-  async scheduleCampaign(
-    id: string,
-    scheduledAt?: string
-  ): Promise<ApiResponse<WhatsAppCampaign>> {
+  async scheduleCampaign(id: string, scheduledAt?: string): Promise<ApiResponse<WhatsAppCampaign>> {
     return api.post<WhatsAppCampaign>(`${this.basePath}/campaigns/${id}/schedule`, {
       scheduledAt,
     });
@@ -406,7 +415,10 @@ export class CommunicationsService extends ApiService {
     return api.post<WhatsAppCampaign>(`${this.basePath}/campaigns/${id}/clone`, {});
   }
 
-  async getRecipients(id: string, params?: { page?: number; limit?: number }): Promise<ApiResponse<unknown>> {
+  async getRecipients(
+    id: string,
+    params?: { page?: number; limit?: number }
+  ): Promise<ApiResponse<unknown>> {
     const qs = params
       ? '?' + new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString()
       : '';
@@ -436,9 +448,7 @@ export class CommunicationsService extends ApiService {
   }
 
   async getCustomerPreferences(customerId: string): Promise<ApiResponse<CustomerPreferenceView>> {
-    return api.get<CustomerPreferenceView>(
-      `${this.basePath}/customers/${customerId}/preferences`
-    );
+    return api.get<CustomerPreferenceView>(`${this.basePath}/customers/${customerId}/preferences`);
   }
 
   async patchCustomerPreferences(
@@ -459,10 +469,7 @@ export class CommunicationsService extends ApiService {
     return api.post<ReminderRule>(`${this.basePath}/reminder-rules`, data);
   }
 
-  async patchReminderRule(
-    id: string,
-    data: ReminderRuleInput
-  ): Promise<ApiResponse<ReminderRule>> {
+  async patchReminderRule(id: string, data: ReminderRuleInput): Promise<ApiResponse<ReminderRule>> {
     return api.patch<ReminderRule>(`${this.basePath}/reminder-rules/${id}`, data);
   }
 
