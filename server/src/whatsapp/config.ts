@@ -83,27 +83,18 @@ function minutesInTimezone(now: Date, timeZone: string): number {
  * The worker window keeps Neon/Postgres from being queried around the clock.
  * When disabled (default) the worker runs continuously.
  */
-export function isWorkerWindowOpen(
-  cfg = getWhatsAppConfig(),
-  now = new Date()
-): boolean {
+export function isWorkerWindowOpen(cfg = getWhatsAppConfig(), now = new Date()): boolean {
   if (!cfg.workerWindowEnabled) return true;
   const start = cfg.workerWindowStart * 60;
   const end = cfg.workerWindowEnd * 60;
   if (start === end) return true;
   const current = minutesInTimezone(now, cfg.workerWindowTimezone);
-  return start < end
-    ? current >= start && current < end
-    : current >= start || current < end;
+  return start < end ? current >= start && current < end : current >= start || current < end;
 }
 
 export function isMetaConfigured(cfg = getWhatsAppConfig()): boolean {
   return Boolean(
-    cfg.accessToken &&
-      cfg.phoneNumberId &&
-      cfg.wabaId &&
-      cfg.appSecret &&
-      cfg.webhookVerifyToken
+    cfg.accessToken && cfg.phoneNumberId && cfg.wabaId && cfg.appSecret && cfg.webhookVerifyToken
   );
 }
 

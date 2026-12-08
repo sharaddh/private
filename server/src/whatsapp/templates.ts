@@ -201,7 +201,9 @@ export async function updateTemplate(branchId: string, id: string, input: Templa
   if (!templateName) throw new AppError(400, "Meta template name is required");
 
   const parameterMap =
-    input.parameterMap !== undefined ? parseParameterMap(input.parameterMap) : parseParameterMap(existing.parameterMap);
+    input.parameterMap !== undefined
+      ? parseParameterMap(input.parameterMap)
+      : parseParameterMap(existing.parameterMap);
   const bodyParamCount = Math.max(0, Number(input.bodyParamCount ?? existing.bodyParamCount));
   if (parameterMap.length !== bodyParamCount) {
     throw new AppError(400, "Parameter mapping count must match the body parameter count");
@@ -256,10 +258,7 @@ export async function updateTrigger(branchId: string, id: string, input: Trigger
       throw new AppError(400, "Template event does not match this trigger");
     }
     if (input.enabled && template.localStatus !== "approved_confirmed") {
-      throw new AppError(
-        400,
-        "Confirm the Meta template as approved before enabling this trigger"
-      );
+      throw new AppError(400, "Confirm the Meta template as approved before enabling this trigger");
     }
     templateId = template.id;
   } else if (input.enabled) {
