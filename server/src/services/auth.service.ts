@@ -6,6 +6,7 @@ import { AppError } from "../middleware/errorHandler";
 import { prisma } from "../db/prisma";
 import { clearBranchCache } from "../models/db";
 import { boundedListArgs, type ListPageParams } from "./listBounds";
+import { invalidateUserBranchAccess } from "./branchContext";
 
 interface RegisterData {
   username: string;
@@ -402,29 +403,13 @@ export async function registerOwner(
     });
     createdBranchId = newBranch.id;
 
-    const otherBranches = await tx.branch.findMany({
-      where: { id: { not: newBranch.id } },
-      select: { id: true },
-    });
-
     await tx.user.update({
       where: { id: created.id },
       data: {
         primaryBranchId: newBranch.id,
-        branches: { connect: [{ id: newBranch.id }, ...otherBranches] },
+        branches: { connect: [{ id: newBranch.id }] },
       },
     });
-
-    const otherOwners = await tx.user.findMany({
-      where: { role: "owner", id: { not: created.id } },
-      select: { id: true },
-    });
-    for (const owner of otherOwners) {
-      await tx.user.update({
-        where: { id: owner.id },
-        data: { branches: { connect: { id: newBranch.id } } },
-      });
-    }
 
     return tx.user.findUniqueOrThrow({
       where: { id: created.id },
@@ -511,6 +496,7 @@ export async function updateProfile(
     throw new AppError(404, "User not found");
   }
 
+  await invalidateUserBranchAccess(userId);
   return formatUserWithBranches(user);
 }
 
@@ -550,6 +536,7 @@ export async function updateUser(
     throw new AppError(404, "User not found");
   }
 
+  await invalidateUserBranchAccess(userId);
   return formatUserWithBranches(user);
 }
 
@@ -658,4 +645,6 @@ export async function deleteUser(
 
     await tx.user.delete({ where: { id: targetId } });
   });
+
+  await invalidateUserBranchAccess(targetId);
 }

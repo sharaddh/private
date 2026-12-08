@@ -1337,3 +1337,19 @@ model FogMark {
 
   @@map("fog_marks")
 }
+
+// ===========================================================================
+// INCREMENTAL SYNC
+// ===========================================================================
+
+model SyncChange {
+  id        BigInt   @id @default(autoincrement())
+  branchId  String
+  entity    String
+  entityId  String   @default("")
+  operation String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([branchId, id])
+  @@map("sync_changes")
+}

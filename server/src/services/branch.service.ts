@@ -6,6 +6,7 @@ import { clearBranchCache } from "../models/db";
 import { AppError } from "../middleware/errorHandler";
 import { logger } from "../utils/logger";
 import { boundedListArgs, type ListPageParams } from "./listBounds";
+import { invalidateBranchMeta } from "./branchContext";
 
 interface BranchData {
   name?: string;
@@ -128,38 +129,20 @@ export async function createBranch(data: BranchData) {
   await syncBranchShopSettings(branch);
 
   const passwordHash = await bcrypt.hash(data.ownerPassword, 10);
-  const newOwner = await User.create({
+  await User.create({
     data: {
       username: data.ownerUsername,
       passwordHash,
       name: data.ownerName || "",
       mobile: data.ownerPhone || "",
       role: "owner",
+      primaryBranchId: branch.id,
       branches: { connect: [{ id: branch.id }] },
     },
   });
 
-  const otherBranchIds = (
-    await Branch.findMany({ where: { id: { not: branch.id } }, select: { id: true } })
-  ).map((b) => b.id);
-  if (otherBranchIds.length > 0) {
-    await User.update({
-      where: { id: newOwner.id },
-      data: { branches: { connect: otherBranchIds.map((id) => ({ id })) } },
-    });
-  }
-
-  const otherOwners = await prisma.user.findMany({
-    where: { role: "owner", id: { not: newOwner.id } },
-  });
-  for (const owner of otherOwners) {
-    await prisma.user.update({
-      where: { id: owner.id },
-      data: { branches: { connect: { id: branch.id } } },
-    });
-  }
-
   clearBranchCache();
+  await invalidateBranchMeta(branch.id);
   return branch;
 }
 
@@ -246,6 +229,7 @@ export async function updateBranch(id: string, data: Record<string, unknown>) {
   }
 
   clearBranchCache();
+  await invalidateBranchMeta(id);
   return branch;
 }
 
@@ -253,5 +237,6 @@ export async function deleteBranch(id: string) {
   const branch = await Branch.update({ where: { id }, data: { isActive: false } });
   if (!branch) throw new AppError(404, "Branch not found");
   clearBranchCache();
+  await invalidateBranchMeta(id);
   return branch;
 }

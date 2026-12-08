@@ -66,6 +66,54 @@ const prescriptionSelect = {
 type DayCountRow = { _id: string; count: number };
 type DayTotalRow = { _id: string; total: number };
 type DailySalesRow = DayTotalRow & { count: number };
+type ScalarStatsRow = {
+  customerCount: number;
+  newCustomersToday: number;
+  orderCount: number;
+  todayOrderCount: number;
+  weekOrderCount: number;
+  monthOrderCount: number;
+  billCount: number;
+  todayBillCount: number;
+  weekBillCount: number;
+  monthBillCount: number;
+  pendingBillCount: number;
+  paymentCount: number;
+  inventoryCount: number;
+  lowStockItems: number;
+  deliveryCount: number;
+  readyDeliveries: number;
+  visitCount: number;
+  todaySales: number;
+  weekSales: number;
+  monthSales: number;
+  prevMonthSales: number;
+  todayCollection: number;
+};
+const EMPTY_SCALARS: ScalarStatsRow = {
+  customerCount: 0,
+  newCustomersToday: 0,
+  orderCount: 0,
+  todayOrderCount: 0,
+  weekOrderCount: 0,
+  monthOrderCount: 0,
+  billCount: 0,
+  todayBillCount: 0,
+  weekBillCount: 0,
+  monthBillCount: 0,
+  pendingBillCount: 0,
+  paymentCount: 0,
+  inventoryCount: 0,
+  lowStockItems: 0,
+  deliveryCount: 0,
+  readyDeliveries: 0,
+  visitCount: 0,
+  todaySales: 0,
+  weekSales: 0,
+  monthSales: 0,
+  prevMonthSales: 0,
+  todayCollection: 0,
+};
 type PaymentModeGroup = {
   paymentMode: string;
   _sum: { amount: number | null };
@@ -142,6 +190,63 @@ function dailyCollectionRows(branchId: string, start: Date, end: Date) {
   `);
 }
 
+function scalarStatsRows(
+  branchId: string,
+  dayStart: Date,
+  dayEnd: Date,
+  weekStart: Date,
+  weekEnd: Date,
+  monthStart: Date,
+  monthEnd: Date,
+  prevMonthStart: Date,
+  prevMonthEnd: Date
+) {
+  return prisma.$queryRaw<ScalarStatsRow[]>(Prisma.sql`
+    SELECT
+      (SELECT COUNT(*) FROM "customers" WHERE "branchId" = ${branchId})::int AS "customerCount",
+      (SELECT COUNT(*) FROM "customers" WHERE "branchId" = ${branchId}
+        AND "created_at" >= ${dayStart} AND "created_at" <= ${dayEnd})::int AS "newCustomersToday",
+      (SELECT COUNT(*) FROM "orders" WHERE "branchId" = ${branchId})::int AS "orderCount",
+      (SELECT COUNT(*) FROM "orders" WHERE "branchId" = ${branchId}
+        AND "created_at" >= ${dayStart} AND "created_at" <= ${dayEnd})::int AS "todayOrderCount",
+      (SELECT COUNT(*) FROM "orders" WHERE "branchId" = ${branchId}
+        AND "created_at" >= ${weekStart} AND "created_at" <= ${weekEnd})::int AS "weekOrderCount",
+      (SELECT COUNT(*) FROM "orders" WHERE "branchId" = ${branchId}
+        AND "created_at" >= ${monthStart} AND "created_at" <= ${monthEnd})::int AS "monthOrderCount",
+      (SELECT COUNT(*) FROM "bills" WHERE "branchId" = ${branchId} AND "status" = 'Active')::int AS "billCount",
+      (SELECT COUNT(*) FROM "bills" WHERE "branchId" = ${branchId} AND "status" = 'Active'
+        AND "created_at" >= ${dayStart} AND "created_at" <= ${dayEnd})::int AS "todayBillCount",
+      (SELECT COUNT(*) FROM "bills" WHERE "branchId" = ${branchId} AND "status" = 'Active'
+        AND "created_at" >= ${weekStart} AND "created_at" <= ${weekEnd})::int AS "weekBillCount",
+      (SELECT COUNT(*) FROM "bills" WHERE "branchId" = ${branchId} AND "status" = 'Active'
+        AND "created_at" >= ${monthStart} AND "created_at" <= ${monthEnd})::int AS "monthBillCount",
+      (SELECT COUNT(*) FROM "bills" WHERE "branchId" = ${branchId} AND "status" = 'Active'
+        AND "pendingAmount" > 0)::int AS "pendingBillCount",
+      (SELECT COUNT(*) FROM "payments" WHERE "branchId" = ${branchId})::int AS "paymentCount",
+      (SELECT COUNT(*) FROM "inventory" WHERE "branchId" = ${branchId})::int AS "inventoryCount",
+      (SELECT COUNT(*) FROM "inventory" WHERE "branchId" = ${branchId}
+        AND "quantity" <= 5)::int AS "lowStockItems",
+      (SELECT COUNT(*) FROM "deliveries" WHERE "branchId" = ${branchId})::int AS "deliveryCount",
+      (SELECT COUNT(*) FROM "deliveries" WHERE "branchId" = ${branchId}
+        AND "status" = 'Ready')::int AS "readyDeliveries",
+      (SELECT COUNT(*) FROM "visits" WHERE "branchId" = ${branchId})::int AS "visitCount",
+      (SELECT COALESCE(SUM("totalAmount"), 0) FROM "bills" WHERE "branchId" = ${branchId}
+        AND "status" = 'Active' AND "created_at" >= ${dayStart}
+        AND "created_at" <= ${dayEnd})::double precision AS "todaySales",
+      (SELECT COALESCE(SUM("totalAmount"), 0) FROM "bills" WHERE "branchId" = ${branchId}
+        AND "status" = 'Active' AND "created_at" >= ${weekStart}
+        AND "created_at" <= ${weekEnd})::double precision AS "weekSales",
+      (SELECT COALESCE(SUM("totalAmount"), 0) FROM "bills" WHERE "branchId" = ${branchId}
+        AND "status" = 'Active' AND "created_at" >= ${monthStart}
+        AND "created_at" <= ${monthEnd})::double precision AS "monthSales",
+      (SELECT COALESCE(SUM("totalAmount"), 0) FROM "bills" WHERE "branchId" = ${branchId}
+        AND "status" = 'Active' AND "created_at" >= ${prevMonthStart}
+        AND "created_at" <= ${prevMonthEnd})::double precision AS "prevMonthSales",
+      (SELECT COALESCE(SUM("amount"), 0) FROM "payments" WHERE "branchId" = ${branchId}
+        AND "paymentDate" >= ${dayStart} AND "paymentDate" <= ${dayEnd})::double precision AS "todayCollection"
+  `);
+}
+
 function weeklyOrderTrendRows(branchId: string, start: Date, end: Date) {
   return prisma.$queryRaw<DayCountRow[]>(Prisma.sql`
     SELECT to_char((("created_at" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD') AS "_id",
@@ -191,68 +296,32 @@ export async function getStats() {
   const prevMonthEnd = istEndOfMonth(istDateKey(monthStart));
 
   const [
-    customerCount,
-    orderCount,
-    billCount,
-    paymentCount,
-    inventoryCount,
-    deliveryCount,
-    visitCount,
-    todaySalesResult,
-    todayCollectionResult,
-    weekSalesResult,
-    monthSalesResult,
-    readyDeliveries,
-    newCustomersToday,
-    lowStockItems,
+    scalarRows,
     pendingBills,
-    pendingBillCount,
     recentOrders,
     todayDeliveries,
     pendingDeliveries,
-    monthSalesPrevResult,
     dailySalesAgg,
     paymentsForModeSplit,
     orderStatusCounts,
     todayDeliveredOrders,
-    todayOrderCount,
-    weekOrderCount,
-    monthOrderCount,
-    todayBillCount,
-    weekBillCount,
-    monthBillCount,
     incompleteOrders,
     weeklyOrderTrend,
     dailyCollectionAgg,
     inventoryForCategories,
     paymentsForTodayModeSplit,
   ] = await Promise.all([
-    prisma.customer.count({ where: { branchId } }),
-    prisma.order.count({ where: { branchId } }),
-    prisma.bill.count({ where: { branchId, status: "Active" } }),
-    prisma.payment.count({ where: { branchId } }),
-    prisma.inventory.count({ where: { branchId } }),
-    prisma.delivery.count({ where: { branchId } }),
-    prisma.visit.count({ where: { branchId } }),
-    prisma.bill.aggregate({
-      where: { branchId, createdAt: { gte: dayStart, lte: dayEnd }, status: "Active" },
-      _sum: { totalAmount: true },
-    }),
-    prisma.payment.aggregate({
-      where: { branchId, paymentDate: { gte: dayStart, lte: dayEnd } },
-      _sum: { amount: true },
-    }),
-    prisma.bill.aggregate({
-      where: { branchId, createdAt: { gte: weekStart, lte: weekEnd }, status: "Active" },
-      _sum: { totalAmount: true },
-    }),
-    prisma.bill.aggregate({
-      where: { branchId, createdAt: { gte: monthStart, lte: monthEnd }, status: "Active" },
-      _sum: { totalAmount: true },
-    }),
-    prisma.delivery.count({ where: { branchId, status: "Ready" } }),
-    prisma.customer.count({ where: { branchId, createdAt: { gte: dayStart, lte: dayEnd } } }),
-    prisma.inventory.count({ where: { branchId, quantity: { lte: 5 } } }),
+    scalarStatsRows(
+      branchId,
+      dayStart,
+      dayEnd,
+      weekStart,
+      weekEnd,
+      monthStart,
+      monthEnd,
+      prevMonthStart,
+      prevMonthEnd
+    ),
     prisma.bill.findMany({
       where: { branchId, status: "Active", pendingAmount: { gt: 0 } },
       orderBy: { createdAt: "desc" },
@@ -262,9 +331,6 @@ export async function getStats() {
         pendingAmount: true,
         customer: { select: { name: true, mobile: true } },
       },
-    }),
-    prisma.bill.count({
-      where: { branchId, status: "Active", pendingAmount: { gt: 0 } },
     }),
     prisma.order.findMany({
       where: { branchId, createdAt: { gte: dayStart, lte: dayEnd } },
@@ -284,10 +350,6 @@ export async function getStats() {
       take: OPERATIONS_PREVIEW_LIMIT,
       select: orderSelect,
     }),
-    prisma.bill.aggregate({
-      where: { branchId, createdAt: { gte: prevMonthStart, lte: prevMonthEnd }, status: "Active" },
-      _sum: { totalAmount: true },
-    }),
     dailySalesRows(branchId, thirtyDaysAgo, dayEnd),
     paymentModeSplitRows(branchId, monthStart, monthEnd),
     prisma.order.groupBy({ by: ["status"], where: { branchId }, _count: true }),
@@ -296,18 +358,6 @@ export async function getStats() {
       orderBy: { actualDeliveryDate: "desc" },
       take: DASHBOARD_PREVIEW_LIMIT,
       select: orderSelect,
-    }),
-    prisma.order.count({ where: { branchId, createdAt: { gte: dayStart, lte: dayEnd } } }),
-    prisma.order.count({ where: { branchId, createdAt: { gte: weekStart, lte: weekEnd } } }),
-    prisma.order.count({ where: { branchId, createdAt: { gte: monthStart, lte: monthEnd } } }),
-    prisma.bill.count({
-      where: { branchId, createdAt: { gte: dayStart, lte: dayEnd }, status: "Active" },
-    }),
-    prisma.bill.count({
-      where: { branchId, createdAt: { gte: weekStart, lte: weekEnd }, status: "Active" },
-    }),
-    prisma.bill.count({
-      where: { branchId, createdAt: { gte: monthStart, lte: monthEnd }, status: "Active" },
     }),
     prisma.order.findMany({
       where: { branchId, status: "Draft" },
@@ -324,6 +374,30 @@ export async function getStats() {
     }),
     paymentModeSplitRows(branchId, dayStart, dayEnd),
   ]);
+
+  const scalars = scalarRows[0] ?? EMPTY_SCALARS;
+  const customerCount = scalars.customerCount;
+  const orderCount = scalars.orderCount;
+  const billCount = scalars.billCount;
+  const paymentCount = scalars.paymentCount;
+  const inventoryCount = scalars.inventoryCount;
+  const deliveryCount = scalars.deliveryCount;
+  const visitCount = scalars.visitCount;
+  const readyDeliveries = scalars.readyDeliveries;
+  const newCustomersToday = scalars.newCustomersToday;
+  const lowStockItems = scalars.lowStockItems;
+  const pendingBillCount = scalars.pendingBillCount;
+  const todayOrderCount = scalars.todayOrderCount;
+  const weekOrderCount = scalars.weekOrderCount;
+  const monthOrderCount = scalars.monthOrderCount;
+  const todayBillCount = scalars.todayBillCount;
+  const weekBillCount = scalars.weekBillCount;
+  const monthBillCount = scalars.monthBillCount;
+  const todaySales = scalars.todaySales;
+  const todayCollection = scalars.todayCollection;
+  const weekSales = scalars.weekSales;
+  const monthSales = scalars.monthSales;
+  const prevMonthSales = scalars.prevMonthSales;
 
   const displayedVisitIds = Array.from(
     new Set(
@@ -349,12 +423,6 @@ export async function getStats() {
     ...order,
     prescription: order.visitId ? rxMap.get(order.visitId) || null : null,
   }));
-
-  const todaySales = todaySalesResult._sum?.totalAmount || 0;
-  const todayCollection = todayCollectionResult._sum?.amount || 0;
-  const weekSales = weekSalesResult._sum?.totalAmount || 0;
-  const monthSales = monthSalesResult._sum?.totalAmount || 0;
-  const prevMonthSales = monthSalesPrevResult._sum?.totalAmount || 0;
 
   const salesTrendObj = calcTrend(monthSales, prevMonthSales);
   const salesTrend =

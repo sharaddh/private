@@ -1,8 +1,36 @@
 import { Request, Response, NextFunction } from "express";
-import { cacheGet, cacheSet, cacheDel, isConnected, recordCacheMetric } from "../services/cache";
+import { createHash } from "crypto";
+import {
+  cacheGet,
+  cacheSet,
+  cacheDel,
+  isConnected,
+  recordCacheMetric,
+  acquireCacheLock,
+  releaseCacheLock,
+  waitForCache,
+} from "../services/cache";
 import type { BranchRequest } from "../types";
 
 const VOLATILE_PARAMS = ["_t", "t", "timestamp", "nonce", "cacheBust"];
+
+interface CachedResponse {
+  body: unknown;
+  status: number;
+  etag?: string;
+}
+
+function computeEtag(body: unknown): string {
+  const json = JSON.stringify(body);
+  return `W/"${createHash("sha1").update(json).digest("base64url")}"`;
+}
+
+function isFresh(req: Request, etag: string): boolean {
+  const header = req.headers["if-none-match"];
+  if (!header) return false;
+  if (Array.isArray(header)) return header.includes(etag) || header.includes("*");
+  return header === etag || header === "*";
+}
 
 function compareParams(a: [string, string], b: [string, string]): number {
   if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
@@ -42,15 +70,23 @@ export function cacheRoute(ttlSeconds = 60) {
     }
 
     const key = cacheKey(req);
-    let cached: { body: unknown; status: number } | null;
+    let cached: CachedResponse | null;
     try {
-      cached = await cacheGet<{ body: unknown; status: number }>(key);
+      cached = await cacheGet<CachedResponse>(key);
     } catch {
       res.set("x-cache", "BYPASS");
       recordCacheMetric("BYPASS");
       return next();
     }
     if (cached) {
+      const etag = cached.etag ?? computeEtag(cached.body);
+      res.set("ETag", etag);
+      if (isFresh(req, etag)) {
+        res.set("x-cache", "HIT");
+        recordCacheMetric("HIT");
+        res.status(304).end();
+        return;
+      }
       res.set("x-cache", "HIT");
       recordCacheMetric("HIT");
       res.set("Cache-Control", "private, max-age=30");
@@ -59,10 +95,38 @@ export function cacheRoute(ttlSeconds = 60) {
 
     res.set("x-cache", "MISS");
     recordCacheMetric("MISS");
+
+    const acquired = await acquireCacheLock(key);
+    if (!acquired) {
+      const ready = await waitForCache<CachedResponse>(key);
+      if (ready) {
+        const etag = ready.etag ?? computeEtag(ready.body);
+        res.set("ETag", etag);
+        if (isFresh(req, etag)) {
+          res.set("x-cache", "HIT");
+          recordCacheMetric("HIT");
+          res.status(304).end();
+          return;
+        }
+        res.set("x-cache", "HIT");
+        recordCacheMetric("HIT");
+        res.set("Cache-Control", "private, max-age=30");
+        return res.status(ready.status).json(ready.body);
+      }
+    }
+
     const originalJson = res.json.bind(res);
     res.json = function (body: unknown) {
       if (res.statusCode < 400) {
-        cacheSet(key, { body, status: res.statusCode }, ttlSeconds).catch(() => {});
+        const etag = computeEtag(body);
+        res.set("ETag", etag);
+        cacheSet(key, { body, status: res.statusCode, etag }, ttlSeconds)
+          .catch(() => {})
+          .finally(() => {
+            if (acquired) void releaseCacheLock(key);
+          });
+      } else if (acquired) {
+        void releaseCacheLock(key);
       }
       return originalJson(body);
     };
@@ -79,4 +143,32 @@ export async function invalidateCache(pattern: string): Promise<void> {
     await cacheDel("*:/api/dashboard*");
     recordCacheMetric("INVALIDATION", "dashboard");
   }
+}
+
+export const ENTITY_CACHE_TARGETS = {
+  customer: ["/api/customers"],
+  order: ["/api/orders"],
+  bill: ["/api/bills"],
+  payment: ["/api/payments", "/api/bills"],
+  inventory: ["/api/inventory"],
+  visit: ["/api/visits"],
+  prescription: ["/api/prescriptions"],
+  delivery: ["/api/delivery"],
+  settings: ["/api/settings"],
+  todo: ["/api/todos"],
+  lensStock: ["/api/lens-stock"],
+} as const;
+
+export type CacheEntity = keyof typeof ENTITY_CACHE_TARGETS;
+
+/**
+ * Entity-based invalidation. Mutations declare the entities they changed and
+ * the affected route caches (plus the dashboard) are evicted together.
+ */
+export async function invalidateEntities(...entities: CacheEntity[]): Promise<void> {
+  const targets = new Set<string>();
+  for (const entity of entities) {
+    for (const target of ENTITY_CACHE_TARGETS[entity]) targets.add(target);
+  }
+  await Promise.all([...targets].map((target) => invalidateCache(target)));
 }

@@ -2,12 +2,24 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Request, Response, NextFunction } from "express";
 import type { JwtPayload } from "../types";
 
-const { cacheGet, cacheSet, cacheDel, isConnected, recordCacheMetric } = vi.hoisted(() => ({
+const {
+  cacheGet,
+  cacheSet,
+  cacheDel,
+  isConnected,
+  recordCacheMetric,
+  acquireCacheLock,
+  releaseCacheLock,
+  waitForCache,
+} = vi.hoisted(() => ({
   cacheGet: vi.fn(),
   cacheSet: vi.fn(),
   cacheDel: vi.fn(),
   isConnected: vi.fn(),
   recordCacheMetric: vi.fn(),
+  acquireCacheLock: vi.fn(),
+  releaseCacheLock: vi.fn(),
+  waitForCache: vi.fn(),
 }));
 
 vi.mock("../services/cache", () => ({
@@ -16,6 +28,9 @@ vi.mock("../services/cache", () => ({
   cacheDel,
   isConnected,
   recordCacheMetric,
+  acquireCacheLock,
+  releaseCacheLock,
+  waitForCache,
 }));
 
 import { cacheRoute, invalidateCache } from "./cache";
@@ -56,6 +71,9 @@ function mockRes(): MockResponse {
       responses.push(body);
       return res;
     },
+    end() {
+      return res;
+    },
   };
   return res as unknown as MockResponse;
 }
@@ -67,6 +85,9 @@ describe("cacheRoute", () => {
     cacheGet.mockResolvedValue(null);
     cacheSet.mockResolvedValue(undefined);
     cacheDel.mockResolvedValue(undefined);
+    acquireCacheLock.mockResolvedValue(true);
+    releaseCacheLock.mockResolvedValue(undefined);
+    waitForCache.mockResolvedValue(null);
   });
 
   it("sets BYPASS and calls next for non-GET requests", async () => {
@@ -140,7 +161,7 @@ describe("cacheRoute", () => {
     expect(recordCacheMetric).toHaveBeenCalledWith("MISS");
     expect(cacheSet).toHaveBeenCalledWith(
       "anon:none:branch-1:/api/orders?limit=10&phone=9999999999",
-      { body, status: 200 },
+      expect.objectContaining({ body, status: 200, etag: expect.any(String) }),
       30
     );
     expect(recordCacheMetric).not.toHaveBeenCalledWith("MISS", expect.anything());
@@ -161,7 +182,11 @@ describe("cacheRoute", () => {
 
     const expected = "user-1:owner:branch-1:/api/orders?limit=10&phone=9999999999";
     expect(cacheGet).toHaveBeenCalledWith(expected);
-    expect(cacheSet).toHaveBeenCalledWith(expected, { body, status: 200 }, 30);
+    expect(cacheSet).toHaveBeenCalledWith(
+      expected,
+      expect.objectContaining({ body, status: 200, etag: expect.any(String) }),
+      30
+    );
   });
 
   it("canonicalizes query order and drops cache-buster params", async () => {

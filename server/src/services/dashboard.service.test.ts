@@ -155,6 +155,34 @@ beforeEach(() => {
 
   (prisma.$queryRaw as any).mockImplementation((query: unknown) => {
     const text = rawText(query);
+    if (text.includes('"customerCount"')) {
+      return Promise.resolve([
+        {
+          customerCount: 10,
+          newCustomersToday: 1,
+          orderCount: 20,
+          todayOrderCount: 5,
+          weekOrderCount: 9,
+          monthOrderCount: 15,
+          billCount: 6,
+          todayBillCount: 2,
+          weekBillCount: 4,
+          monthBillCount: 6,
+          pendingBillCount: 17,
+          paymentCount: 12,
+          inventoryCount: 50,
+          lowStockItems: 4,
+          deliveryCount: 3,
+          readyDeliveries: 1,
+          visitCount: 8,
+          todaySales: 1000,
+          weekSales: 1000,
+          monthSales: 1000,
+          prevMonthSales: 800,
+          todayCollection: 250,
+        },
+      ]);
+    }
     if (text.includes('FROM "bills"')) {
       return Promise.resolve([
         { _id: "2026-11-23", total: 200, count: 2 },
@@ -333,8 +361,15 @@ describe("getStats — query bounds and projections", () => {
     await runStats();
 
     const calls = (prisma.$queryRaw as any).mock.calls;
-    expect(calls).toHaveLength(3);
-    for (const [query] of calls) {
+    expect(calls).toHaveLength(4);
+
+    const scalarCalls = calls.filter(([query]: any[]) => rawText(query).includes('"customerCount"'));
+    const chartCalls = calls.filter(([query]: any[]) => !rawText(query).includes('"customerCount"'));
+
+    expect(scalarCalls).toHaveLength(1);
+    expect(chartCalls).toHaveLength(3);
+
+    for (const [query] of chartCalls) {
       const text = rawText(query);
       expect(text).toContain('"branchId" =');
       expect(text).toContain("Asia/Kolkata");
@@ -343,6 +378,12 @@ describe("getStats — query bounds and projections", () => {
       expect(text).not.toContain(branchId);
       expect(rawValues(query)).toContain(branchId);
     }
-    expect(vi.mocked(Prisma.sql)).toHaveBeenCalledTimes(3);
+
+    const scalarText = rawText(scalarCalls[0][0]);
+    expect(scalarText).toContain('"branchId" =');
+    expect(scalarText).not.toContain(branchId);
+    expect(rawValues(scalarCalls[0][0])).toContain(branchId);
+
+    expect(vi.mocked(Prisma.sql)).toHaveBeenCalledTimes(4);
   });
 });

@@ -33,7 +33,7 @@ const owner: JwtPayload = { sub: "user-1", username: "admin", role: "owner" };
 const staff: JwtPayload = { sub: "user-2", username: "staff", role: "staff" };
 const branch = { id: "branch-1", dbName: "branch_db", name: "Branch One", isActive: true };
 
-function mockReq(user?: JwtPayload, branchId = "branch-1"): BranchRequest {
+function mockReq(user?: JwtPayload, branchId?: string | null): BranchRequest {
   return {
     headers: branchId ? { "x-branch-id": branchId } : {},
     query: {},
@@ -51,10 +51,13 @@ describe("branchScope", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     branchFindUnique.mockResolvedValue(branch);
-    userFindUnique.mockResolvedValue({ branches: [{ id: "branch-1" }] });
+    userFindUnique.mockResolvedValue({
+      primaryBranchId: null,
+      branches: [{ id: "branch-1" }],
+    });
   });
 
-  it("lets an owner scope an active branch and preserves the requestId context", async () => {
+  it("lets an owner scope an assigned active branch and preserves the requestId context", async () => {
     const req = mockReq(owner);
     const { res } = mockRes();
     const next = vi.fn();
@@ -75,11 +78,32 @@ describe("branchScope", () => {
     expect(req.branchDb).toBe("branch_db");
     expect(req.branchName).toBe("Branch One");
     expect(captured).toMatchObject({ requestId: "req-1", branchId: "branch-1" });
-    expect(userFindUnique).not.toHaveBeenCalled();
+    expect(userFindUnique).toHaveBeenCalledOnce();
+  });
+
+  it("denies an owner access to an unassigned branch", async () => {
+    userFindUnique.mockResolvedValue({
+      primaryBranchId: "branch-1",
+      branches: [{ id: "branch-1" }],
+    });
+    branchFindUnique.mockResolvedValue({ ...branch, id: "branch-2" });
+    const req = mockReq(owner, "branch-2");
+    const { res, status, json } = mockRes();
+    const next = vi.fn();
+
+    await branchScope(req, res, next);
+
+    expect(status).toHaveBeenCalledWith(403);
+    expect(json).toHaveBeenCalledWith({ success: false, message: "Forbidden" });
+    expect(next).not.toHaveBeenCalled();
+    expect(req.branchId).toBeUndefined();
   });
 
   it("lets staff scope a branch they are assigned to", async () => {
-    userFindUnique.mockResolvedValue({ branches: [{ id: "branch-2" }, { id: "branch-1" }] });
+    userFindUnique.mockResolvedValue({
+      primaryBranchId: "branch-2",
+      branches: [{ id: "branch-2" }, { id: "branch-1" }],
+    });
     const req = mockReq(staff);
     const { res } = mockRes();
     const next = vi.fn();
@@ -90,12 +114,15 @@ describe("branchScope", () => {
     expect(req.branchId).toBe("branch-1");
     expect(userFindUnique).toHaveBeenCalledWith({
       where: { id: "user-2" },
-      select: { branches: { select: { id: true } } },
+      select: { primaryBranchId: true, branches: { select: { id: true } } },
     });
   });
 
   it("denies staff access to an unassigned branch", async () => {
-    userFindUnique.mockResolvedValue({ branches: [{ id: "branch-2" }] });
+    userFindUnique.mockResolvedValue({
+      primaryBranchId: "branch-2",
+      branches: [{ id: "branch-2" }],
+    });
     const req = mockReq(staff);
     const { res, status, json } = mockRes();
     const next = vi.fn();
@@ -122,7 +149,7 @@ describe("branchScope", () => {
   });
 
   it("still looks up the branch but does not set scope without an authenticated user", async () => {
-    const req = mockReq();
+    const req = mockReq(undefined, "branch-1");
     const { res } = mockRes();
     const next = vi.fn();
 
@@ -145,6 +172,22 @@ describe("branchScope", () => {
     expect(req.branchId).toBeUndefined();
   });
 
+  it("uses the user's primary branch when no branch header is present", async () => {
+    userFindUnique.mockResolvedValue({
+      primaryBranchId: "branch-1",
+      branches: [{ id: "branch-1" }],
+    });
+    const req = mockReq(owner, null);
+    const { res } = mockRes();
+    const next = vi.fn();
+
+    await branchScope(req, res, next);
+
+    expect(branchFindUnique).toHaveBeenCalledWith({ where: { id: "branch-1" } });
+    expect(req.branchId).toBe("branch-1");
+    expect(next).toHaveBeenCalledOnce();
+  });
+
   it("does not grant scope when optionalAuth receives an expired token", async () => {
     verifyToken.mockImplementation(() => {
       throw new Error("jwt expired");
@@ -165,7 +208,7 @@ describe("branchScope", () => {
 
   it("allows scope when optionalAuth receives a valid owner token", async () => {
     verifyToken.mockReturnValue(owner);
-    const req = mockReq();
+    const req = mockReq(owner, null);
     req.headers.authorization = "Bearer valid";
     const { res } = mockRes();
     const next = vi.fn();
