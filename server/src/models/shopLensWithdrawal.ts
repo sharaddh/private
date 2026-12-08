@@ -27,4 +27,6 @@ const ShopLensWithdrawalSchemaObj = new Schema(
 );
 
 export const ShopLensWithdrawalSchema = ShopLensWithdrawalSchemaObj;
-export const ShopLensWithdrawal = scoped(prisma.shopLensWithdrawal) as Prisma.ShopLensWithdrawalDelegate;
+export const ShopLensWithdrawal = scoped(
+  prisma.shopLensWithdrawal
+) as Prisma.ShopLensWithdrawalDelegate;

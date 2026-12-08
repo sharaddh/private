@@ -22,4 +22,6 @@ const InventoryCountEntrySchemaObj = new Schema(
 InventoryCountEntrySchemaObj.index({ countSessionId: 1, variantId: 1 });
 
 export const InventoryCountEntrySchema = InventoryCountEntrySchemaObj;
-export const InventoryCountEntry = scoped(prisma.inventoryCountEntry) as Prisma.InventoryCountEntryDelegate;
+export const InventoryCountEntry = scoped(
+  prisma.inventoryCountEntry
+) as Prisma.InventoryCountEntryDelegate;

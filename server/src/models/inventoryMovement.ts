@@ -40,4 +40,6 @@ InventoryMovementSchemaObj.index({ referenceId: 1 });
 InventoryMovementSchemaObj.index({ createdAt: -1 });
 
 export const InventoryMovementSchema = InventoryMovementSchemaObj;
-export const InventoryMovement = scoped(prisma.inventoryMovement) as Prisma.InventoryMovementDelegate;
+export const InventoryMovement = scoped(
+  prisma.inventoryMovement
+) as Prisma.InventoryMovementDelegate;

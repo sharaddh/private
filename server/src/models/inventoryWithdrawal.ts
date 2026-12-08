@@ -27,4 +27,6 @@ const InventoryWithdrawalSchemaObj = new Schema(
 );
 
 export const InventoryWithdrawalSchema = InventoryWithdrawalSchemaObj;
-export const InventoryWithdrawal = scoped(prisma.inventoryWithdrawal) as Prisma.InventoryWithdrawalDelegate;
+export const InventoryWithdrawal = scoped(
+  prisma.inventoryWithdrawal
+) as Prisma.InventoryWithdrawalDelegate;
