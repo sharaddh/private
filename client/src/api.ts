@@ -171,7 +171,10 @@ async function request<T = unknown>(
   const isLoginPath = AUTH_PATHS.some((p) => path.includes(p));
   const isGet = !init.method || init.method.toUpperCase() === 'GET';
   const canCache =
-    isGet && !isLoginPath && !NON_CACHE_PATHS.some((p) => path.includes(p)) && !init.signal?.aborted;
+    isGet &&
+    !isLoginPath &&
+    !NON_CACHE_PATHS.some((p) => path.includes(p)) &&
+    !init.signal?.aborted;
 
   if (canCache) {
     const snap = getCacheSnapshot<T>(path);

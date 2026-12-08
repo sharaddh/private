@@ -40,11 +40,7 @@ const tooltipStyle = {
 
 // ─── Sales Trend (Area) ──────────────────────────────────────────────────────
 
-export function SalesTrendChart({
-  data,
-}: {
-  data: { date: string; total: number }[];
-}) {
+export function SalesTrendChart({ data }: { data: { date: string; total: number }[] }) {
   if (!data || data.length === 0) return null;
   const recent7 = data.slice(-7).reduce((s, d) => s + d.total, 0);
   const prev7 = data.slice(-14, -7).reduce((s, d) => s + d.total, 0);
@@ -114,11 +110,7 @@ export function SalesTrendChart({
 
 // ─── Order Status Donut ──────────────────────────────────────────────────────
 
-export function OrderStatusDonut({
-  data,
-}: {
-  data: { status: string; count: number }[];
-}) {
+export function OrderStatusDonut({ data }: { data: { status: string; count: number }[] }) {
   if (!data || data.length === 0) return null;
   const total = data.reduce((s, d) => s + d.count, 0);
   return (
@@ -336,11 +328,7 @@ export function SalesVsCollectionChart({
 
 // ─── Weekly Orders Bar Chart ─────────────────────────────────────────────────
 
-export function WeeklyOrdersChart({
-  data,
-}: {
-  data: { date: string; count: number }[];
-}) {
+export function WeeklyOrdersChart({ data }: { data: { date: string; count: number }[] }) {
   if (!data || data.length === 0) return null;
 
   const chartData = data.map((d) => ({

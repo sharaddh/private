@@ -907,9 +907,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                     type="checkbox"
                     className="mt-0.5 h-4 w-4 rounded border-th-border text-th-accent focus:ring-th-accent/30"
                     checked={drawerForm.isAyushman}
-                    onChange={(e) =>
-                      setDrawerForm((f) => ({ ...f, isAyushman: e.target.checked }))
-                    }
+                    onChange={(e) => setDrawerForm((f) => ({ ...f, isAyushman: e.target.checked }))}
                   />
                   <span>
                     <span className="flex items-center gap-1.5 text-sm font-semibold text-th-text">
@@ -926,10 +924,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                 </label>
                 {drawerForm.isAyushman && (
                   <div className="mt-3">
-                    <label
-                      htmlFor="drawer-abha"
-                      className="mb-1.5 block text-sm text-th-secondary"
-                    >
+                    <label htmlFor="drawer-abha" className="mb-1.5 block text-sm text-th-secondary">
                       {uiT('ABHA Number', 'ABHA Number')}
                     </label>
                     <input
@@ -938,9 +933,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                       placeholder={uiT('14-digit ABHA number', '14-digit ABHA number')}
                       inputMode="numeric"
                       value={drawerForm.abhaNumber}
-                      onChange={(e) =>
-                        setDrawerForm((f) => ({ ...f, abhaNumber: e.target.value }))
-                      }
+                      onChange={(e) => setDrawerForm((f) => ({ ...f, abhaNumber: e.target.value }))}
                     />
                   </div>
                 )}
