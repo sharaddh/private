@@ -55,11 +55,17 @@ export default function CollectPayment() {
 
   const custName = (() => {
     if (!bill) return '—';
-    return bill.customer?.name || (typeof bill.customerId === 'object' ? bill.customerId?.name || '—' : '—');
+    return (
+      bill.customer?.name ||
+      (typeof bill.customerId === 'object' ? bill.customerId?.name || '—' : '—')
+    );
   })();
   const custMobile = (() => {
     if (!bill) return '';
-    return bill.customer?.mobile || (typeof bill.customerId === 'object' ? bill.customerId?.mobile || '' : '');
+    return (
+      bill.customer?.mobile ||
+      (typeof bill.customerId === 'object' ? bill.customerId?.mobile || '' : '')
+    );
   })();
 
   async function handleCollect() {
@@ -73,12 +79,7 @@ export default function CollectPayment() {
     // server rule. The single-mode path keeps its existing client-side check so
     // today's behaviour is unchanged.
     if (isOverAllocated(splits, bill.pendingAmount)) {
-      toast.error(
-        uiT(
-          'Split exceeds the pending balance',
-          'विभाजित राशि बकाया राशि से अधिक है'
-        )
-      );
+      toast.error(uiT('Split exceeds the pending balance', 'विभाजित राशि बकाया राशि से अधिक है'));
       return;
     }
     if (!isSplitActive(splits) && amt > bill.pendingAmount) {
