@@ -49,7 +49,7 @@ Dashboard fields:
 | Instance type | Smallest instance that completes the dump within the runtime limit; measure the first run |
 | Persistent disk | None |
 
-The schedule runs at 00:00, 06:00, 12:00, and 18:00 UTC. Because the image timezone is `UTC`, the 00:00 UTC run creates the daily copy.
+The schedule runs at 00:30, 06:30, 12:30, and 18:30 UTC. The 00:30 UTC run is hour `00` in UTC, so it creates the daily copy. The daily-copy decision and object paths are computed in UTC; changing `TZ` does not shift them.
 
 ## 4. Environment variables
 

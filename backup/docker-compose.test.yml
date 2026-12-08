@@ -62,7 +62,7 @@ services:
       FORCE_DAILY: ${FORCE_DAILY:-1}
       HOURLY_RETENTION_DAYS: ${HOURLY_RETENTION_DAYS:-7}
       DAILY_RETENTION_DAYS: ${DAILY_RETENTION_DAYS:-30}
-      TZ: Asia/Kolkata
+      TZ: UTC
     volumes:
       - backup-data:/backups
       - age-keys:/keys

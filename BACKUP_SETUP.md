@@ -194,13 +194,13 @@ sudo chown 70:70 backup/keys backup/keys/*
 
 ### 5. Schedule the job
 
-Render Cron Jobs run in UTC. To obtain runs at 00:00, 06:00, 12:00, and 18:00 India Standard Time (UTC+05:30), use:
+Render Cron Jobs run in UTC. The production schedule is:
 
 ```text
 30 0,6,12,18 * * *
 ```
 
-The run that starts at 00:00 UTC sets the daily flag and writes both the hourly object and a copy under `daily/`.
+That fires at 00:30, 06:30, 12:30, and 18:30 UTC. The 00:30 UTC run is hour `00` in UTC, sets the daily flag, and writes both the hourly object and a copy under `daily/`. The daily-copy decision and object paths are computed in UTC, so a misconfigured `TZ` cannot silently suppress the daily copy.
 
 ### Render Cron Job settings
 

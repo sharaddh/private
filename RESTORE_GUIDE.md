@@ -15,7 +15,7 @@ This guide describes restoring an encrypted KMJ ERP backup into a clean PostgreS
 1. Identify the recovery point.
    - Hourly objects cover 7 days.
    - Daily objects cover 30 days.
-   - Object run IDs are UTC. Directory dates use the scheduler's local timezone (`Asia/Kolkata` by default).
+   - Object run IDs and directory dates are UTC.
 2. Verify the object before touching any database:
 
 ```bash

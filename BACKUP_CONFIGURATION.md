@@ -141,8 +141,8 @@ The webhook payload is JSON with both `text` and `content` keys. Failures do not
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `TZ` | `UTC` in the image | Local timezone used to decide the daily copy |
-| `FORCE_DAILY` | `0` | `1` forces a daily copy regardless of local hour |
+| `TZ` | `UTC` in the image | Process timezone for logs; object paths and the daily copy are always UTC |
+| `FORCE_DAILY` | `0` | `1` forces a daily copy regardless of the UTC hour |
 | `REQUIRE_STATUS_UPLOAD` | `1` | When `1`, a verified backup is marked failed if status publication fails |
 | `ALLOW_TARGET_OLDER_VERSION` | `0` | Permit restoring an archive into an older PostgreSQL major |
 | `POSTCHECK_TABLES` | `customers orders bills invoices` | Optional tables checked after restore |
@@ -151,7 +151,7 @@ The webhook payload is JSON with both `text` and `content` keys. Failures do not
 | `STATE_DIR` | `$WORK_DIR/state` | Lock and local status files |
 | `TMP_DIR` | `$WORK_DIR/tmp` | Temporary plaintext dumps; cleared on exit |
 
-A run is considered daily when the local hour is `00` or `FORCE_DAILY=1`. The daily object is a copy of the same encrypted hourly archive, uploaded under `daily/`.
+A run is considered daily when the UTC hour is `00` or `FORCE_DAILY=1`. The daily object is a copy of the same encrypted hourly archive, uploaded under `daily/`.
 
 ## Object layout
 
@@ -164,7 +164,7 @@ status/latest.json
 status/history/20261208T030421Z-1.json
 ```
 
-The run ID is a UTC timestamp plus the process ID. The date directory uses the container's local timezone so daily and hourly objects align with the IST schedule.
+The run ID is a UTC timestamp plus the process ID. The date directory and the daily-copy decision are computed in UTC, matching the `30 0,6,12,18 * * *` UTC schedule. `TZ` does not change them.
 
 ## Status document
 

@@ -88,11 +88,13 @@ main() {
   local raw_dump="$TMP_DIR/${base_name}.dump"
   local enc_dump="$TMP_DIR/${base_name}.dump.age"
   local date_path
-  date_path="$(date +%Y/%m/%d)"
+  # Object paths and the daily-copy decision are UTC so they always match the
+  # UTC Render schedule, even if the container TZ is misconfigured.
+  date_path="$(date -u +%Y/%m/%d)"
   local hourly_rel="hourly/${date_path}/${base_name}.dump.age"
   local daily_rel="daily/${date_path}/${base_name}.dump.age"
   local is_daily=0
-  if [ "$(date +%H)" = "00" ] || [ "${FORCE_DAILY:-0}" = "1" ]; then
+  if [ "$(date -u +%H)" = "00" ] || [ "${FORCE_DAILY:-0}" = "1" ]; then
     is_daily=1
   fi
 
