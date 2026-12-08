@@ -16,11 +16,7 @@ import {
 } from 'lucide-react';
 import { useTranslate } from '../../context/TranslateContext';
 import CatalogSelect from '../CatalogSelect';
-import {
-  CATALOG_OPTION_HINDI,
-  useFormCatalog,
-  type FormCatalog,
-} from '../../hooks/useFormCatalog';
+import { CATALOG_OPTION_HINDI, useFormCatalog, type FormCatalog } from '../../hooks/useFormCatalog';
 
 interface Frame {
   sku: string;

@@ -216,78 +216,78 @@ export default function PaymentPanel({
         {/* Delivery Panel */}
         {!hideDelivery && (
           <div className="bg-th-surface rounded-lg shadow-lg p-5">
-          <div className="flex items-center gap-3 mb-5">
-            <div className="w-10 h-10 rounded-sm bg-[#1ed760]/10 flex items-center justify-center">
-              <Truck size={18} className="text-th-accent" />
+            <div className="flex items-center gap-3 mb-5">
+              <div className="w-10 h-10 rounded-sm bg-[#1ed760]/10 flex items-center justify-center">
+                <Truck size={18} className="text-th-accent" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-th-text">
+                  {uiT('Delivery Setup', 'डिलीवरी सेटअप')}
+                </h2>
+                <p className="text-[15px] font-medium text-th-secondary">
+                  {uiT(
+                    'Schedule when the order will be ready',
+                    'शेड्यूल करें कि ऑर्डर कब तैयार होगा'
+                  )}
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-bold text-th-text">
-                {uiT('Delivery Setup', 'डिलीवरी सेटअप')}
-              </h2>
-              <p className="text-[15px] font-medium text-th-secondary">
-                {uiT(
-                  'Schedule when the order will be ready',
-                  'शेड्यूल करें कि ऑर्डर कब तैयार होगा'
-                )}
-              </p>
-            </div>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Delivery Date & Shortcuts */}
-            <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {/* Delivery Date & Shortcuts */}
+              <div className="space-y-3">
+                <div className="relative">
+                  <CalendarDays
+                    size={16}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-th-secondary pointer-events-none"
+                  />
+                  <input
+                    type="date"
+                    aria-label="Delivery date"
+                    value={deliveryDate}
+                    onChange={(e) => setDeliveryDate(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 bg-th-elevated text-th-text rounded-md text-sm font-medium border border-th-border focus:outline-none focus:border-th-accent focus:ring-2 focus:ring-th-accent/20 transition-all cursor-pointer"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {DATE_SHORTCUTS.map((shortcut) => {
+                    const targetDate = getDateFromOffset(shortcut.days);
+                    const isActive = deliveryDate === targetDate;
+                    return (
+                      <button
+                        key={shortcut.label}
+                        onClick={() => setDeliveryDate(targetDate)}
+                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[15px] font-bold transition-all ${
+                          isActive
+                            ? 'bg-[#1ed760] text-black'
+                            : 'bg-th-elevated text-th-secondary hover:bg-th-card'
+                        }`}
+                      >
+                        <CalendarClock size={12} />
+                        {shortcut.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Delivery Address */}
               <div className="relative">
-                <CalendarDays
+                <MapPin
                   size={16}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-th-secondary pointer-events-none"
+                  className="absolute left-3.5 top-3.5 text-th-secondary pointer-events-none"
                 />
-                <input
-                  type="date"
-                  aria-label="Delivery date"
-                  value={deliveryDate}
-                  onChange={(e) => setDeliveryDate(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 bg-th-elevated text-th-text rounded-md text-sm font-medium border border-th-border focus:outline-none focus:border-th-accent focus:ring-2 focus:ring-th-accent/20 transition-all cursor-pointer"
+                <textarea
+                  placeholder={uiT(
+                    'Delivery / Shipping Address (Optional)',
+                    'डिलीवरी / शिपिंग पता (वैकल्पिक)'
+                  )}
+                  value={deliveryAddress}
+                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                  className="w-full h-full min-h-[90px] pl-10 pr-4 py-2.5 bg-th-elevated text-th-text rounded-md text-sm font-medium placeholder-th-secondary border border-th-border focus:outline-none focus:border-th-accent focus:ring-2 focus:ring-th-accent/20 transition-all resize-none"
                 />
               </div>
-              <div className="flex flex-wrap gap-2">
-                {DATE_SHORTCUTS.map((shortcut) => {
-                  const targetDate = getDateFromOffset(shortcut.days);
-                  const isActive = deliveryDate === targetDate;
-                  return (
-                    <button
-                      key={shortcut.label}
-                      onClick={() => setDeliveryDate(targetDate)}
-                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[15px] font-bold transition-all ${
-                        isActive
-                          ? 'bg-[#1ed760] text-black'
-                          : 'bg-th-elevated text-th-secondary hover:bg-th-card'
-                      }`}
-                    >
-                      <CalendarClock size={12} />
-                      {shortcut.label}
-                    </button>
-                  );
-                })}
-              </div>
             </div>
-
-            {/* Delivery Address */}
-            <div className="relative">
-              <MapPin
-                size={16}
-                className="absolute left-3.5 top-3.5 text-th-secondary pointer-events-none"
-              />
-              <textarea
-                placeholder={uiT(
-                  'Delivery / Shipping Address (Optional)',
-                  'डिलीवरी / शिपिंग पता (वैकल्पिक)'
-                )}
-                value={deliveryAddress}
-                onChange={(e) => setDeliveryAddress(e.target.value)}
-                className="w-full h-full min-h-[90px] pl-10 pr-4 py-2.5 bg-th-elevated text-th-text rounded-md text-sm font-medium placeholder-th-secondary border border-th-border focus:outline-none focus:border-th-accent focus:ring-2 focus:ring-th-accent/20 transition-all resize-none"
-              />
-            </div>
-          </div>
           </div>
         )}
       </div>
