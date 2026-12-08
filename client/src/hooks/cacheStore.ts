@@ -48,11 +48,7 @@ function currentBranchId(): string {
   }
 }
 
-function scopedKey(
-  key: string,
-  branchId = currentBranchId(),
-  owner = cacheOwner()
-): string {
+function scopedKey(key: string, branchId = currentBranchId(), owner = cacheOwner()): string {
   return `${owner}:${branchId || 'default'}:${key}`;
 }
 

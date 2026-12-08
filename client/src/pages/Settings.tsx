@@ -43,11 +43,7 @@ import SectionCard from './settings/SectionCard';
 import { Input, Textarea, Select } from './settings/FormField';
 import ThemeToggle from './settings/ThemeToggle';
 import StringListEditor from './settings/StringListEditor';
-import {
-  DEFAULT_FORM_CATALOG,
-  readFormCatalog,
-  type FormCatalog,
-} from '../hooks/useFormCatalog';
+import { DEFAULT_FORM_CATALOG, readFormCatalog, type FormCatalog } from '../hooks/useFormCatalog';
 import {
   communicationsService,
   type WhatsAppStatusPayload,
@@ -467,13 +463,15 @@ export default function Settings() {
   const branchStaff = useMemo(() => getCurrentBranchStaff(), [getCurrentBranchStaff]);
 
   const waNumberStatus = waStatus?.health?.status?.toUpperCase();
-  const waWebhookReady = Boolean(waStatus?.webhook?.appSecretSet && waStatus?.webhook?.verifyTokenSet);
+  const waWebhookReady = Boolean(
+    waStatus?.webhook?.appSecretSet && waStatus?.webhook?.verifyTokenSet
+  );
   const waNumberConnected = waNumberStatus === 'CONNECTED';
   const waReady = Boolean(
     waStatus?.providerConfigured &&
-      waWebhookReady &&
-      waNumberConnected &&
-      waStatus?.effectiveSendEnabled
+    waWebhookReady &&
+    waNumberConnected &&
+    waStatus?.effectiveSendEnabled
   );
   const waProviderLabel =
     waStatus?.provider === 'meta'
@@ -576,9 +574,7 @@ export default function Settings() {
                             )}
                             <span className="text-th-secondary">
                               {uiT('Provider', 'प्रोवाइडर')}:{' '}
-                              <span className="text-th-text">
-                                {waProviderLabel}
-                              </span>
+                              <span className="text-th-text">{waProviderLabel}</span>
                             </span>
                           </div>
                           <div className="flex items-center gap-2 text-sm">
@@ -636,11 +632,14 @@ export default function Settings() {
                           </p>
                         )}
 
-                        {!waLoading && !waError && !waReady && waStatus?.queue?.lastError?.lastError && (
-                          <p className="mt-4 text-xs text-[#e74c3c]">
-                            {waStatus.queue.lastError.lastError}
-                          </p>
-                        )}
+                        {!waLoading &&
+                          !waError &&
+                          !waReady &&
+                          waStatus?.queue?.lastError?.lastError && (
+                            <p className="mt-4 text-xs text-[#e74c3c]">
+                              {waStatus.queue.lastError.lastError}
+                            </p>
+                          )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">

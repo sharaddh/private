@@ -65,8 +65,9 @@ async function withStore<T>(
 export async function idbGet<T>(key: string): Promise<IdbCacheRecord<T> | null> {
   if (!isIdbAvailable()) return null;
   try {
-    const record = await withStore<IdbCacheRecord<T> | undefined>('readonly', (store) =>
-      store.get(key) as IDBRequest<IdbCacheRecord<T> | undefined>
+    const record = await withStore<IdbCacheRecord<T> | undefined>(
+      'readonly',
+      (store) => store.get(key) as IDBRequest<IdbCacheRecord<T> | undefined>
     );
     return record ?? null;
   } catch {

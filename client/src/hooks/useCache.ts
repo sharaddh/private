@@ -21,15 +21,12 @@ export function useCache<T>(key: string | null): {
     return entry.data;
   }, []);
 
-  const set = useCallback(
-    (data: T) => {
-      const k = keyRef.current;
-      if (!k) return;
-      setCache(k, data);
-      forceRender((n) => n + 1);
-    },
-    []
-  );
+  const set = useCallback((data: T) => {
+    const k = keyRef.current;
+    if (!k) return;
+    setCache(k, data);
+    forceRender((n) => n + 1);
+  }, []);
 
   const invalidate = useCallback(() => {
     const k = keyRef.current;
