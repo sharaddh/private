@@ -41,6 +41,7 @@
     "format": "npm run format -w client && npm run format -w server && npm run format -w warehouse",
     "format:check": "npm run format:check -w client && npm run format:check -w server && npm run format:check -w warehouse",
     "test": "npm run test -w server",
+    "test:all": "npm run test -w server && npm run test -w client",
     "typecheck": "npm run typecheck -w client && npm run typecheck -w server && npm run typecheck -w warehouse",
     "clean": "rm -rf client/dist server/dist warehouse/dist node_modules"
   },
