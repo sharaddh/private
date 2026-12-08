@@ -270,7 +270,9 @@ export default function Dashboard() {
                         key={idx}
                         className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-micro font-medium ${powerChipClass(it.powerKey)}`}
                       >
-                        <span className={`w-1.5 h-1.5 rounded-full ${coatingColor(it.coating).dot}`} />
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${coatingColor(it.coating).dot}`}
+                        />
                         {it.coating} {lensTypeLabel(it.lensType)} · {formatLensPower(it.powerKey)} ×
                         {fmtPairs(it.quantity)}
                       </span>

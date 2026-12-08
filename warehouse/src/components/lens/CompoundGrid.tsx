@@ -161,30 +161,32 @@ export default function CompoundGrid({ quantities, onIncrement, onDecrement }: P
                     {isOpen && (
                       <div className="mt-2 space-y-3">
                         {sphInnerGroups
-                          .filter((g) => (cylNeg ? g.label === 'Negative SPH' : g.label === 'Positive SPH'))
+                          .filter((g) =>
+                            cylNeg ? g.label === 'Negative SPH' : g.label === 'Positive SPH'
+                          )
                           .map((sphGroup) => (
-                          <div key={sphGroup.label}>
-                            <div className="text-body font-bold uppercase tracking-wider mb-2 px-1 text-th-muted">
-                              {sphGroup.label}
+                            <div key={sphGroup.label}>
+                              <div className="text-body font-bold uppercase tracking-wider mb-2 px-1 text-th-muted">
+                                {sphGroup.label}
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
+                                {sphGroup.values.map((sph) => {
+                                  const key = `${sph}|${cyl}`;
+                                  const qty = quantities[key] || 0;
+                                  return (
+                                    <SphCell
+                                      key={sph}
+                                      sph={sph}
+                                      cyl={cyl}
+                                      qty={qty}
+                                      onIncrement={() => wrappedIncrement(sph, cyl)}
+                                      onDecrement={() => wrappedDecrement(sph, cyl)}
+                                    />
+                                  );
+                                })}
+                              </div>
                             </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
-                              {sphGroup.values.map((sph) => {
-                                const key = `${sph}|${cyl}`;
-                                const qty = quantities[key] || 0;
-                                return (
-                                  <SphCell
-                                    key={sph}
-                                    sph={sph}
-                                    cyl={cyl}
-                                    qty={qty}
-                                    onIncrement={() => wrappedIncrement(sph, cyl)}
-                                    onDecrement={() => wrappedDecrement(sph, cyl)}
-                                  />
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ))}
+                          ))}
                       </div>
                     )}
                   </div>

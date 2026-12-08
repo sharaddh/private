@@ -42,11 +42,15 @@ const PowerCell = memo(function PowerCell({
         : 'text-th-muted';
 
   return (
-    <div className={`flex flex-col items-center gap-2 p-2.5 sm:p-3 rounded-xl border ${border} ${bg}`}>
+    <div
+      className={`flex flex-col items-center gap-2 p-2.5 sm:p-3 rounded-xl border ${border} ${bg}`}
+    >
       <span className="text-sm sm:text-base font-bold text-th-secondary leading-none tabular-nums">
         {isZero ? '0.00' : power}
       </span>
-      <span className={`text-base sm:text-xl font-bold leading-none tabular-nums ${qtyClr}`}>{fmtPairs(qty)}</span>
+      <span className={`text-base sm:text-xl font-bold leading-none tabular-nums ${qtyClr}`}>
+        {fmtPairs(qty)}
+      </span>
       <div className="flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"

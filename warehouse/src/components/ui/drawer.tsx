@@ -143,131 +143,130 @@ const DrawerPortal = ({ children }: { children?: React.ReactNode }) => {
 };
 DrawerPortal.displayName = 'DrawerPortal';
 
-const DrawerOverlay = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
->(({ className, onClick, ...props }, ref) => {
-  const { open, setOpen } = useDrawer();
-  return (
-    <div
-      ref={ref}
-      className={classNames(
-        'fixed inset-0 z-50 bg-black/60 backdrop-blur-sm transition-opacity duration-200',
-        open ? 'opacity-100' : 'opacity-0',
-        className
-      )}
-      onClick={(event) => {
-        onClick?.(event);
-        if (!event.defaultPrevented) setOpen(false);
-      }}
-      {...props}
-    />
-  );
-});
-DrawerOverlay.displayName = 'DrawerOverlay';
-
-const DrawerContent = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
->(({ className, children, style, ...props }, ref) => {
-  const { open, dragOffset } = useDrawer();
-  const dragging = dragOffset > 0;
-
-  return (
-    <DrawerPortal>
-      <DrawerOverlay />
+const DrawerOverlay = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
+  ({ className, onClick, ...props }, ref) => {
+    const { open, setOpen } = useDrawer();
+    return (
       <div
         ref={ref}
-        data-drawer-content
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
         className={classNames(
-          'fixed inset-x-0 bottom-0 z-50 mx-auto flex w-full max-w-lg flex-col rounded-t-2xl border-t border-th-border bg-th-surface shadow-2xl outline-none',
+          'fixed inset-0 z-50 bg-black/60 backdrop-blur-sm transition-opacity duration-200',
+          open ? 'opacity-100' : 'opacity-0',
+          className
+        )}
+        onClick={(event) => {
+          onClick?.(event);
+          if (!event.defaultPrevented) setOpen(false);
+        }}
+        {...props}
+      />
+    );
+  }
+);
+DrawerOverlay.displayName = 'DrawerOverlay';
+
+const DrawerContent = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
+  ({ className, children, style, ...props }, ref) => {
+    const { open, dragOffset } = useDrawer();
+    const dragging = dragOffset > 0;
+
+    return (
+      <DrawerPortal>
+        <DrawerOverlay />
+        <div
+          ref={ref}
+          data-drawer-content
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          className={classNames(
+            'fixed inset-x-0 bottom-0 z-50 mx-auto flex w-full max-w-lg flex-col rounded-t-2xl border-t border-th-border bg-th-surface shadow-2xl outline-none',
+            className
+          )}
+          style={{
+            transform: open ? `translateY(${dragOffset}px)` : 'translateY(100%)',
+            opacity: open ? 1 : 0,
+            transition: dragging ? 'none' : 'transform 220ms ease, opacity 220ms ease',
+            ...style,
+          }}
+          {...props}
+        >
+          {children}
+        </div>
+      </DrawerPortal>
+    );
+  }
+);
+DrawerContent.displayName = 'DrawerContent';
+
+const DrawerHandle = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
+  ({ className, style, onPointerDown, onPointerMove, onPointerUp, ...props }, ref) => {
+    const { setDragOffset } = useDrawer();
+    const startY = React.useRef<number | null>(null);
+    const offset = React.useRef(0);
+    const { setOpen } = useDrawer();
+
+    const finishDrag = () => {
+      startY.current = null;
+      const shouldClose = offset.current > 120;
+      offset.current = 0;
+      setDragOffset(0);
+      if (shouldClose) setOpen(false);
+    };
+
+    return (
+      <div
+        ref={ref}
+        className={classNames(
+          'mx-auto mt-2.5 mb-1 shrink-0 cursor-grab active:cursor-grabbing',
           className
         )}
         style={{
-          transform: open ? `translateY(${dragOffset}px)` : 'translateY(100%)',
-          opacity: open ? 1 : 0,
-          transition: dragging ? 'none' : 'transform 220ms ease, opacity 220ms ease',
+          height: 6,
+          width: 40,
+          borderRadius: 9999,
+          backgroundColor: 'var(--text-muted)',
+          opacity: 0.4,
+          touchAction: 'none',
           ...style,
         }}
+        onPointerDown={(event) => {
+          onPointerDown?.(event);
+          if (event.defaultPrevented) return;
+          startY.current = event.clientY;
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          onPointerMove?.(event);
+          if (startY.current === null) return;
+          offset.current = Math.max(0, event.clientY - startY.current);
+          setDragOffset(offset.current);
+        }}
+        onPointerUp={(event) => {
+          onPointerUp?.(event);
+          if (startY.current === null) return;
+          if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          }
+          finishDrag();
+        }}
+        onPointerCancel={finishDrag}
         {...props}
-      >
-        {children}
-      </div>
-    </DrawerPortal>
-  );
-});
-DrawerContent.displayName = 'DrawerContent';
-
-const DrawerHandle = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
->(({ className, style, onPointerDown, onPointerMove, onPointerUp, ...props }, ref) => {
-  const { setDragOffset } = useDrawer();
-  const startY = React.useRef<number | null>(null);
-  const offset = React.useRef(0);
-  const { setOpen } = useDrawer();
-
-  const finishDrag = () => {
-    startY.current = null;
-    const shouldClose = offset.current > 120;
-    offset.current = 0;
-    setDragOffset(0);
-    if (shouldClose) setOpen(false);
-  };
-
-  return (
-    <div
-      ref={ref}
-      className={classNames('mx-auto mt-2.5 mb-1 shrink-0 cursor-grab active:cursor-grabbing', className)}
-      style={{
-        height: 6,
-        width: 40,
-        borderRadius: 9999,
-        backgroundColor: 'var(--text-muted)',
-        opacity: 0.4,
-        touchAction: 'none',
-        ...style,
-      }}
-      onPointerDown={(event) => {
-        onPointerDown?.(event);
-        if (event.defaultPrevented) return;
-        startY.current = event.clientY;
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-      }}
-      onPointerMove={(event) => {
-        onPointerMove?.(event);
-        if (startY.current === null) return;
-        offset.current = Math.max(0, event.clientY - startY.current);
-        setDragOffset(offset.current);
-      }}
-      onPointerUp={(event) => {
-        onPointerUp?.(event);
-        if (startY.current === null) return;
-        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId);
-        }
-        finishDrag();
-      }}
-      onPointerCancel={finishDrag}
-      {...props}
-    />
-  );
-});
+      />
+    );
+  }
+);
 DrawerHandle.displayName = 'DrawerHandle';
 
-const DrawerTitle = React.forwardRef<
-  HTMLHeadingElement,
-  React.HTMLAttributes<HTMLHeadingElement>
->(({ className, ...props }, ref) => (
-  <h2
-    ref={ref}
-    className={classNames('text-lg font-semibold leading-none tracking-tight', className)}
-    {...props}
-  />
-));
+const DrawerTitle = React.forwardRef<HTMLHeadingElement, React.HTMLAttributes<HTMLHeadingElement>>(
+  ({ className, ...props }, ref) => (
+    <h2
+      ref={ref}
+      className={classNames('text-lg font-semibold leading-none tracking-tight', className)}
+      {...props}
+    />
+  )
+);
 DrawerTitle.displayName = 'DrawerTitle';
 
 const DrawerDescription = React.forwardRef<
