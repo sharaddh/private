@@ -332,9 +332,7 @@ export default function Orders() {
             {f.label}
             <span
               className={`min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold inline-flex items-center justify-center leading-none ${
-                filter === f.key
-                  ? 'bg-black/20 text-black'
-                  : 'bg-th-surface text-th-secondary'
+                filter === f.key ? 'bg-black/20 text-black' : 'bg-th-surface text-th-secondary'
               }`}
             >
               {f.count}

@@ -1418,7 +1418,9 @@ export default function NewVisit() {
                 </button>
                 <button
                   onClick={saveTransaction}
-                  disabled={saving || overAllocated || (advancePaid <= 0 && advancePaid < totalAmount)}
+                  disabled={
+                    saving || overAllocated || (advancePaid <= 0 && advancePaid < totalAmount)
+                  }
                   className="btn-success flex items-center gap-2 px-8 py-3 text-base disabled:opacity-50"
                 >
                   {saving ? (

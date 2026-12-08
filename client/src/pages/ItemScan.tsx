@@ -4,16 +4,7 @@ import api from '../api';
 import { useTranslate } from '../context/TranslateContext';
 import PageSkeleton from '../components/PageSkeleton';
 import QRCode from 'qrcode';
-import {
-  ArrowLeft,
-  Package,
-  Printer,
-  Tag,
-  User,
-  Building,
-  Layers,
-  Eye,
-} from 'lucide-react';
+import { ArrowLeft, Package, Printer, Tag, User, Building, Layers, Eye } from 'lucide-react';
 import type { InventoryItem } from '../types';
 
 export default function ItemScan() {
