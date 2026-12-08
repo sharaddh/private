@@ -1,4 +1,13 @@
-import { Banknote, Building2, CreditCard, Plus, Shield, Smartphone, Trash2, Wallet } from 'lucide-react';
+import {
+  Banknote,
+  Building2,
+  CreditCard,
+  Plus,
+  Shield,
+  Smartphone,
+  Trash2,
+  Wallet,
+} from 'lucide-react';
 import { useTranslate } from '../context/TranslateContext';
 import {
   allocation,

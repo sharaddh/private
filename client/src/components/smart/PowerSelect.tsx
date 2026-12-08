@@ -102,11 +102,7 @@ function filterPowerOptions(kind: PowerKind, query: string, options: string[]) {
   return options.filter((option) => {
     if (sign && !option.startsWith(sign)) return false;
     const absolute = option.replace(/^[+-]/, '');
-    return (
-      absolute.startsWith(body) ||
-      absolute.startsWith(bodyWithoutDot) ||
-      option.startsWith(q)
-    );
+    return absolute.startsWith(body) || absolute.startsWith(bodyWithoutDot) || option.startsWith(q);
   });
 }
 

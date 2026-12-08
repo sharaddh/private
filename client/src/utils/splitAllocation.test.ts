@@ -20,9 +20,12 @@ const opts = {
 
 describe('nonZeroRows', () => {
   it('drops rows left at zero — they are not tenders', () => {
-    expect(nonZeroRows([{ mode: 'Cash', amount: 500 }, { mode: 'Card', amount: 0 }])).toEqual([
-      { mode: 'Cash', amount: 500 },
-    ]);
+    expect(
+      nonZeroRows([
+        { mode: 'Cash', amount: 500 },
+        { mode: 'Card', amount: 0 },
+      ])
+    ).toEqual([{ mode: 'Cash', amount: 500 }]);
   });
 
   it('drops negative and non-finite amounts', () => {
@@ -38,7 +41,12 @@ describe('nonZeroRows', () => {
 
 describe('splitTotal', () => {
   it('sums every row, zero rows included', () => {
-    expect(splitTotal([{ mode: 'Cash', amount: 500 }, { mode: 'Card', amount: 300 }])).toBe(800);
+    expect(
+      splitTotal([
+        { mode: 'Cash', amount: 500 },
+        { mode: 'Card', amount: 300 },
+      ])
+    ).toBe(800);
   });
 
   it('is zero for an empty draft', () => {
@@ -46,7 +54,12 @@ describe('splitTotal', () => {
   });
 
   it('ignores a non-finite amount rather than poisoning the total with NaN', () => {
-    expect(splitTotal([{ mode: 'Cash', amount: 500 }, { mode: 'Card', amount: NaN }])).toBe(500);
+    expect(
+      splitTotal([
+        { mode: 'Cash', amount: 500 },
+        { mode: 'Card', amount: NaN },
+      ])
+    ).toBe(500);
   });
 });
 
@@ -58,15 +71,30 @@ describe('isSplitActive', () => {
   });
 
   it('is false when the second row is still zero', () => {
-    expect(isSplitActive([{ mode: 'Cash', amount: 800 }, { mode: 'Card', amount: 0 }])).toBe(false);
+    expect(
+      isSplitActive([
+        { mode: 'Cash', amount: 800 },
+        { mode: 'Card', amount: 0 },
+      ])
+    ).toBe(false);
   });
 
   it('is true once two rows both carry an amount', () => {
-    expect(isSplitActive([{ mode: 'Cash', amount: 500 }, { mode: 'Card', amount: 300 }])).toBe(true);
+    expect(
+      isSplitActive([
+        { mode: 'Cash', amount: 500 },
+        { mode: 'Card', amount: 300 },
+      ])
+    ).toBe(true);
   });
 
   it('allows the same mode in both rows', () => {
-    expect(isSplitActive([{ mode: 'Cash', amount: 500 }, { mode: 'Cash', amount: 300 }])).toBe(true);
+    expect(
+      isSplitActive([
+        { mode: 'Cash', amount: 500 },
+        { mode: 'Cash', amount: 300 },
+      ])
+    ).toBe(true);
   });
 });
 
@@ -76,35 +104,65 @@ describe('isOverAllocated', () => {
   });
 
   it('flags a split that exceeds the collectable amount', () => {
-    expect(isOverAllocated([{ mode: 'Cash', amount: 600 }, { mode: 'Card', amount: 300 }], 700)).toBe(
-      true
-    );
+    expect(
+      isOverAllocated(
+        [
+          { mode: 'Cash', amount: 600 },
+          { mode: 'Card', amount: 300 },
+        ],
+        700
+      )
+    ).toBe(true);
   });
 
   it('allows a split that exactly equals the collectable amount', () => {
-    expect(isOverAllocated([{ mode: 'Cash', amount: 400 }, { mode: 'Card', amount: 300 }], 700)).toBe(
-      false
-    );
+    expect(
+      isOverAllocated(
+        [
+          { mode: 'Cash', amount: 400 },
+          { mode: 'Card', amount: 300 },
+        ],
+        700
+      )
+    ).toBe(false);
   });
 
   it('allows a deliberately under-allocated split', () => {
-    expect(isOverAllocated([{ mode: 'Cash', amount: 400 }, { mode: 'Card', amount: 0 }], 700)).toBe(
-      false
-    );
+    expect(
+      isOverAllocated(
+        [
+          { mode: 'Cash', amount: 400 },
+          { mode: 'Card', amount: 0 },
+        ],
+        700
+      )
+    ).toBe(false);
   });
 });
 
 describe('allocation', () => {
   it('reports the remainder still due', () => {
-    expect(allocation([{ mode: 'Cash', amount: 400 }, { mode: 'Card', amount: 300 }], 1000)).toEqual(
-      { total: 700, remaining: 300, over: false, split: true }
-    );
+    expect(
+      allocation(
+        [
+          { mode: 'Cash', amount: 400 },
+          { mode: 'Card', amount: 300 },
+        ],
+        1000
+      )
+    ).toEqual({ total: 700, remaining: 300, over: false, split: true });
   });
 
   it('never reports a negative remainder on an over-allocation', () => {
-    expect(allocation([{ mode: 'Cash', amount: 800 }, { mode: 'Card', amount: 400 }], 1000)).toEqual(
-      { total: 1200, remaining: 0, over: true, split: true }
-    );
+    expect(
+      allocation(
+        [
+          { mode: 'Cash', amount: 800 },
+          { mode: 'Card', amount: 400 },
+        ],
+        1000
+      )
+    ).toEqual({ total: 1200, remaining: 0, over: true, split: true });
   });
 
   it('treats the untouched default draft as no tender at all', () => {
