@@ -30,6 +30,10 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   ENABLE_CLUSTER: z.string().default("false"),
   CLUSTER_WORKERS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0)).default(0),
+  MAINTENANCE_MODE: z.string().default("false"),
+  MAINTENANCE_RETRY_AFTER: z
+    .preprocess(emptyToUndefined, z.coerce.number().int().positive())
+    .default(120),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -91,6 +95,14 @@ export const WAREHOUSE_APP_URL = normalizeAppUrl(
 
 export const ENABLE_CLUSTER = env.ENABLE_CLUSTER === "true" || env.ENABLE_CLUSTER === "1";
 export const CLUSTER_WORKERS = env.CLUSTER_WORKERS || 0;
+
+/**
+ * Set by the egress cutover job to pause writes while the database is moved.
+ * Accepts 1/true/yes/on (case-insensitive); anything else keeps normal traffic.
+ */
+export const MAINTENANCE_MODE = /^(1|true|yes|on)$/i.test(env.MAINTENANCE_MODE.trim());
+export const MAINTENANCE_RETRY_AFTER = env.MAINTENANCE_RETRY_AFTER;
+
 export const isProduction = env.NODE_ENV === "production";
 
 if (isProduction) {

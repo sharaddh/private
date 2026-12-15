@@ -20,6 +20,7 @@ import { audit } from "./middleware/audit";
 import { errorHandler } from "./middleware/errorHandler";
 import { requestId } from "./middleware/requestId";
 import { requestMetrics } from "./middleware/requestMetrics";
+import { maintenance } from "./middleware/maintenance";
 import { createRateLimitStore } from "./middleware/rateLimitStore";
 import webhooks from "./routes/webhooks";
 import { verifyToken } from "./utils/jwt";
@@ -66,6 +67,11 @@ app.use(
   })
 );
 app.use(compression({ level: 6, threshold: 1024 }));
+
+// Database cutover guard: while enabled, every /api route returns a retryable
+// 503 so no writes (including provider webhooks) land in the old database
+// mid-move. /api/health and /api/ready stay reachable for deploy verification.
+app.use("/api", maintenance);
 
 app.use("/api/webhooks", webhooks);
 
