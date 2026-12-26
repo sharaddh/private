@@ -1,3 +1,5 @@
+import { startSyncPruning } from "./services/sync.service";
+import { SYNC_RETENTION_DAYS, MAINTENANCE_MODE } from "./config";
 import os from "os";
 import cluster from "cluster";
 import { PORT, REDIS_URL, NODE_ENV, ENABLE_CLUSTER, CLUSTER_WORKERS } from "./config";
@@ -8,6 +10,7 @@ import { logger } from "./utils/logger";
 import { getWhatsAppConfig } from "./whatsapp/config";
 import { startWhatsAppWorker } from "./whatsapp/worker";
 
+let stopPruning: (() => void) | undefined;
 let server: ReturnType<typeof app.listen> | null = null;
 let stopWhatsAppWorker: (() => void) | null = null;
 
@@ -35,10 +38,6 @@ async function startWorker(): Promise<void> {
       workerId: cluster.isWorker ? cluster.worker?.id : undefined,
     });
   });
-
-  if (getWhatsAppConfig().workerInline) {
-    stopWhatsAppWorker = startWhatsAppWorker();
-  }
 }
 
 async function runPrimary(): Promise<void> {
@@ -58,6 +57,7 @@ async function runPrimary(): Promise<void> {
 
 async function gracefulShutdown(signal: string): Promise<void> {
   logger.info(`Received ${signal}. Starting graceful shutdown...`, { pid: process.pid });
+  stopPruning?.();
   if (stopWhatsAppWorker) {
     stopWhatsAppWorker();
     stopWhatsAppWorker = null;
@@ -79,6 +79,10 @@ async function main(): Promise<void> {
     await runPrimary();
   } else {
     await startWorker();
+  }
+  if (cluster.isPrimary && !MAINTENANCE_MODE) {
+    stopPruning = startSyncPruning(SYNC_RETENTION_DAYS);
+    if (getWhatsAppConfig().workerInline) stopWhatsAppWorker = startWhatsAppWorker();
   }
 }
 

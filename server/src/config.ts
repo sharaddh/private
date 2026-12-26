@@ -12,8 +12,10 @@ const envSchema = z.object({
   MONGO_URI: z.string().optional().default(""),
   DATABASE_URL: z.string().default(""),
   JWT_SECRET: z.string().default(""),
-  JWT_ACCESS_EXPIRY: z.string().default("7d"),
+  JWT_ACCESS_EXPIRY: z.string().default("15m"),
+  SYNC_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
   JWT_REFRESH_EXPIRY: z.string().default("7d"),
+  REDIS_REQUIRED: z.enum(["true", "false", "1", "0"]).default("false"),
   REDIS_URL: z.string().default(""),
   WAREHOUSE_DB_NAME: z.string().default("kmj_warehouse"),
   NODE_ENV: z.string().default("development"),
@@ -52,6 +54,7 @@ export const DATABASE_URL = env.DATABASE_URL;
 export const JWT_SECRET = env.JWT_SECRET;
 export const JWT_ACCESS_EXPIRY = env.JWT_ACCESS_EXPIRY;
 export const JWT_REFRESH_EXPIRY = env.JWT_REFRESH_EXPIRY;
+export const SYNC_RETENTION_DAYS = env.SYNC_RETENTION_DAYS;
 export const REDIS_URL = env.REDIS_URL;
 export const WAREHOUSE_DB_NAME = env.WAREHOUSE_DB_NAME;
 export const NODE_ENV = env.NODE_ENV;
@@ -104,6 +107,10 @@ export const MAINTENANCE_MODE = /^(1|true|yes|on)$/i.test(env.MAINTENANCE_MODE.t
 export const MAINTENANCE_RETRY_AFTER = env.MAINTENANCE_RETRY_AFTER;
 
 export const isProduction = env.NODE_ENV === "production";
+
+export const REDIS_REQUIRED =
+  (isProduction && ENABLE_CLUSTER) || ["true", "1"].includes(env.REDIS_REQUIRED);
+if (REDIS_REQUIRED && !REDIS_URL) throw new Error("Redis is required but REDIS_URL is missing");
 
 if (isProduction) {
   const missing = [

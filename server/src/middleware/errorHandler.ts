@@ -52,6 +52,14 @@ export class AppError extends Error {
 export function errorHandler(err: Error, req: Request, res: Response, _next: NextFunction): void {
   const requestId = req.headers["x-request-id"] as string;
 
+  if ("type" in err && err.type === "entity.too.large") {
+    res.status(413).json({ success: false, message: "Request body too large" });
+    return;
+  }
+  if ("type" in err && err.type === "entity.parse.failed") {
+    res.status(400).json({ success: false, message: "Malformed request body" });
+    return;
+  }
   if (err instanceof AppError) {
     logger.warn(`AppError: ${err.message}`, {
       statusCode: err.statusCode,

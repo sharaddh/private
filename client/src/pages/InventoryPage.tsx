@@ -1,3 +1,4 @@
+import { printText } from '../utils/printText';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -417,7 +418,7 @@ export default function InventoryPage() {
     const type: string = item.inventoryType ? `${item.inventoryType}${gender}` : category;
     const name: string = `${item.brand || ''} ${item.model || ''}`.trim() || item.sku;
     printWindow.document.write(`
-      <html><head><title>Print Label - ${item.sku}</title>
+      <html><head><title>Print Label - ${printText(item.sku)}</title>
       <style>
         @page { size: 88mm 12mm; margin: 0; }
         body { margin: 0; font-family: Arial, sans-serif; }
@@ -432,13 +433,16 @@ export default function InventoryPage() {
       <div class="label">
         <div class="qr"><img src="${qrUrl}" /></div>
         <div class="info">
-          <div class="row"><span class="name">${name}</span><span class="price">₹${item.sellingPrice || 0}</span></div>
-          <div class="sku">${item.sku}${item.color ? ' / ' + item.color : ''}${type ? ' / ' + type : ''}</div>
+          <div class="row"><span class="name">${printText(name)}</span><span class="price">₹${printText(item.sellingPrice || 0)}</span></div>
+          <div class="sku">${printText(item.sku)}${item.color ? ' / ' + printText(item.color) : ''}${type ? ' / ' + printText(type) : ''}</div>
         </div>
       </div>
-      <script>window.print(); window.close();</script>
       </body></html>
     `);
+    printWindow.onload = () => {
+      printWindow.print();
+      printWindow.close();
+    };
     printWindow.document.close();
   }
 

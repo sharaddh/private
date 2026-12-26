@@ -24,27 +24,11 @@
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
-      media="print"
-      onload="this.media = 'all'"
     />
 
     <link rel="preload" as="font" type="font/woff2" crossorigin />
 
-    <script>
-      (function () {
-        var theme = localStorage.getItem('theme');
-        var isDark =
-          theme === 'dark' || (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        if (isDark) {
-          document.documentElement.classList.add('dark');
-        } else if (theme === 'light') {
-          document.documentElement.classList.remove('dark');
-        }
-        var icon = isDark ? '/favicon-dark.svg' : '/favicon-light.svg';
-        document.getElementById('favicon').href = icon;
-        document.getElementById('apple-icon').href = icon;
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

@@ -13,7 +13,6 @@ const runningProcesses = new Map<string, ChildProcess>();
 
 function loadRelayState(): Record<string, any> {
   try {
-    if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
     if (fs.existsSync(PROCESSES_FILE)) {
       return JSON.parse(fs.readFileSync(PROCESSES_FILE, "utf-8"));
     }
@@ -25,7 +24,10 @@ function loadRelayState(): Record<string, any> {
 
 function saveRelayState(state: Record<string, any>) {
   if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
-  fs.writeFileSync(PROCESSES_FILE, JSON.stringify(state, null, 2));
+  fs.writeFileSync(
+    PROCESSES_FILE,
+    JSON.stringify(state, (key, value) => (key === "password" ? undefined : value), 2)
+  );
 }
 
 function updateMediamtxConfig(cameras: Record<string, any>) {
@@ -38,8 +40,8 @@ function updateMediamtxConfig(cameras: Record<string, any>) {
   const ids = Object.keys(cameras);
 
   const pathsYaml = ids
-    .map((id, i) => {
-      const port = 8554 + i;
+    .map((id) => {
+      const port = Number(cameras[id].localPort);
       return [
         `  camera_${id}:`,
         `    source: rtsp://127.0.0.1:${port}/`,
@@ -55,40 +57,46 @@ function updateMediamtxConfig(cameras: Record<string, any>) {
 
 export async function listCameras(page: ListPageParams = {}) {
   const { take, skip } = boundedListArgs(page);
-  return prisma.camera.findMany({ orderBy: { createdAt: "desc" }, take, skip });
+  return prisma.camera.findMany({
+    omit: { password: true },
+    orderBy: { createdAt: "desc" },
+    take,
+    skip,
+  });
 }
 
 export async function getCamera(id: string) {
-  return prisma.camera.findUnique({ where: { id } });
+  return prisma.camera.findUnique({ omit: { password: true }, where: { id } });
 }
 
-export async function addCamera(data: {
-  name: string;
-  serialNumber: string;
-  username?: string;
-  password?: string;
-}) {
-  const existing = await prisma.camera.findFirst({ where: { serialNumber: data.serialNumber } });
+export async function addCamera(data: { name: string; serialNumber: string; username?: string }) {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(data.serialNumber) || data.serialNumber.startsWith("-"))
+    throw new Error("Invalid camera serial number");
+  const existing = await prisma.camera.findFirst({
+    select: { id: true },
+    where: { serialNumber: data.serialNumber },
+  });
   if (existing) throw new Error("Camera with this serial number already exists");
 
   const camera = await prisma.camera.create({
+    select: { id: true },
     data: {
       name: data.name,
       serialNumber: data.serialNumber,
       username: data.username || "admin",
-      password: data.password || "",
       status: "connecting",
     },
   });
 
   const updated = await prisma.camera.update({
+    omit: { password: true },
     where: { id: camera.id },
     data: { streamPath: `camera_${camera.id}` },
   });
 
-  await startRelay(camera.id, updated.serialNumber, updated.username, updated.password);
+  await startRelay(camera.id, updated.serialNumber, updated.username);
 
-  return updated;
+  return prisma.camera.findUniqueOrThrow({ where: { id: camera.id }, omit: { password: true } });
 }
 
 export async function updateCamera(
@@ -96,18 +104,17 @@ export async function updateCamera(
   data: {
     name?: string;
     username?: string;
-    password?: string;
   }
 ) {
-  const camera = await prisma.camera.findUnique({ where: { id } });
+  const camera = await prisma.camera.findUnique({ omit: { password: true }, where: { id } });
   if (!camera) throw new Error("Camera not found");
 
   const updated = await prisma.camera.update({
+    omit: { password: true },
     where: { id },
     data: {
       ...(data.name !== undefined && { name: data.name }),
       ...(data.username !== undefined && { username: data.username }),
-      ...(data.password !== undefined && { password: data.password }),
     },
   });
 
@@ -120,7 +127,7 @@ export async function removeCamera(id: string) {
 }
 
 export async function getCameraStatus(id: string) {
-  const camera = await prisma.camera.findUnique({ where: { id } });
+  const camera = await prisma.camera.findUnique({ omit: { password: true }, where: { id } });
   if (!camera) throw new Error("Camera not found");
 
   const state = loadRelayState();
@@ -133,16 +140,19 @@ export async function getCameraStatus(id: string) {
   };
 }
 
-async function startRelay(
-  cameraId: string,
-  serialNumber: string,
-  username: string,
-  password: string
-) {
+async function startRelay(cameraId: string, serialNumber: string, username: string) {
   try {
+    if (process.env.CAMERA_RELAY_ENABLED === "false" || !fs.existsSync(RELAY_DIR)) {
+      await prisma.camera.update({
+        where: { id: cameraId },
+        data: { status: "offline", lastError: "Relay unavailable" },
+      });
+      return;
+    }
     const state = loadRelayState();
-    const existingIndex = Object.keys(state).length;
-    const localPort = 8554 + existingIndex;
+    let localPort = 8554;
+    const used = new Set(Object.values(state).map((entry) => entry.localPort));
+    while (used.has(localPort)) localPort++;
 
     const dhP2pPath = path.join(RELAY_DIR, "dh-p2p");
 
@@ -167,7 +177,9 @@ async function startRelay(
       logger.error(`[dh-p2p:${cameraId}] ERR: ${data.toString().trim()}`);
     });
 
-    proc.on("exit", async (code) => {
+    proc.on("error", () => logger.error("camera.relay.failed", { cameraId }));
+    proc.on("close", async (code) => {
+      if (runningProcesses.get(cameraId) !== proc) return;
       logger.info(`[dh-p2p:${cameraId}] Exited with code ${code}`);
       runningProcesses.delete(cameraId);
       await prisma.camera
@@ -186,7 +198,6 @@ async function startRelay(
     state[cameraId] = {
       serialNumber,
       username,
-      password,
       pid: proc.pid,
       localPort,
       startedAt: new Date().toISOString(),
@@ -227,8 +238,8 @@ async function stopRelay(cameraId: string) {
 }
 
 export async function restartAllRelays() {
-  const cameras = await prisma.camera.findMany();
+  const cameras = await prisma.camera.findMany({ omit: { password: true } });
   for (const cam of cameras) {
-    await startRelay(cam.id, cam.serialNumber, cam.username, cam.password);
+    await startRelay(cam.id, cam.serialNumber, cam.username);
   }
 }

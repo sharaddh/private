@@ -365,6 +365,13 @@ export async function registerOwner(
   let createdBranchId = "";
 
   const user = await prisma.$transaction(async (tx) => {
+    if (requestorRole !== "owner") {
+      // Serialize bootstrap attempts and recheck after acquiring the lock.
+      await tx.$executeRaw`LOCK TABLE "users" IN SHARE ROW EXCLUSIVE MODE`;
+      if (await tx.user.count({ where: { role: "owner" } })) {
+        throw AppError.forbidden("Only owners can create new owners");
+      }
+    }
     const created = await tx.user.create({
       data: {
         username: data.username,
@@ -445,7 +452,12 @@ export async function refreshToken(refreshTokenStr: string): Promise<{ access: s
     throw new AppError(400, "Refresh token required");
   }
 
-  const payload = verifyToken<{ sub: string }>(refreshTokenStr);
+  let payload: { sub: string };
+  try {
+    payload = verifyToken<{ sub: string }>(refreshTokenStr, "refresh");
+  } catch {
+    throw AppError.unauthorized("Invalid refresh token");
+  }
   const user = await User.findUnique({ where: { id: payload.sub } });
   if (!user) {
     throw new AppError(404, "User not found");

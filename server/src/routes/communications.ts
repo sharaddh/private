@@ -1,3 +1,4 @@
+import { createRateLimitStore } from "../middleware/rateLimitStore";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { asyncHandler } from "../middleware/asyncHandler";
@@ -55,6 +56,7 @@ const router = Router();
 router.use(authenticate, requireRole("owner"));
 router.use(
   rateLimit({
+    store: createRateLimitStore("rl:communications"),
     windowMs: 60_000,
     max: 120,
     standardHeaders: true,

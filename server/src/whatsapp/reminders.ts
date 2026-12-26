@@ -1,5 +1,6 @@
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { getConfigBranchId } from "./configBranch";
 import { enqueueEvent } from "./events";
 
 export async function scheduleRemindersForBill(branchId: string, billId: string) {
@@ -15,8 +16,9 @@ export async function scheduleRemindersForBill(branchId: string, billId: string)
   });
   if (!bill || bill.status !== "Active" || bill.pendingAmount <= 0) return 0;
 
+  const configBranchId = await getConfigBranchId();
   const rules = await prisma.whatsAppReminderRule.findMany({
-    where: { branchId, enabled: true },
+    where: { branchId: configBranchId, enabled: true },
     select: { id: true, daysAfterBill: true },
   });
   let created = 0;
@@ -155,7 +157,8 @@ export async function processDueReminders(limit = 20): Promise<number> {
   return queued;
 }
 
-export async function listReminderRules(branchId: string) {
+export async function listReminderRules(_branchId?: string) {
+  const branchId = await getConfigBranchId();
   return prisma.whatsAppReminderRule.findMany({
     where: { branchId },
     include: { template: true },
@@ -164,7 +167,7 @@ export async function listReminderRules(branchId: string) {
 }
 
 export async function saveReminderRule(
-  branchId: string,
+  _branchId: string,
   input: {
     id?: string;
     name?: string;
@@ -174,6 +177,7 @@ export async function saveReminderRule(
   },
   actorId?: string
 ) {
+  const branchId = await getConfigBranchId();
   if (input.id) {
     return prisma.whatsAppReminderRule.update({
       where: { id: input.id },
@@ -198,7 +202,8 @@ export async function saveReminderRule(
   });
 }
 
-export async function deleteReminderRule(branchId: string, id: string) {
+export async function deleteReminderRule(_branchId: string, id: string) {
+  const branchId = await getConfigBranchId();
   const rule = await prisma.whatsAppReminderRule.findFirst({ where: { id, branchId } });
   if (!rule) return false;
   await prisma.whatsAppReminder.updateMany({
@@ -210,11 +215,12 @@ export async function deleteReminderRule(branchId: string, id: string) {
 }
 
 export async function getReminderSummary(branchId: string) {
+  const configBranchId = await getConfigBranchId();
   const [pending, queued, skipped, rules] = await Promise.all([
     prisma.whatsAppReminder.count({ where: { branchId, status: "pending" } }),
     prisma.whatsAppReminder.count({ where: { branchId, status: "queued" } }),
     prisma.whatsAppReminder.count({ where: { branchId, status: "skipped" } }),
-    prisma.whatsAppReminderRule.count({ where: { branchId, enabled: true } }),
+    prisma.whatsAppReminderRule.count({ where: { branchId: configBranchId, enabled: true } }),
   ]);
   return { pending, queued, skipped, enabledRules: rules };
 }

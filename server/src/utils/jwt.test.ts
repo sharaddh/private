@@ -13,7 +13,9 @@ describe("jwt", () => {
 
   it("signs and verifies a refresh token", () => {
     const token = signRefresh({ sub: "user-1" });
-    const payload = verifyToken<{ sub: string }>(token);
+    expect(() => verifyToken(token)).toThrow();
+    expect(() => verifyToken(signAccess({ sub: "user-1" }), "refresh")).toThrow();
+    const payload = verifyToken<{ sub: string }>(token, "refresh");
     expect(payload.sub).toBe("user-1");
   });
 

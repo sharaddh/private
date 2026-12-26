@@ -1,3 +1,4 @@
+import { REDIS_REQUIRED, REDIS_URL } from "../config";
 import { Router } from "express";
 import { optionalAuth } from "../middleware/auth";
 import { branchScope } from "../middleware/branch";
@@ -41,26 +42,27 @@ router.get("/health", (_req, res) => {
 router.get("/ready", async (_req, res) => {
   let dbReady = false;
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    await prisma.$queryRaw`SELECT 1 FROM sync_changes, bill_number_counters LIMIT 0`;
     dbReady = true;
   } catch (err) {
     logger.error("Postgres readiness check failed", { error: (err as Error).message });
   }
   const redis = redisConnected();
-  const ready = dbReady;
+  const ready = dbReady && (!REDIS_REQUIRED || redis);
   if (ready) {
     res.status(200).json({
       success: true,
       status: "ready",
       db: "connected",
-      redis: redis ? "connected" : "disabled",
+      redis: redis ? "connected" : REDIS_URL ? "disconnected" : "disabled",
       timestamp: new Date().toISOString(),
     });
   } else {
     res.status(503).json({
       success: false,
       status: "not_ready",
-      db: "disconnected",
+      db: dbReady ? "connected" : "unavailable",
+      redis: redis ? "connected" : REDIS_URL ? "disconnected" : "disabled",
       timestamp: new Date().toISOString(),
     });
   }

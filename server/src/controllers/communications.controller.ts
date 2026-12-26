@@ -4,6 +4,7 @@ import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import type { BranchRequest } from "../types";
 import { maskPhone } from "../whatsapp/phone";
+import { getConfigBranchId } from "../whatsapp/configBranch";
 import { getStatus, getBranchSettings, updateBranchSettings } from "../whatsapp/settings";
 import { getConsentAudit, getCustomerPreferenceView, updateConsent } from "../whatsapp/consent";
 import {
@@ -326,7 +327,7 @@ export async function postReminderRule(req: BranchRequest, res: Response) {
 }
 
 export async function patchReminderRule(req: BranchRequest, res: Response) {
-  const branchId = branchIdOf(req);
+  const branchId = await getConfigBranchId();
   const existing = await prisma.whatsAppReminderRule.findFirst({
     where: { id: req.params.id, branchId },
   });

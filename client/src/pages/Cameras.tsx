@@ -25,7 +25,6 @@ interface CameraDoc {
   name: string;
   serialNumber: string;
   username: string;
-  password: string;
   streamPath?: string;
   status: 'connecting' | 'online' | 'offline' | 'error';
   lastError?: string;
@@ -298,31 +297,23 @@ function AddEditModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onSave: (data: {
-    name: string;
-    serialNumber: string;
-    username: string;
-    password: string;
-  }) => void;
+  onSave: (data: { name: string; serialNumber: string; username: string }) => void;
   editCam: CameraDoc | null;
   t: (en: string, hi: string) => string;
 }) {
   const [name, setName] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
   const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('');
 
   useEffect(() => {
     if (editCam) {
       setName(editCam.name);
       setSerialNumber(editCam.serialNumber);
       setUsername(editCam.username || 'admin');
-      setPassword(editCam.password || '');
     } else {
       setName('');
       setSerialNumber('');
       setUsername('admin');
-      setPassword('');
     }
   }, [editCam, open]);
 
@@ -333,7 +324,6 @@ function AddEditModal({
       name: name.trim(),
       serialNumber: serialNumber.trim(),
       username: username.trim() || 'admin',
-      password: password.trim(),
     });
   };
 
@@ -397,18 +387,6 @@ function AddEditModal({
               className="w-full bg-th-base border border-th-border rounded-lg px-3 py-2.5 text-sm text-th-text placeholder-th-muted outline-none focus:border-[#1ed760] transition-colors"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-th-secondary uppercase tracking-wider mb-1.5">
-              {t('Password', 'पासवर्ड')}
-            </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••"
-              className="w-full bg-th-base border border-th-border rounded-lg px-3 py-2.5 text-sm text-th-text placeholder-th-muted outline-none focus:border-[#1ed760] transition-colors"
-            />
-          </div>
         </div>
 
         {/* How it works */}
@@ -417,8 +395,8 @@ function AddEditModal({
             <Wifi size={14} className="text-[#1ed760] mt-0.5 flex-shrink-0" />
             <p className="text-[15px] text-th-secondary leading-relaxed">
               {t(
-                "The camera will be connected via Dahua's P2P cloud using the serial number. No port forwarding or IP address needed. The relay server on our cloud handles the connection automatically.",
-                'कैमरा सीरियल नंबर का उपयोग करके Dahua के P2P क्लाउड से कनेक्ट किया जाएगा। कोई पोर्ट फॉरवर्डिंग या IP पता की आवश्यकता नहीं है। हमारे क्लाउड पर रिले सर्वर स्वचालित रूप से कनेक्शन संभालता है।'
+                'Live video requires a configured P2P relay and HLS endpoint.',
+                'लाइव वीडियो के लिए P2P रिले और HLS एंडपॉइंट आवश्यक हैं।'
               )}
             </p>
           </div>
@@ -472,7 +450,7 @@ export default function Cameras() {
   useVisibilityPolling(fetchCameras, 60000);
 
   const handleSave = useCallback(
-    async (data: { name: string; serialNumber: string; username: string; password: string }) => {
+    async (data: { name: string; serialNumber: string; username: string }) => {
       if (editCam) {
         const res = await api.patch(`/api/cameras/${editCam._id}`, data);
         if (res.success) {
@@ -484,12 +462,7 @@ export default function Cameras() {
       } else {
         const res = await api.post('/api/cameras', data);
         if (res.success) {
-          toast.success(
-            t(
-              'Camera added — connecting via P2P...',
-              'कैमरा जोड़ा गया — P2P से कनेक्ट हो रहा है...'
-            )
-          );
+          toast.success(t('Camera added', 'कैमरा जोड़ा गया'));
           fetchCameras();
         } else {
           toast.error((res as any).message || 'Failed to add camera');
@@ -579,8 +552,8 @@ export default function Cameras() {
           </h3>
           <p className="text-sm text-th-secondary max-w-md mb-5 leading-relaxed">
             {t(
-              'Add your Dahua cameras using just the serial number, username and password. No IP address or port forwarding needed.',
-              'अपने Dahua कैमरे केवल सीरियल नंबर, यूज़रनेम और पासवर्ड से जोड़ें। कोई IP पता या पोर्ट फॉरवर्डिंग की आवश्यकता नहीं।'
+              'Add your Dahua cameras using just the serial number and username. Live video requires a configured relay.',
+              'अपने Dahua कैमरे केवल सीरियल नंबर और यूज़रनेम से जोड़ें। लाइव वीडियो के लिए रिले आवश्यक है।'
             )}
           </p>
           <button

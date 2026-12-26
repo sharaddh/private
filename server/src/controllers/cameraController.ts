@@ -16,14 +16,14 @@ export async function get(req: Request, res: Response) {
 
 export async function create(req: Request, res: Response) {
   try {
-    const { name, serialNumber, username, password } = req.body;
+    const { name, serialNumber, username } = req.body;
     if (!name || !serialNumber) {
       return sendError(res, "Name and serial number are required");
     }
-    const camera = await cameraService.addCamera({ name, serialNumber, username, password });
+    const camera = await cameraService.addCamera({ name, serialNumber, username });
     sendCreated(res, camera);
-  } catch (error: any) {
-    sendError(res, error.message || "Failed to add camera");
+  } catch {
+    sendError(res, "Failed to add camera");
   }
 }
 
@@ -31,8 +31,8 @@ export async function update(req: Request, res: Response) {
   try {
     const camera = await cameraService.updateCamera(req.params.id, req.body);
     sendSuccess(res, camera);
-  } catch (error: any) {
-    sendError(res, error.message || "Failed to update camera");
+  } catch {
+    sendError(res, "Failed to update camera");
   }
 }
 
@@ -40,8 +40,8 @@ export async function remove(req: Request, res: Response) {
   try {
     await cameraService.removeCamera(req.params.id);
     sendSuccess(res, null, "Camera removed");
-  } catch (error: any) {
-    sendError(res, error.message || "Failed to remove camera");
+  } catch {
+    sendError(res, "Failed to remove camera");
   }
 }
 
@@ -49,7 +49,7 @@ export async function status(req: Request, res: Response) {
   try {
     const status = await cameraService.getCameraStatus(req.params.id);
     sendSuccess(res, status);
-  } catch (error: any) {
-    sendError(res, error.message || "Failed to get status");
+  } catch {
+    sendError(res, "Failed to get status");
   }
 }

@@ -32,4 +32,4 @@ COPY --from=build /app/client/dist ./client/dist
 COPY --from=build /app/warehouse/dist ./warehouse/dist
 
 EXPOSE 4000
-CMD ["sh", "-c", "cd server && prisma migrate deploy && node dist/index.js"]
+CMD ["sh", "-c", "cd server && ../node_modules/.bin/prisma migrate deploy && exec node dist/index.js"]

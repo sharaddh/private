@@ -22,7 +22,12 @@ import * as warehouseInventoryService from "../src/services/warehouseInventory.s
 import { decrementStockForOrder, restoreStockForOrder } from "../src/services/inventory.service";
 
 const DB_URL = process.env.DATABASE_URL ?? "";
-if (!/kmj_tx_test/.test(DB_URL)) {
+const target = new URL(DB_URL);
+if (
+  target.pathname !== "/kmj_tx_test" ||
+  !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) ||
+  target.searchParams.getAll("host").some((host) => !host.startsWith("/"))
+) {
   throw new Error(
     "Refusing to run transaction-integrity tests: DATABASE_URL must point at the " +
       "disposable database named 'kmj_tx_test' (got a different target)."
@@ -461,4 +466,40 @@ describe("bill numbering", () => {
     expect(settled.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await qty(branchA.id, "SKU-BILL-DEL")).toBe(5);
   });
+});
+
+it("allows just one concurrent first-owner registration on a fresh database", async () => {
+  if (await prisma.user.count({ where: { role: "owner" } })) return;
+  const { registerOwner } = await import("../src/services/auth.service");
+  const usernames = [`first-a-${suffix}`, `first-b-${suffix}`];
+  try {
+    const results = await Promise.allSettled(
+      usernames.map((username) => registerOwner({ username, password: suffix }, ""))
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({
+      reason: { statusCode: 403 },
+    });
+  } finally {
+    await prisma.user.deleteMany({ where: { username: { in: usernames } } });
+  }
+});
+
+it("omits legacy camera passwords and ignores password edits", async () => {
+  const cameras = await import("../src/services/camera.service");
+  const row = await prisma.camera.create({
+    data: { serialNumber: suffix, name: "Test", password: "fixture" },
+  });
+  try {
+    const edit = { name: "Changed", password: "ignored" };
+    expect(await cameras.updateCamera(row.id, edit)).not.toHaveProperty("password");
+    expect(await cameras.getCamera(row.id)).not.toHaveProperty("password");
+    expect(await cameras.getCameraStatus(row.id)).not.toHaveProperty("password");
+    expect((await cameras.listCameras())[0]).not.toHaveProperty("password");
+    expect((await prisma.camera.findUniqueOrThrow({ where: { id: row.id } })).password).toBe(
+      "fixture"
+    );
+  } finally {
+    await prisma.camera.delete({ where: { id: row.id } });
+  }
 });

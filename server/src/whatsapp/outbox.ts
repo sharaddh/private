@@ -1,6 +1,7 @@
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { buildEventContext } from "./context";
+import { getConfigBranchId } from "./configBranch";
 import { checkEligibility } from "./consent";
 import { getWhatsAppConfig } from "./config";
 import { getWhatsAppProvider } from "./provider-factory";
@@ -107,10 +108,11 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
 
   const payload = (item.payload || {}) as Record<string, unknown>;
   const isReminder = item.eventType === "PAYMENT_BALANCE_DUE" && Boolean(payload.reminderId);
+  const configBranchId = await getConfigBranchId();
   const trigger = isReminder
     ? null
     : await prisma.whatsAppTrigger.findUnique({
-        where: { branchId_eventKey: { branchId: item.branchId, eventKey: item.eventType } },
+        where: { branchId_eventKey: { branchId: configBranchId, eventKey: item.eventType } },
         include: { template: true },
       });
   if (!isReminder && (!trigger || !trigger.enabled)) {

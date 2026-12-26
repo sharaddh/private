@@ -35,17 +35,31 @@ export async function purgeExpiredWhatsAppData(
   const settings = await prisma.whatsAppSetting.findMany({
     select: { branchId: true, retentionDays: true },
   });
+  const globalRetentionDays =
+    settings.find((s) => s.retentionDays !== null && s.retentionDays !== undefined)?.retentionDays ??
+    DEFAULT_RETENTION_DAYS;
+
+  // With shared WhatsApp config there is one settings row; apply its retention
+  // policy to every branch's message/outbox/reminder data instead of only one.
+  const targets =
+    settings.length <= 1
+      ? (await prisma.branch.findMany({ select: { id: true } })).map((branch) => ({
+          branchId: branch.id,
+          retentionDays: globalRetentionDays,
+        }))
+      : settings;
 
   const result: RetentionSweepResult = {
-    branches: settings.length,
+    branches: targets.length,
     messages: 0,
     outbox: 0,
     webhookEvents: 0,
     reminders: 0,
   };
 
-  for (const setting of settings) {
-    const cutoff = cutoffFor(setting.retentionDays ?? DEFAULT_RETENTION_DAYS, now);
+  for (const setting of targets) {
+    const days = settings.length <= 1 ? globalRetentionDays : setting.retentionDays ?? DEFAULT_RETENTION_DAYS;
+    const cutoff = cutoffFor(days, now);
 
     const messages = await prisma.whatsAppMessage.deleteMany({
       where: {

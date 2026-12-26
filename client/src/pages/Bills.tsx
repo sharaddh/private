@@ -1,3 +1,4 @@
+import { printText } from '../utils/printText';
 import { useState, useCallback, useEffect } from 'react';
 import Table from '../components/Table';
 import PageSkeleton from '../components/PageSkeleton';
@@ -57,16 +58,16 @@ export default function Bills() {
     const w = window.open('', '_blank');
     if (!w) return;
     w.document.write(`<!DOCTYPE html>
-<html><head><title>Thermal Receipt - ${bill.billNumber}</title>
+<html><head><title>Thermal Receipt - ${printText(bill.billNumber)}</title>
 <style>
   @page { size: 80mm auto; margin: 0; }
   body { font-family: 'Courier New', monospace; font-size: 16px; line-height: 1.3;
          margin: 0; padding: 4mm; width: 72mm; color: #000; background: #fff;
          white-space: pre-wrap; }
   @media print { body { margin: 0; padding: 2mm; } }
-</style></head><body>${receipt.replace(/\n/g, '<br>')}
-<script>window.onload = function() { window.print(); }</script>
+</style></head><body>${printText(receipt).replace(/\n/g, '<br>')}
 </body></html>`);
+    w.onload = () => w.print();
     w.document.close();
   }
 
