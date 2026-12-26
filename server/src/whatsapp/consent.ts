@@ -108,20 +108,53 @@ export async function ensurePreference(branchId: string, customerId: string) {
     existing.phoneE164 !== normalized.e164 ||
     existing.phoneValidationStatus !==
       (normalized.valid ? "valid" : normalized.reason === "invalid" ? "invalid" : "unknown");
-  if (!phoneChanged) return existing;
+  const current = phoneChanged
+    ? await prisma.whatsAppPreference.update({
+        where: { id: existing.id },
+        data: {
+          phoneE164: normalized.e164,
+          phoneCountry: normalized.country,
+          phoneValidationStatus: normalized.valid
+            ? "valid"
+            : normalized.reason === "invalid"
+              ? "invalid"
+              : "unknown",
+        },
+      })
+    : existing;
 
-  return prisma.whatsAppPreference.update({
-    where: { id: existing.id },
+  // Existing rows created before cross-branch consent inheritance stay "unknown"
+  // unless we also upgrade them from a confirmed opt-in on the same phone.
+  if (current.consentStatus !== "unknown" || !normalized.valid) return current;
+  const inherited = await findInheritedConsent(normalized.e164);
+  if (!inherited) return current;
+
+  const upgraded = await prisma.whatsAppPreference.update({
+    where: { id: current.id },
     data: {
-      phoneE164: normalized.e164,
-      phoneCountry: normalized.country,
-      phoneValidationStatus: normalized.valid
-        ? "valid"
-        : normalized.reason === "invalid"
-          ? "invalid"
-          : "unknown",
+      consentStatus: "opted_in",
+      transactionalConsent: inherited.transactionalConsent,
+      marketingConsent: inherited.marketingConsent,
+      consentSource: inherited.consentSource
+        ? `${inherited.consentSource}:inherited`
+        : "inherited",
+      consentCapturedAt: inherited.consentCapturedAt,
+      consentEvidence: inherited.consentEvidence,
+      lastConsentUpdatedAt: new Date(),
     },
   });
+  await prisma.whatsAppConsentAudit.create({
+    data: {
+      branchId,
+      customerId,
+      action: "update",
+      fromStatus: "unknown",
+      toStatus: "opted_in",
+      source: "inherited",
+      evidence: `Inherited opt-in for ${normalized.e164}`,
+    },
+  });
+  return upgraded;
 }
 
 export async function updateConsent(

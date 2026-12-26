@@ -158,4 +158,31 @@ describe("checkEligibility", () => {
       })
     );
   });
+
+  it("upgrades an existing unknown preference using opt-in from another branch", async () => {
+    const stale = preference({ consentStatus: "unknown", transactionalConsent: false });
+    mocks.preferenceFindUnique.mockResolvedValue(stale);
+    mocks.preferenceFindFirst.mockResolvedValue({
+      transactionalConsent: true,
+      marketingConsent: false,
+      consentSource: "admin",
+      consentCapturedAt: new Date("2026-01-01T00:00:00Z"),
+      consentEvidence: "in-store",
+    });
+    mocks.preferenceUpdate.mockImplementation(({ data }) =>
+      Promise.resolve({ ...stale, ...data })
+    );
+    mocks.consentAuditCreate.mockResolvedValue({});
+
+    const result = await checkEligibility(branchId, customerId, "transactional");
+    expect(result.eligible).toBe(true);
+    expect(mocks.preferenceUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          consentStatus: "opted_in",
+          transactionalConsent: true,
+        }),
+      })
+    );
+  });
 });
