@@ -35,13 +35,34 @@ async function findCustomer(branchId: string, customerId: string) {
   return customer;
 }
 
+/**
+ * Consent follows the phone number across branches. If a customer has no
+ * preference row in this branch yet, inherit an existing opt-in for the same
+ * E.164 number (opt-outs are already propagated by recordOptOutByPhone).
+ */
+async function findInheritedConsent(phoneE164: string | null) {
+  if (!phoneE164) return null;
+  return prisma.whatsAppPreference.findFirst({
+    where: { phoneE164, consentStatus: "opted_in" },
+    orderBy: { consentCapturedAt: "desc" },
+    select: {
+      transactionalConsent: true,
+      marketingConsent: true,
+      consentSource: true,
+      consentCapturedAt: true,
+      consentEvidence: true,
+    },
+  });
+}
+
 export async function ensurePreference(branchId: string, customerId: string) {
   const customer = await findCustomer(branchId, customerId);
   const normalized = normalizePhone(customer.mobile);
   const existing = await prisma.whatsAppPreference.findUnique({ where: { customerId } });
 
   if (!existing) {
-    return prisma.whatsAppPreference.create({
+    const inherited = normalized.valid ? await findInheritedConsent(normalized.e164) : null;
+    const created = await prisma.whatsAppPreference.create({
       data: {
         branchId,
         customerId,
@@ -52,28 +73,88 @@ export async function ensurePreference(branchId: string, customerId: string) {
           : normalized.reason === "invalid"
             ? "invalid"
             : "unknown",
+        ...(inherited
+          ? {
+              consentStatus: "opted_in",
+              transactionalConsent: inherited.transactionalConsent,
+              marketingConsent: inherited.marketingConsent,
+              consentSource: inherited.consentSource
+                ? `${inherited.consentSource}:inherited`
+                : "inherited",
+              consentCapturedAt: inherited.consentCapturedAt,
+              consentEvidence: inherited.consentEvidence,
+              lastConsentUpdatedAt: new Date(),
+            }
+          : {}),
       },
     });
+    if (inherited) {
+      await prisma.whatsAppConsentAudit.create({
+        data: {
+          branchId,
+          customerId,
+          action: "update",
+          fromStatus: "unknown",
+          toStatus: "opted_in",
+          source: "inherited",
+          evidence: `Inherited opt-in for ${normalized.e164}`,
+        },
+      });
+    }
+    return created;
   }
 
   const phoneChanged =
     existing.phoneE164 !== normalized.e164 ||
     existing.phoneValidationStatus !==
       (normalized.valid ? "valid" : normalized.reason === "invalid" ? "invalid" : "unknown");
-  if (!phoneChanged) return existing;
+  const current = phoneChanged
+    ? await prisma.whatsAppPreference.update({
+        where: { id: existing.id },
+        data: {
+          phoneE164: normalized.e164,
+          phoneCountry: normalized.country,
+          phoneValidationStatus: normalized.valid
+            ? "valid"
+            : normalized.reason === "invalid"
+              ? "invalid"
+              : "unknown",
+        },
+      })
+    : existing;
 
-  return prisma.whatsAppPreference.update({
-    where: { id: existing.id },
+  // Existing rows created before cross-branch consent inheritance stay "unknown"
+  // unless we also upgrade them from a confirmed opt-in on the same phone.
+  if (current.consentStatus !== "unknown" || !normalized.valid) return current;
+  const inherited = await findInheritedConsent(normalized.e164);
+  if (!inherited) return current;
+
+  const upgraded = await prisma.whatsAppPreference.update({
+    where: { id: current.id },
     data: {
-      phoneE164: normalized.e164,
-      phoneCountry: normalized.country,
-      phoneValidationStatus: normalized.valid
-        ? "valid"
-        : normalized.reason === "invalid"
-          ? "invalid"
-          : "unknown",
+      consentStatus: "opted_in",
+      transactionalConsent: inherited.transactionalConsent,
+      marketingConsent: inherited.marketingConsent,
+      consentSource: inherited.consentSource
+        ? `${inherited.consentSource}:inherited`
+        : "inherited",
+      consentCapturedAt: inherited.consentCapturedAt,
+      consentEvidence: inherited.consentEvidence,
+      lastConsentUpdatedAt: new Date(),
     },
   });
+  await prisma.whatsAppConsentAudit.create({
+    data: {
+      branchId,
+      customerId,
+      action: "update",
+      fromStatus: "unknown",
+      toStatus: "opted_in",
+      source: "inherited",
+      evidence: `Inherited opt-in for ${normalized.e164}`,
+    },
+  });
+  return upgraded;
 }
 
 export async function updateConsent(
