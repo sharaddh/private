@@ -1,5 +1,6 @@
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
+import { getConfigBranchId } from "./configBranch";
 import {
   WHATSAPP_EVENTS,
   getEventDefinition,
@@ -38,7 +39,8 @@ export function parseParameterMap(value: unknown): WhatsAppTemplateParameterMapp
     .filter(Boolean) as WhatsAppTemplateParameterMapping[];
 }
 
-export async function ensureWhatsAppDefaults(branchId: string) {
+export async function ensureWhatsAppDefaults(_branchId?: string) {
+  const branchId = await getConfigBranchId();
   await prisma.whatsAppSetting.upsert({
     where: { branchId },
     create: { branchId },
@@ -99,7 +101,8 @@ export async function ensureWhatsAppDefaults(branchId: string) {
   }
 }
 
-export async function listTemplates(branchId: string) {
+export async function listTemplates(_branchId?: string) {
+  const branchId = await getConfigBranchId();
   await ensureWhatsAppDefaults(branchId);
   return prisma.whatsAppTemplate.findMany({
     where: { branchId },
@@ -107,7 +110,8 @@ export async function listTemplates(branchId: string) {
   });
 }
 
-export async function listTriggers(branchId: string) {
+export async function listTriggers(_branchId?: string) {
+  const branchId = await getConfigBranchId();
   await ensureWhatsAppDefaults(branchId);
   return prisma.whatsAppTrigger.findMany({
     where: { branchId },
@@ -129,9 +133,10 @@ interface TemplateInput {
 }
 
 export async function createTemplate(
-  branchId: string,
+  _branchId: string,
   input: TemplateInput & { eventKey: string; metaTemplateName: string }
 ) {
+  const branchId = await getConfigBranchId();
   const event = getEventDefinition(input.eventKey);
   if (!event) throw new AppError(400, "Unknown WhatsApp event");
   const languageCode = (input.languageCode || "en").trim();
@@ -186,7 +191,8 @@ export async function createTemplate(
   }
 }
 
-export async function updateTemplate(branchId: string, id: string, input: TemplateInput) {
+export async function updateTemplate(_branchId: string, id: string, input: TemplateInput) {
+  const branchId = await getConfigBranchId();
   const existing = await prisma.whatsAppTemplate.findFirst({ where: { id, branchId } });
   if (!existing) throw new AppError(404, "Template mapping not found");
 
@@ -241,7 +247,8 @@ interface TriggerInput {
   updatedBy?: string;
 }
 
-export async function updateTrigger(branchId: string, id: string, input: TriggerInput) {
+export async function updateTrigger(_branchId: string, id: string, input: TriggerInput) {
+  const branchId = await getConfigBranchId();
   const existing = await prisma.whatsAppTrigger.findFirst({
     where: { id, branchId },
     include: { template: true },
@@ -283,11 +290,12 @@ export async function updateTrigger(branchId: string, id: string, input: Trigger
 }
 
 export async function getApprovedTemplateForEvent(
-  branchId: string,
+  _branchId: string,
   eventKey: string,
   languageCode = "en",
   templateId?: string | null
 ) {
+  const branchId = await getConfigBranchId();
   const template = templateId
     ? await prisma.whatsAppTemplate.findFirst({
         where: { id: templateId, branchId },

@@ -12,8 +12,10 @@ const envSchema = z.object({
   MONGO_URI: z.string().optional().default(""),
   DATABASE_URL: z.string().default(""),
   JWT_SECRET: z.string().default(""),
-  JWT_ACCESS_EXPIRY: z.string().default("7d"),
+  JWT_ACCESS_EXPIRY: z.string().default("15m"),
+  SYNC_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
   JWT_REFRESH_EXPIRY: z.string().default("7d"),
+  REDIS_REQUIRED: z.enum(["true", "false", "1", "0"]).default("false"),
   REDIS_URL: z.string().default(""),
   WAREHOUSE_DB_NAME: z.string().default("kmj_warehouse"),
   NODE_ENV: z.string().default("development"),
@@ -30,6 +32,10 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   ENABLE_CLUSTER: z.string().default("false"),
   CLUSTER_WORKERS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0)).default(0),
+  MAINTENANCE_MODE: z.string().default("false"),
+  MAINTENANCE_RETRY_AFTER: z
+    .preprocess(emptyToUndefined, z.coerce.number().int().positive())
+    .default(120),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -48,6 +54,7 @@ export const DATABASE_URL = env.DATABASE_URL;
 export const JWT_SECRET = env.JWT_SECRET;
 export const JWT_ACCESS_EXPIRY = env.JWT_ACCESS_EXPIRY;
 export const JWT_REFRESH_EXPIRY = env.JWT_REFRESH_EXPIRY;
+export const SYNC_RETENTION_DAYS = env.SYNC_RETENTION_DAYS;
 export const REDIS_URL = env.REDIS_URL;
 export const WAREHOUSE_DB_NAME = env.WAREHOUSE_DB_NAME;
 export const NODE_ENV = env.NODE_ENV;
@@ -91,7 +98,19 @@ export const WAREHOUSE_APP_URL = normalizeAppUrl(
 
 export const ENABLE_CLUSTER = env.ENABLE_CLUSTER === "true" || env.ENABLE_CLUSTER === "1";
 export const CLUSTER_WORKERS = env.CLUSTER_WORKERS || 0;
+
+/**
+ * Set by the egress cutover job to pause writes while the database is moved.
+ * Accepts 1/true/yes/on (case-insensitive); anything else keeps normal traffic.
+ */
+export const MAINTENANCE_MODE = /^(1|true|yes|on)$/i.test(env.MAINTENANCE_MODE.trim());
+export const MAINTENANCE_RETRY_AFTER = env.MAINTENANCE_RETRY_AFTER;
+
 export const isProduction = env.NODE_ENV === "production";
+
+export const REDIS_REQUIRED =
+  (isProduction && ENABLE_CLUSTER) || ["true", "1"].includes(env.REDIS_REQUIRED);
+if (REDIS_REQUIRED && !REDIS_URL) throw new Error("Redis is required but REDIS_URL is missing");
 
 if (isProduction) {
   const missing = [

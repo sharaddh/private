@@ -1,3 +1,4 @@
+import { createRateLimitStore } from "../middleware/rateLimitStore";
 import { Router, raw } from "express";
 import rateLimit from "express-rate-limit";
 import { asyncHandler } from "../middleware/asyncHandler";
@@ -7,6 +8,7 @@ const router = Router();
 
 router.use(
   rateLimit({
+    store: createRateLimitStore("rl:webhooks"),
     windowMs: 60_000,
     max: 300,
     standardHeaders: true,

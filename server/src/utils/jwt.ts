@@ -4,17 +4,26 @@ import { JWT_SECRET, JWT_ACCESS_EXPIRY, JWT_REFRESH_EXPIRY, NODE_ENV } from "../
 const SECRET = JWT_SECRET || (NODE_ENV === "production" ? "" : "dev-secret-not-for-production");
 
 export function signAccess(payload: object) {
-  return jwt.sign(payload, SECRET, {
+  return jwt.sign({ ...payload, tokenUse: "access" }, SECRET, {
     expiresIn: JWT_ACCESS_EXPIRY as jwt.SignOptions["expiresIn"],
   });
 }
 
 export function signRefresh(payload: object) {
-  return jwt.sign(payload, SECRET, {
+  return jwt.sign({ ...payload, tokenUse: "refresh" }, SECRET, {
     expiresIn: JWT_REFRESH_EXPIRY as jwt.SignOptions["expiresIn"],
   });
 }
 
-export function verifyToken<T = Record<string, unknown>>(token: string): T {
-  return jwt.verify(token, SECRET) as T;
+export function verifyToken<T = Record<string, unknown>>(
+  token: string,
+  expected: "access" | "refresh" = "access"
+): T {
+  const payload = jwt.verify(token, SECRET, { algorithms: ["HS256"] });
+  if (typeof payload === "string" || !payload.sub || !payload.exp) throw new Error("Invalid token");
+  // Older refresh tokens contained only sub and timestamps.
+  const use =
+    payload.tokenUse ?? ("username" in payload || "role" in payload ? "access" : "refresh");
+  if (use !== expected) throw new Error("Wrong token type");
+  return payload as T;
 }

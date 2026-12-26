@@ -6,7 +6,6 @@ import * as cameraController from "../controllers/cameraController";
 const router = Router();
 
 // Camera management is an owner-only feature (see client Layout: staff: false).
-// Camera rows include plaintext stream credentials, so restrict the whole router.
 router.use(authenticate, requireRole("owner"));
 
 router.get("/", asyncHandler(cameraController.list));

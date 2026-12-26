@@ -15,7 +15,7 @@ vi.mock("../utils/logger", () => ({
   logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { getChanges, pruneSyncChanges, recordChange } from "./sync.service";
+import { getChanges, pruneSyncChanges, recordChange, startSyncPruning } from "./sync.service";
 
 describe("sync.service", () => {
   beforeEach(() => {
@@ -24,6 +24,24 @@ describe("sync.service", () => {
     findMany.mockResolvedValue([]);
     create.mockResolvedValue({});
     deleteMany.mockResolvedValue({ count: 0 });
+  });
+
+  it("retries pruning daily after failure and stops on shutdown", async () => {
+    vi.useFakeTimers();
+    try {
+      deleteMany.mockRejectedValueOnce(new Error("unavailable"));
+      const stop = startSyncPruning(14);
+      await vi.advanceTimersByTimeAsync(86400000);
+      expect(deleteMany).toHaveBeenCalledTimes(2);
+      expect(deleteMany).toHaveBeenLastCalledWith({
+        where: { createdAt: { lt: new Date(Date.now() - 14 * 86400000) } },
+      });
+      stop();
+      await vi.advanceTimersByTimeAsync(86400000);
+      expect(deleteMany).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("returns a baseline cursor with no changes when since is missing", async () => {

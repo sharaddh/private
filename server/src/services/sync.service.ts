@@ -101,3 +101,25 @@ export async function pruneSyncChanges(retentionDays = RETENTION_DAYS): Promise<
     .deleteMany({ where: { createdAt: { lt: cutoff } } })
     .then((r) => r.count);
 }
+
+// Run once per deployment process (cluster primary only). Repeated deletes
+// across replicas are safe because each query rechecks the cutoff.
+export function startSyncPruning(retentionDays: number): () => void {
+  let running = false;
+  async function sweep() {
+    if (running) return;
+    running = true;
+    try {
+      const deleted = await pruneSyncChanges(retentionDays);
+      logger.info("sync.prune.completed", { retentionDays, deleted });
+    } catch {
+      logger.error("sync.prune.failed", { retentionDays });
+    } finally {
+      running = false;
+    }
+  }
+  const timer = setInterval(sweep, 24 * 60 * 60 * 1000);
+  timer.unref();
+  void sweep();
+  return () => clearInterval(timer);
+}

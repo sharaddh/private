@@ -3,6 +3,7 @@ import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { logger } from "../utils/logger";
 import { getSendGate } from "./settings";
+import { getConfigBranchId } from "./configBranch";
 import { maskPhone, normalizePhone } from "./phone";
 import { getWhatsAppProvider } from "./provider-factory";
 import { WhatsAppProviderError, toSafeErrorMessage } from "./provider";
@@ -264,8 +265,9 @@ export async function createCampaign(
   }
 ) {
   if (!input.name?.trim()) throw new AppError(400, "Campaign name is required");
+  const configBranchId = await getConfigBranchId();
   const template = await prisma.whatsAppTemplate.findFirst({
-    where: { id: input.templateId, branchId },
+    where: { id: input.templateId, branchId: configBranchId },
   });
   if (!template) throw new AppError(404, "Template mapping not found");
   if (template.localStatus !== "approved_confirmed") {
@@ -355,8 +357,9 @@ export async function updateCampaign(
   if (!campaign) throw new AppError(404, "Campaign not found");
   if (campaign.status !== "DRAFT") throw new AppError(400, "Only draft campaigns can be edited");
   const templateId = input.templateId || campaign.templateId;
+  const configBranchId = await getConfigBranchId();
   const template = await prisma.whatsAppTemplate.findFirst({
-    where: { id: templateId, branchId },
+    where: { id: templateId, branchId: configBranchId },
   });
   if (!template) throw new AppError(404, "Template mapping not found");
   if (template.localStatus !== "approved_confirmed") {

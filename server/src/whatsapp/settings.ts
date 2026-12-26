@@ -1,9 +1,12 @@
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
+import { getConfigBranchId } from "./configBranch";
 import { getWhatsAppConfig, getConfigStatus, isMetaConfigured, isWorkerWindowOpen } from "./config";
 import { getWhatsAppProvider } from "./provider-factory";
 
-export async function getBranchSettings(branchId: string) {
+/** Shared WhatsApp settings (same config for every branch). */
+export async function getBranchSettings(_branchId?: string) {
+  const branchId = await getConfigBranchId();
   return prisma.whatsAppSetting.upsert({
     where: { branchId },
     create: { branchId },
@@ -35,7 +38,7 @@ export async function getSendGate(branchId: string, campaign = false): Promise<S
 }
 
 export async function updateBranchSettings(
-  branchId: string,
+  _branchId: string,
   input: {
     sendEnabled?: boolean;
     campaignSendEnabled?: boolean;
@@ -45,6 +48,7 @@ export async function updateBranchSettings(
     updatedBy?: string;
   }
 ) {
+  const branchId = await getConfigBranchId();
   const current = await getBranchSettings(branchId);
   if (input.campaignSendEnabled && !(input.sendEnabled ?? current.sendEnabled)) {
     throw new AppError(400, "Enable WhatsApp sending before enabling campaigns");

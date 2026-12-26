@@ -8,6 +8,7 @@ import rateLimit from "express-rate-limit";
 import { pinoHttp } from "pino-http";
 import {
   CORS_ORIGINS,
+  REDIS_REQUIRED,
   RATE_LIMIT_WINDOW_MS,
   RATE_LIMIT_MAX,
   AUTH_RATE_LIMIT_MAX,
@@ -15,11 +16,13 @@ import {
   CLIENT_APP_URL,
   WAREHOUSE_APP_URL,
 } from "./config";
+import { isConnected } from "./services/cache";
 import routes from "./routes";
 import { audit } from "./middleware/audit";
 import { errorHandler } from "./middleware/errorHandler";
 import { requestId } from "./middleware/requestId";
 import { requestMetrics } from "./middleware/requestMetrics";
+import { maintenance } from "./middleware/maintenance";
 import { createRateLimitStore } from "./middleware/rateLimitStore";
 import webhooks from "./routes/webhooks";
 import { verifyToken } from "./utils/jwt";
@@ -53,10 +56,34 @@ if (NODE_ENV !== "test") {
   );
 }
 
+app.disable("x-powered-by");
 app.use(requestMetrics);
+app.use((_req, res, next) => {
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
+  next();
+});
 
+const mediaOrigins = [process.env.VITE_HLS_URL, process.env.VITE_API_URL]
+  .filter((url): url is string => !!url && /^https?:\/\//i.test(url))
+  .map((url) => new URL(url).origin);
 app.use(
-  helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: "cross-origin" } })
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
+        imgSrc: ["'self'", "data:", "blob:", ...mediaOrigins],
+        connectSrc: ["'self'", ...mediaOrigins],
+        mediaSrc: ["'self'", "blob:", ...mediaOrigins],
+        workerSrc: ["'self'", "blob:"],
+        frameAncestors: ["'none'"],
+        upgradeInsecureRequests: NODE_ENV === "production" ? [] : null,
+      },
+    },
+    crossOriginResourcePolicy: { policy: "same-site" },
+  })
 );
 app.use(
   cors({
@@ -67,11 +94,19 @@ app.use(
 );
 app.use(compression({ level: 6, threshold: 1024 }));
 
-app.use("/api/webhooks", webhooks);
+// Database cutover guard: while enabled, every /api route returns a retryable
+// 503 so no writes (including provider webhooks) land in the old database
+// mid-move. /api/health and /api/ready stay reachable for deploy verification.
+app.use("/api", maintenance);
 
-app.use(express.json({ limit: "25mb" }));
-app.use(express.urlencoded({ extended: true, limit: "25mb" }));
-app.use(audit);
+app.use("/api", (req, res, next) => {
+  if (REDIS_REQUIRED && !isConnected() && !["/ready", "/health"].includes(req.path)) {
+    res.status(503).json({ success: false, message: "Service temporarily unavailable" });
+    return;
+  }
+  next();
+});
+app.use("/api/webhooks", webhooks);
 
 const keyGenerator = (req: express.Request): string => {
   const header = req.headers.authorization;
@@ -113,6 +148,9 @@ app.use(
   })
 );
 
+app.use(express.json({ limit: "2mb" }));
+app.use(express.urlencoded({ extended: false, limit: "64kb", parameterLimit: 200 }));
+app.use(audit);
 app.use("/api", routes);
 
 app.get("/favicon.ico", (_req, res) => res.status(204).end());
@@ -159,6 +197,17 @@ const warehouseDistCandidates = [
 const warehouseDistPath = findDistPath(warehouseDistCandidates, "warehouse/dist");
 const warehouseIndex = warehouseDistPath ? path.join(warehouseDistPath, "index.html") : "";
 
+if (warehouseDistPath && fs.existsSync(warehouseIndex)) {
+  app.use(
+    "/warehouse/assets",
+    express.static(path.join(warehouseDistPath, "assets"), {
+      maxAge: "1y",
+      immutable: true,
+      index: false,
+    })
+  );
+}
+
 if (distIndex && fs.existsSync(distIndex)) {
   logger.info(`[SERVE] Client dist: ${distPath}`);
   app.use(
@@ -166,7 +215,7 @@ if (distIndex && fs.existsSync(distIndex)) {
       maxAge: "1y",
       immutable: true,
       setHeaders(res, filePath) {
-        if (filePath.endsWith(".html")) {
+        if (filePath.endsWith(".html") || filePath.endsWith("theme-init.js")) {
           res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
         }
       },
@@ -253,15 +302,3 @@ app.get("*", (req, res) => {
 app.use(errorHandler);
 
 export default app;
-
-// Security headers for production
-app.disable("x-powered-by");
-if (process.env.NODE_ENV === "production") {
-  app.use((req, res, next) => {
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("X-Frame-Options", "SAMEORIGIN");
-    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    next();
-  });
-}

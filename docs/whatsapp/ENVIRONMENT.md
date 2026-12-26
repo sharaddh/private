@@ -16,6 +16,7 @@ All values live in `server/.env` (or the hosting provider's environment). Start 
 | `META_WEBHOOK_VERIFY_TOKEN`     | empty   | Random string you also enter in the Meta webhook configuration.                                    |
 | `WHATSAPP_WEBHOOK_PUBLIC_URL`   | empty   | Public HTTPS base URL shown in operations docs, e.g. `https://erp.example.com`.                    |
 | `WHATSAPP_DEFAULT_COUNTRY_CODE` | `91`    | Calling code used to normalize local numbers.                                                      |
+| `WHATSAPP_CONFIG_BRANCH_ID`     | auto    | Branch owning shared WhatsApp config (settings/templates/triggers/reminder rules). Auto-detected if unset; stats/logs/campaigns remain per-branch. |
 
 ## Safety gates
 

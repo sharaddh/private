@@ -5,7 +5,7 @@
  * Manages dh-p2p processes for each camera and updates MediaMTX config.
  * 
  * Usage:
- *   node relay-manager.js add <cameraId> <serialNumber> <username> <password>
+ *   node relay-manager.js add <cameraId> <serialNumber> <username>
  *   node relay-manager.js remove <cameraId>
  *   node relay-manager.js list
  *   node relay-manager.js health
@@ -35,7 +35,7 @@ function loadState() {
 }
 
 function saveState(state) {
-  fs.writeFileSync(PROCESSES_FILE, JSON.stringify(state, null, 2));
+  fs.writeFileSync(PROCESSES_FILE, JSON.stringify(state, (key, value) => key === "password" ? undefined : value, 2));
 }
 
 function updateMediamtxConfig(cameras) {
@@ -86,9 +86,9 @@ async function main() {
 
   switch (action) {
     case "add": {
-      const [cameraId, serialNumber, username, password] = args;
+      const [cameraId, serialNumber, username] = args;
       if (!cameraId || !serialNumber) {
-        console.error("Usage: relay-manager.js add <cameraId> <serialNumber> <username> <password>");
+        console.error("Usage: relay-manager.js add <cameraId> <serialNumber> <username>");
         process.exit(1);
       }
 
@@ -119,7 +119,6 @@ async function main() {
       state[cameraId] = {
         serialNumber,
         username: username || "admin",
-        password: password || "",
         pid: dhP2p.pid,
         localPort,
         startedAt: new Date().toISOString(),
@@ -163,7 +162,7 @@ async function main() {
 
     case "list": {
       const state = loadState();
-      console.log(JSON.stringify(state, null, 2));
+      console.log(JSON.stringify(state, (key, value) => key === "password" ? undefined : value, 2));
       break;
     }
 

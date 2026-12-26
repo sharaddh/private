@@ -25,7 +25,7 @@ services:
       - key: TZ
         value: Asia/Kolkata
       - key: JWT_ACCESS_EXPIRY
-        value: 7d
+        value: 15m
       - key: JWT_REFRESH_EXPIRY
         value: 7d
       - key: RATE_LIMIT_WINDOW_MS
@@ -40,6 +40,11 @@ services:
         value: "false"
       - key: CLUSTER_WORKERS
         value: "0"
+      # Flipped to "true" by ops/cutover.sh so writes stop during a DB move.
+      - key: MAINTENANCE_MODE
+        value: "false"
+      - key: MAINTENANCE_RETRY_AFTER
+        value: "120"
       - key: WHATSAPP_WORKER_INLINE
         value: "true"
       - key: WHATSAPP_WORKER_POLL_MS
@@ -54,3 +59,70 @@ services:
         value: Asia/Kolkata
     autoDeploy: true
     plan: free
+
+  # Polls Neon egress every 10 minutes, emails at 50/60/70/80/90/95%, and at
+  # 90% runs the maintenance-mode cutover to the standby Neon project.
+  # See ops/README.md. Requires the env vars in ops/.env.ops.example.
+  - type: cron
+    name: kmj-neon-egress-watch
+    runtime: docker
+    schedule: "*/10 * * * *"
+    dockerfilePath: ./ops/Dockerfile
+    dockerContext: .
+    plan: starter
+    region: ohio
+    envVars:
+      - key: NEON_API_KEY
+        sync: false
+      - key: NEON_PROJECT_ID_A
+        sync: false
+      - key: NEON_PROJECT_ID_B
+        sync: false
+      - key: DATABASE_URL_A
+        sync: false
+      - key: DATABASE_URL_UNPOOLED_A
+        sync: false
+      - key: DATABASE_URL_B
+        sync: false
+      - key: DATABASE_URL_UNPOOLED_B
+        sync: false
+      - key: RENDER_API_KEY
+        sync: false
+      - key: RENDER_SERVICE_ID
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: ALERT_EMAIL_TO
+        sync: false
+      - key: ALERT_EMAIL_FROM
+        sync: false
+      - key: AGE_RECIPIENTS
+        sync: false
+      - key: AGE_IDENTITY
+        sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: NEON_FREE_TRANSFER_LIMIT_BYTES
+        value: "5000000000"
+      - key: EGRESS_THRESHOLDS
+        value: 50,60,70,80,90,95
+      - key: EGRESS_SWITCH_PCT
+        value: "90"
+      - key: EGRESS_AUTO_CUTOVER
+        value: "1"
+      - key: EGRESS_SAFETY_MARGIN_BYTES
+        value: "52428800"
+      - key: HEALTHCHECK_URL
+        value: https://kmjoptical.onrender.com/api/health
+      - key: POSTCHECK_TABLES
+        value: customers orders bills invoices
+      - key: TZ
+        value: UTC
