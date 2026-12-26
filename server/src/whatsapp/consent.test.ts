@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   customerFindFirst: vi.fn(),
   preferenceFindUnique: vi.fn(),
+  preferenceFindFirst: vi.fn(),
   preferenceCreate: vi.fn(),
   preferenceUpdate: vi.fn(),
+  consentAuditCreate: vi.fn(),
 }));
 
 vi.mock("../db/prisma", () => ({
@@ -12,9 +14,11 @@ vi.mock("../db/prisma", () => ({
     customer: { findFirst: mocks.customerFindFirst },
     whatsAppPreference: {
       findUnique: mocks.preferenceFindUnique,
+      findFirst: mocks.preferenceFindFirst,
       create: mocks.preferenceCreate,
       update: mocks.preferenceUpdate,
     },
+    whatsAppConsentAudit: { create: mocks.consentAuditCreate },
   },
 }));
 
@@ -127,5 +131,31 @@ describe("checkEligibility", () => {
       eligible: false,
       reason: "customer_not_found",
     });
+  });
+
+  it("inherits opt-in consent from the same phone in another branch", async () => {
+    mocks.preferenceFindUnique.mockResolvedValue(null);
+    mocks.preferenceFindFirst.mockResolvedValue({
+      transactionalConsent: true,
+      marketingConsent: true,
+      consentSource: "admin",
+      consentCapturedAt: new Date("2026-01-01T00:00:00Z"),
+      consentEvidence: "in-store",
+    });
+    mocks.preferenceCreate.mockImplementation(({ data }) => Promise.resolve({ id: "new", ...data }));
+    mocks.consentAuditCreate.mockResolvedValue({});
+
+    const result = await checkEligibility(branchId, customerId, "transactional");
+    expect(result.eligible).toBe(true);
+    expect(result.phoneE164).toBe("+919876543210");
+    expect(mocks.preferenceCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          consentStatus: "opted_in",
+          transactionalConsent: true,
+          marketingConsent: true,
+        }),
+      })
+    );
   });
 });
