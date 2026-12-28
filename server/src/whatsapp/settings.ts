@@ -1,4 +1,3 @@
-import { signupLink } from "./subscriptions";
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { getConfigBranchId } from "./configBranch";
@@ -125,10 +124,6 @@ export async function getStatus(branchId: string) {
   return {
     provider: cfg.provider,
     providerConfigured: isMetaConfigured(cfg),
-    signupUrl:
-      cfg.provider === "meta" && isMetaConfigured(cfg) && health?.status === "CONNECTED"
-        ? signupLink(String(health.displayPhoneNumber || ""))
-        : null,
     config: getConfigStatus(),
     settings,
     effectiveSendEnabled:

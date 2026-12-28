@@ -11,7 +11,7 @@ const unsent = Prisma.sql`
 export const outboxPrefix = "outbox-";
 const reasons: Record<string, string> = {
   transactional_consent_missing:
-    "Customer has not subscribed. They can scan the counter QR and send the signup message for future updates.",
+    "No checkout permission was recorded for this number when the event was processed.",
   marketing_consent_missing: "No WhatsApp marketing consent recorded.",
   reminder_inactive: "The bill was settled or the reminder rule changed.",
   opted_out: "The customer opted out of WhatsApp messages.",

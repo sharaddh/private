@@ -108,10 +108,10 @@ export default function CommunicationsConsent() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-base font-semibold">Customer consent</h2>
+        <h2 className="text-base font-semibold">Message preferences</h2>
         <p className="text-sm text-th-secondary">
-          No message is sent without consent. Record where and when the customer opted in, or mark
-          them opted out.
+          Order and payment permission is recorded automatically at checkout. Use this search for
+          exceptions or opt-outs. Promotions need separate permission.
         </p>
       </div>
 

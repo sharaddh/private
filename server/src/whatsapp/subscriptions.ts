@@ -1,14 +1,12 @@
 import { prisma } from "../db/prisma";
-import { normalizePhone } from "./phone";
 
 export const signupText = "Yes, send me order and payment updates from KMJ Optical on WhatsApp.";
 export type Choice = "updates" | "stop";
 
-export function signupLink(display?: string) {
-  if (!display) return null;
-  const phone = normalizePhone("+" + display.replace(/\D/g, ""));
-  if (!phone.valid || !phone.e164) return null;
-  return `https://wa.me/${phone.e164.slice(1)}?text=${encodeURIComponent(signupText)}`;
+// A checkout records the shop process. It must never supersede an explicit
+// STOP just because Meta delivered the webhook after the sale was recorded.
+export function isCheckoutPermission(source?: string | null) {
+  return source === "order_checkout" || source?.startsWith("order_checkout:") === true;
 }
 
 // Keep the customer's latest explicit request even if their first visit hasn't
@@ -40,13 +38,15 @@ export async function recordSubscription(
         customerId: true,
         consentStatus: true,
         consentCapturedAt: true,
+        consentSource: true,
         optedOutAt: true,
       },
     });
     for (const pref of matches) {
       if (
+        !(choice === "stop" && isCheckoutPermission(pref.consentSource)) &&
         Math.max(pref.consentCapturedAt?.getTime() ?? 0, pref.optedOutAt?.getTime() ?? 0) >
-        decidedAt.getTime()
+          decidedAt.getTime()
       )
         continue;
       const changes = subscriptionFields(choice, decidedAt);

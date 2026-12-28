@@ -19,6 +19,7 @@ import { istDateKey } from "../src/utils/date";
 import * as inventoryService from "../src/services/inventory.service";
 import { createCustomer } from "../src/services/customer.service";
 import { executeTransaction } from "../src/services/workspace.service";
+import { enqueueEventSafely } from "../src/whatsapp/events";
 import { processOutboxBatch } from "../src/whatsapp/outbox";
 import { getMockProviderCalls, resetMockProvider } from "../src/whatsapp/mock.provider";
 import { saveReminderRule } from "../src/whatsapp/reminders";
@@ -842,13 +843,33 @@ describe("WhatsApp customer signup and announcements", () => {
     await prisma.whatsAppTrigger.create({
       data: { branchId, eventKey: "ORDER_CONFIRMED", enabled: true, templateId: template.id },
     });
-    await recordSubscription(phone, "updates", new Date(Date.now() - 3000), "signup");
-    await inBranch(branchId, () => orderService.createOrder({ customerId, status: "Ordered" }));
+    const order = await inBranch(branchId, () =>
+      orderService.createOrder({ customerId, status: "Ordered" })
+    );
+    expect(await prisma.whatsAppPreference.findUnique({ where: { customerId } })).toMatchObject({
+      phoneE164: phone,
+      consentSource: "order_checkout",
+      transactionalConsent: true,
+      marketingConsent: false,
+    });
+    expect(await prisma.whatsAppConsentAudit.findFirst({ where: { customerId } })).toMatchObject({
+      source: "order_checkout",
+      evidence: expect.stringContaining(order.id),
+    });
+    await enqueueEventSafely({
+      eventType: "ORDER_CONFIRMED",
+      entityType: "order",
+      entityId: order.id,
+      customerId,
+      branchId,
+    });
+    expect(await prisma.whatsAppConsentAudit.count({ where: { customerId } })).toBe(1);
     await processOutboxBatch("test", 10, true);
     await processOutboxBatch("test", 10, true);
     expect(getMockProviderCalls()).toHaveLength(1);
     expect(getMockProviderCalls()[0].input).toMatchObject({ to: phone, templateName: "confirmed" });
-    await recordSubscription(phone, "stop", new Date(), "stop");
+    // Meta's STOP timestamp can predate checkout if its webhook arrives late.
+    await recordSubscription(phone, "stop", new Date(Date.now() - 5000), "stop");
     await inBranch(branchId, () => orderService.createOrder({ customerId, status: "Ordered" }));
     await processOutboxBatch("test", 10, true);
     expect(getMockProviderCalls()).toHaveLength(1);
@@ -856,6 +877,50 @@ describe("WhatsApp customer signup and announcements", () => {
       1
     );
   });
+  it("automatically applies checkout permission when a draft becomes Ordered, but never for a new number before its checkout", async () => {
+    const customerId = customerA.id,
+      branchId = branchA.id;
+    const draft = await inBranch(branchId, () => orderService.createOrder({ customerId }));
+    expect((await checkEligibility(branchId, customerId, "transactional")).eligible).toBe(false);
+    await inBranch(branchId, () => orderService.updateOrderStatus(draft.id, { status: "Ordered" }));
+    expect(await checkEligibility(branchId, customerId, "transactional")).toMatchObject({
+      eligible: true,
+      phoneE164: phone,
+    });
+    expect((await checkEligibility(branchId, customerId, "marketing")).eligible).toBe(false);
+    await prisma.customer.update({ where: { id: customerId }, data: { mobile: "9000000004" } });
+    expect((await checkEligibility(branchId, customerId, "transactional")).eligible).toBe(false);
+    await inBranch(branchId, () =>
+      executeTransaction({ customerId, order: { status: "Ordered" } })
+    );
+    expect(await checkEligibility(branchId, customerId, "transactional")).toMatchObject({
+      eligible: true,
+      phoneE164: "+919000000004",
+    });
+  });
+
+  it("keeps STOP from before a first order and invalid phones out of automatic sending", async () => {
+    const customerId = customerA.id,
+      branchId = branchA.id;
+    await recordSubscription(phone, "stop", new Date(Date.now() - 60000), "stop");
+    await inBranch(branchId, () => orderService.createOrder({ customerId, status: "Ordered" }));
+    expect(await checkEligibility(branchId, customerId, "transactional")).toMatchObject({
+      eligible: false,
+      reason: "opted_out",
+    });
+    await prisma.customer.update({ where: { id: customerB.id }, data: { mobile: "invalid" } });
+    await inBranch(branchB.id, () =>
+      orderService.createOrder({ customerId: customerB.id, status: "Ordered" })
+    );
+    expect(await checkEligibility(branchB.id, customerB.id, "transactional")).toMatchObject({
+      eligible: false,
+      reason: "invalid_phone",
+    });
+    expect(await prisma.whatsAppConsentAudit.count({ where: { source: "order_checkout" } })).toBe(
+      0
+    );
+  });
+
   it("rejects reminder creation and later activation without an approved payment template", async () => {
     vi.stubEnv("WHATSAPP_CONFIG_BRANCH_ID", branchA.id);
     await expect(saveReminderRule(branchA.id, { enabled: true })).rejects.toThrow(

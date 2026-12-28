@@ -1,4 +1,4 @@
-import { subscriptionFields } from "./subscriptions";
+import { isCheckoutPermission, subscriptionFields } from "./subscriptions";
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { maskPhone, normalizePhone } from "./phone";
@@ -80,7 +80,8 @@ async function preferenceFor(customer: Awaited<ReturnType<typeof findCustomer>>)
       request &&
       (request.decidedAt.getTime() > previous ||
         (request.choice === "stop" &&
-          request.decidedAt.getTime() === previous &&
+          (request.decidedAt.getTime() === previous ||
+            isCheckoutPermission(existing?.consentSource)) &&
           existing?.consentStatus !== "opted_out")) &&
       (request.choice === "stop" || request.choice === "updates")
     ) {

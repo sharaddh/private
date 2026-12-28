@@ -52,7 +52,7 @@ export async function buildEventContext(params: {
 
   if (params.eventKey.startsWith("ORDER_")) {
     const order = await prisma.order.findFirst({
-      where: { id: params.entityId, branchId: params.branchId },
+      where: { id: params.entityId, branchId: params.branchId, customerId: params.customerId },
     });
     if (!order) throw new TemplateMappingError("Order no longer exists", "order_missing");
     values.order_number = orderNumber(order.id);

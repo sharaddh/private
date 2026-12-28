@@ -4,7 +4,6 @@ import { ApiService, buildQueryString } from './base';
 import type { ApiResponse } from '../types';
 
 export interface WhatsAppStatusPayload {
-  signupUrl?: string | null;
   provider?: 'mock' | 'meta';
   providerConfigured?: boolean;
   config?: {

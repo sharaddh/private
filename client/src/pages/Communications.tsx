@@ -14,7 +14,7 @@ import {
 import PageSkeleton from '../components/PageSkeleton';
 import CommunicationsTemplates from '../components/communications/CommunicationsTemplates';
 import CommunicationsAutomation from '../components/communications/CommunicationsAutomation';
-import CustomerSignup from '../components/communications/CustomerSignup';
+import CommunicationsConsent from '../components/communications/CommunicationsConsent';
 import { useSearchParams } from 'react-router-dom';
 import CommunicationsCampaigns from '../components/communications/CommunicationsCampaigns';
 import CommunicationsBilling from '../components/communications/CommunicationsBilling';
@@ -202,7 +202,6 @@ export default function Communications() {
 
       {!!data && tab === 'overview' && (
         <>
-          <CustomerSignup key={data.signupUrl} url={data.signupUrl} />
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="card space-y-4 p-6">
               <div className="flex items-center justify-between">
@@ -224,7 +223,7 @@ export default function Communications() {
               </div>
               <p className="text-sm text-th-secondary">
                 {isMeta
-                  ? 'Subscribers receive the updates you enable in Automation. Settings and templates apply to all branches.'
+                  ? 'Mark an order as Ordered to trigger its confirmation. Checkout permission applies to order and payment updates across all branches.'
                   : 'The mock provider never contacts WhatsApp. Useful for testing event logic.'}
               </p>
               {isMeta && !providerReady && (
@@ -271,7 +270,7 @@ export default function Communications() {
                     {uiT('Enable transactional sending', 'Enable transactional sending')}
                   </span>
                   <span className="block text-xs text-th-secondary">
-                    Send approved order and payment updates to subscribers.
+                    Use the templates enabled in Automation for orders and payments.
                   </span>
                 </span>
                 <input
@@ -418,10 +417,18 @@ export default function Communications() {
               {worker?.windowEnabled ? ` · currently ${worker.windowOpen ? 'open' : 'paused'}` : ''}
             </p>
             <p className="text-xs text-th-muted">
-              Only subscribers get the updates you enable. Disabled events are skipped when the
-              worker checks them.
+              Customers can reply STOP to turn off messages. Invalid numbers and opt-outs are
+              skipped automatically.
             </p>
           </div>
+          <details className="card p-4 md:p-6">
+            <summary className="cursor-pointer text-sm font-medium">
+              Customer preferences and opt-outs
+            </summary>
+            <div className="pt-4">
+              <CommunicationsConsent />
+            </div>
+          </details>
         </>
       )}
 

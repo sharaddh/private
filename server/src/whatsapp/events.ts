@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import type { NotificationEventInput } from "./types";
+import { recordCheckoutPermission } from "./counterConsent";
 import { requestWhatsAppWorkerTick } from "./wake";
 
 type DbClient = typeof prisma | Prisma.TransactionClient;
@@ -29,37 +30,43 @@ export async function enqueueEvent(
   db: DbClient = prisma
 ): Promise<{ id: string; created: boolean }> {
   const eventId = eventIdFor(input);
-  try {
-    const row = await db.whatsAppOutbox.create({
-      data: {
-        branchId: input.branchId,
-        eventId,
-        eventType: input.eventType,
-        entityType: input.entityType,
-        entityId: input.entityId,
-        customerId: input.customerId,
-        eventVersion: input.eventVersion || "v1",
-        occurredAt: input.occurredAt || new Date(),
-        payload: (input.payload || {}) as Prisma.InputJsonValue,
-      },
-      select: { id: true },
-    });
-    return { id: row.id, created: true };
-  } catch (err) {
-    if (err && typeof err === "object" && (err as { code?: string }).code === "P2002") {
-      const existing = await db.whatsAppOutbox.findUnique({
-        where: { eventId },
-        select: { id: true },
-      });
-      return { id: existing?.id || eventId, created: false };
-    }
-    throw err;
-  }
+  // ON CONFLICT keeps a duplicate event from aborting the checkout transaction.
+  const [row] = await db.whatsAppOutbox.createManyAndReturn({
+    data: {
+      branchId: input.branchId,
+      eventId,
+      eventType: input.eventType,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      customerId: input.customerId,
+      eventVersion: input.eventVersion || "v1",
+      occurredAt: input.occurredAt || new Date(),
+      payload: (input.payload || {}) as Prisma.InputJsonValue,
+    },
+    select: { id: true },
+    skipDuplicates: true,
+  });
+  if (row) return { id: row.id, created: true };
+  const existing = await db.whatsAppOutbox.findUniqueOrThrow({
+    where: { eventId },
+    select: { id: true },
+  });
+  return { id: existing.id, created: false };
 }
 
 export async function enqueueEventSafely(input: NotificationEventInput): Promise<void> {
   try {
-    const result = await enqueueEvent(input);
+    // Publish the event and its phone-bound permission together. Replaying
+    // an old confirmation must never re-enable a customer who sent STOP.
+    const result =
+      input.eventType === "ORDER_CONFIRMED" && input.entityType === "order"
+        ? await prisma.$transaction(async (tx) => {
+            const event = await enqueueEvent(input, tx);
+            if (event.created)
+              await recordCheckoutPermission(tx, input.branchId, input.customerId, input.entityId);
+            return event;
+          })
+        : await enqueueEvent(input);
     if (result.created) requestWhatsAppWorkerTick("wake:event");
   } catch (err) {
     logger.error("Failed to persist WhatsApp outbox event", {
