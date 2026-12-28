@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { logger } from "../utils/logger";
 import { prisma } from "../db/prisma";
 import { materializeDueCampaigns, processCampaignRecipients } from "./campaign";
-import { processOutboxBatch } from "./outbox";
+import { processOutboxBatch, skipDisabledOrderEvents } from "./outbox";
 import { processDueReminders } from "./reminders";
 import { purgeExpiredWhatsAppData, RETENTION_SWEEP_INTERVAL_MS } from "./retention";
 import { processPendingWebhookEvents } from "./webhook";
@@ -25,7 +25,7 @@ vi.mock("./campaign", () => ({
   processCampaignRecipients: vi.fn(),
 }));
 
-vi.mock("./outbox", () => ({ processOutboxBatch: vi.fn() }));
+vi.mock("./outbox", () => ({ processOutboxBatch: vi.fn(), skipDisabledOrderEvents: vi.fn() }));
 
 vi.mock("./reminders", () => ({ processDueReminders: vi.fn() }));
 
@@ -122,6 +122,7 @@ describe("startWhatsAppWorker scheduler", () => {
     await advance(0);
 
     expect(materializeDueCampaigns).toHaveBeenCalledTimes(1);
+    expect(skipDisabledOrderEvents).not.toHaveBeenCalled();
     expect(metrics("start", "startup")).toHaveLength(1);
     expect(metrics("end", "startup")).toHaveLength(1);
     expect(metrics("start", "startup")[0]).toMatchObject({
@@ -272,6 +273,7 @@ describe("startWhatsAppWorker scheduler", () => {
     await advance(0);
     expect(materializeDueCampaigns).not.toHaveBeenCalled();
     expect(processOutboxBatch).toHaveBeenCalledWith(expect.any(String), 5, true);
+    expect(skipDisabledOrderEvents).toHaveBeenCalledOnce();
     expect(processPendingWebhookEvents).toHaveBeenCalledOnce();
     expect(processDueReminders).not.toHaveBeenCalled();
     expect(processCampaignRecipients).not.toHaveBeenCalled();
@@ -279,6 +281,12 @@ describe("startWhatsAppWorker scheduler", () => {
 
     await advance(30_000);
     expect(materializeDueCampaigns).not.toHaveBeenCalled();
+    expect(skipDisabledOrderEvents).toHaveBeenCalledOnce();
+
+    requestWhatsAppWorkerTick("wake:event");
+    await advance(250);
+    expect(skipDisabledOrderEvents).toHaveBeenCalledTimes(2);
+    expect(processOutboxBatch).toHaveBeenLastCalledWith(expect.any(String), 5, true);
   });
 
   it("resumes a paused queue at 09:00 IST without a new order or restart", async () => {

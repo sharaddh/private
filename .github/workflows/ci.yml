@@ -27,7 +27,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      # ESLint 10 requires Node 20.19+. Both runtimes still build and run tests.
       - name: Lint
+        if: matrix.node-version == 20
         run: npm run lint
 
       - name: Format check

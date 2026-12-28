@@ -5,7 +5,7 @@ import { logger } from "../utils/logger";
 import { getWhatsAppConfig, isWorkerWindowOpen } from "./config";
 import { materializeDueCampaigns, processCampaignRecipients } from "./campaign";
 import { classifyError, type ClassifiedError } from "./db-error";
-import { processOutboxBatch } from "./outbox";
+import { processOutboxBatch, skipDisabledOrderEvents } from "./outbox";
 import { processDueReminders } from "./reminders";
 import {
   purgeExpiredWhatsAppData,
@@ -351,6 +351,9 @@ export function startWhatsAppWorker(): () => void {
         const webhooks = await processPendingWebhookEvents(WEBHOOK_BATCH_LIMIT);
         const limit = cfg.maxWorkerConcurrency * 5;
         const outbox = await processOutboxBatch(workerId, limit, true);
+        if (reason === "startup" || reason === "wake:event") {
+          await skipDisabledOrderEvents();
+        }
         result = {
           ...EMPTY_COUNTS,
           webhooks,

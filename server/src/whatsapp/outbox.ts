@@ -19,6 +19,31 @@ export function backoffDelayMs(attempts: number): number {
   return base + Math.floor(Math.random() * 15_000);
 }
 
+/**
+ * Outside normal hours the sender claims only confirmations. Finish disabled
+ * order notifications without ever handing them to the sender. Require an
+ * explicit, unchanged disabled trigger in every configuration that defines it.
+ * Mixed or missing settings stay queued for the regular worker.
+ */
+export async function skipDisabledOrderEvents(
+  db: Pick<typeof prisma, "$executeRaw"> = prisma
+): Promise<number> {
+  return db.$executeRaw`
+    UPDATE "whatsapp_outbox" AS o
+       SET "status" = 'completed', "completedAt" = statement_timestamp() AT TIME ZONE 'UTC',
+           "updated_at" = statement_timestamp() AT TIME ZONE 'UTC',
+           "lastErrorClass" = 'trigger_disabled', "lastError" = 'Skipped: trigger disabled'
+     WHERE o."status" = 'pending' AND o."attempts" = 0
+       AND o."availableAt" <= (statement_timestamp() AT TIME ZONE 'UTC') AND o."lockedAt" IS NULL AND o."lockedBy" IS NULL
+       AND o."entityType" = 'order'
+       AND o."eventType" IN ('ORDER_CREATED', 'ORDER_PROCESSING', 'ORDER_READY',
+                             'ORDER_DELIVERED', 'ORDER_CANCELLED')
+       AND NOT EXISTS (SELECT 1 FROM "whatsapp_messages" m WHERE m."outboxId" = o."_id")
+       AND (SELECT bool_and(NOT t."enabled" AND t."updated_at" <= o."created_at")
+              FROM "whatsapp_triggers" t WHERE t."eventKey" = o."eventType")
+  `;
+}
+
 export async function claimOutboxBatch(workerId: string, limit = 10, confirmationsOnly = false) {
   const scope = confirmationsOnly ? { eventType: "ORDER_CONFIRMED" } : {};
   const staleBefore = new Date(Date.now() - 5 * 60 * 1000);
