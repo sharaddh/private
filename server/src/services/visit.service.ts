@@ -1,5 +1,5 @@
 import { Visit } from "../models/visit";
-import { Customer } from "../models/customer";
+import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { requireBranchId } from "../utils/scope";
 import { boundedListArgs, type ListPageParams } from "./listBounds";
@@ -15,7 +15,6 @@ interface VisitData {
 }
 
 const UPDATE_WHITELIST = [
-  "customerId",
   "visitDate",
   "visitType",
   "doctorName",
@@ -44,23 +43,18 @@ export async function getVisitById(id: string) {
 
 export async function createVisit(data: VisitData) {
   if (!data.customerId) throw new AppError(400, "Customer ID is required");
-  const visit = await Visit.create({
-    data: {
-      customerId: data.customerId!,
-      visitDate: data.visitDate,
-      visitType: data.visitType,
-      doctorName: data.doctorName,
-      shop: data.shop,
-      shopId: data.shopId,
-      remarks: data.remarks,
-      branchId: requireBranchId(),
-    },
+  const customerId = data.customerId;
+  const branchId = requireBranchId();
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.customer.updateMany({
+      where: { id: customerId, branchId },
+      data: { totalVisits: { increment: 1 } },
+    });
+    if (!updated.count) throw new AppError(404, "Customer not found in this branch");
+    return tx.visit.create({
+      data: { ...data, customerId, branchId },
+    });
   });
-  await Customer.update({
-    where: { id: data.customerId },
-    data: { totalVisits: { increment: 1 } },
-  });
-  return visit;
 }
 
 export async function updateVisit(id: string, data: VisitData) {
@@ -77,12 +71,16 @@ export async function updateVisit(id: string, data: VisitData) {
 }
 
 export async function deleteVisit(id: string) {
-  const visit = await Visit.findUnique({ where: { id } });
-  if (!visit) throw new AppError(404, "Visit not found");
-  await Visit.delete({ where: { id } });
-  await Customer.update({
-    where: { id: visit.customerId },
-    data: { totalVisits: { decrement: 1 } },
+  const branchId = requireBranchId();
+  return prisma.$transaction(async (tx) => {
+    const visit = await tx.visit.findUnique({ where: { id, branchId } });
+    if (!visit) throw new AppError(404, "Visit not found");
+    const removed = await tx.visit.deleteMany({ where: { id, branchId } });
+    if (!removed.count) throw new AppError(404, "Visit not found");
+    await tx.customer.update({
+      where: { id: visit.customerId, branchId },
+      data: { totalVisits: { decrement: 1 } },
+    });
+    return visit;
   });
-  return visit;
 }

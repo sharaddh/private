@@ -17,6 +17,8 @@ import { prisma } from "../src/db/prisma";
 import { ctx } from "../src/utils/requestContext";
 import { istDateKey } from "../src/utils/date";
 import * as inventoryService from "../src/services/inventory.service";
+import { createVisit, deleteVisit, updateVisit } from "../src/services/visit.service";
+import { createVisitSchema, updateVisitSchema } from "../src/validators/visit.validator";
 import { createCustomer } from "../src/services/customer.service";
 import { executeTransaction } from "../src/services/workspace.service";
 import { enqueueEventSafely } from "../src/whatsapp/events";
@@ -1028,5 +1030,27 @@ describe("WhatsApp customer signup and announcements", () => {
     expect(await prisma.whatsAppCampaign.findUnique({ where: { id } })).toMatchObject({
       status: "COMPLETED",
     });
+  });
+});
+
+it("saves date-only visit edits and commits the customer count once per visit", async () => {
+  const count = async () =>
+    (await prisma.customer.findUniqueOrThrow({ where: { id: customerA.id } })).totalVisits;
+  await inBranch(branchA.id, async () => {
+    await expect(createVisit({ customerId: customerB.id })).rejects.toThrow("Customer not found");
+    expect(await prisma.visit.count({ where: { customerId: customerB.id } })).toBe(0);
+    const visit = await createVisit(
+      createVisitSchema.parse({ customerId: customerA.id, visitDate: "2026-12-28" })
+    );
+    expect(visit.visitDate.toISOString()).toBe("2026-12-28T00:00:00.000Z");
+    const edited = await updateVisit(
+      visit.id,
+      updateVisitSchema.parse({ visitDate: "2026-12-29", remarks: "Follow-up" })
+    );
+    expect(edited.visitDate.toISOString()).toBe("2026-12-29T00:00:00.000Z");
+    expect(await count()).toBe(1);
+    const attempts = await Promise.allSettled([deleteVisit(visit.id), deleteVisit(visit.id)]);
+    expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await count()).toBe(0);
   });
 });

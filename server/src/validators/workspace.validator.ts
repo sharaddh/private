@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { visitDateSchema } from "./visit.validator";
 import { splitsSchema } from "./payment.validator";
 
 export const transactionSchema = z.object({
@@ -18,7 +19,7 @@ export const transactionSchema = z.object({
     .optional(),
   visit: z
     .object({
-      visitDate: z.string().optional(),
+      visitDate: visitDateSchema.optional(),
       visitType: z.string().optional(),
       doctorName: z.string().optional(),
       shop: z.string().optional(),

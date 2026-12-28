@@ -321,9 +321,9 @@ export default function Customers(): React.JSX.Element {
           fetchCustomers();
           fetchAbhaCount();
         }
-      } else setError(res.message || uiT('Operation failed', 'αñæαñ¬αñ░αÑçαñ╢αñ¿ αñ╡αñ┐αñ½αñ▓'));
+      } else setError(res.message || uiT('Operation failed', 'ऑपरेशन विफल'));
     } catch {
-      setError(uiT('An error occurred', 'αñÅαñò αññαÑìαñ░αÑüαñƒαñ┐ αñ╣αÑüαñê'));
+      setError(uiT('An error occurred', 'एक त्रुटि हुई'));
     } finally {
       setIsLoading(false);
     }
@@ -334,7 +334,7 @@ export default function Customers(): React.JSX.Element {
       !confirm(
         uiT(
           'Are you sure you want to delete this customer?',
-          'αñòαÑìαñ»αñ╛ αñåαñ¬ αñ╡αñ╛αñòαñê αñçαñ╕ αñùαÑìαñ░αñ╛αñ╣αñò αñòαÑï αñ╣αñƒαñ╛αñ¿αñ╛ αñÜαñ╛αñ╣αññαÑç αñ╣αÑêαñé?'
+          'क्या आप वाकई इस ग्राहक को हटाना चाहते हैं?'
         )
       )
     )
@@ -353,16 +353,22 @@ export default function Customers(): React.JSX.Element {
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <h1 className="text-2xl font-bold text-th-text tracking-tight">
-            {uiT('Customers', 'αñùαÑìαñ░αñ╛αñ╣αñò')}
+            {uiT('Customers', 'ग्राहक')}
           </h1>
           <p className="text-sm text-th-secondary mt-0.5">
             {uiT(
               'Search, view, and manage customer profiles.',
-              'αñùαÑìαñ░αñ╛αñ╣αñò αñ¬αÑìαñ░αÑïαñ½αñ╝αñ╛αñçαñ▓ αñûαÑïαñ£αÑçαñé, αñªαÑçαñûαÑçαñé αñöαñ░ αñ¬αÑìαñ░αñ¼αñéαñºαñ┐αññ αñòαñ░αÑçαñéαÑñ'
+              'ग्राहक प्रोफ़ाइल खोजें, देखें और प्रबंधित करें।'
             )}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={openCreate}
+            className="inline-flex items-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 transition-colors"
+          >
+            <UserPlus size={16} /> {uiT('Add Customer', 'ग्राहक जोड़ें')}
+          </button>
           {!isStaff && (
             <button
               onClick={async (): Promise<void> => {
@@ -372,12 +378,12 @@ export default function Customers(): React.JSX.Element {
                   refetch(true);
                   const d = res.data as Record<string, unknown> | undefined;
                   toast.success(
-                    `${uiT('Fixed', 'αñáαÑÇαñò αñòαñ┐αñ»αñ╛')} ${(d as { updated?: number })?.updated || 0} ${uiT('customer records', 'αñùαÑìαñ░αñ╛αñ╣αñò αñ░αñ┐αñòαÑëαñ░αÑìαñí')}`
+                    `${uiT('Fixed', 'ठीक किया')} ${(d as { updated?: number })?.updated || 0} ${uiT('customer records', 'ग्राहक रिकॉर्ड')}`
                   );
                 } else {
                   toast.error(
-                    `${uiT('Recalculation failed', 'αñ¬αÑüαñ¿αñ░αÑìαñùαñúαñ¿αñ╛ αñ╡αñ┐αñ½αñ▓')}: ` +
-                      (res.message || uiT('Unknown error', 'αñàαñ£αÑìαñ₧αñ╛αññ αññαÑìαñ░αÑüαñƒαñ┐'))
+                    `${uiT('Recalculation failed', 'पुनर्गणना विफल')}: ` +
+                      (res.message || uiT('Unknown error', 'अज्ञात त्रुटि'))
                   );
                 }
                 setRecalculating(false);
@@ -403,11 +409,11 @@ export default function Customers(): React.JSX.Element {
           type="text"
           placeholder={uiT(
             'Search by name, mobile, email, or ID...',
-            'αñ¿αñ╛αñ«, αñ«αÑïαñ¼αñ╛αñçαñ▓, αñêαñ«αÑçαñ▓ αñ»αñ╛ αñåαñêαñíαÑÇ αñ╕αÑç αñûαÑïαñ£αÑçαñé...'
+            'नाम, मोबाइल, ईमेल या आईडी से खोजें...'
           )}
           value={searchQuery}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
-          aria-label={uiT('Search customers', 'αñùαÑìαñ░αñ╛αñ╣αñò αñûαÑïαñ£αÑçαñé')}
+          aria-label={uiT('Search customers', 'ग्राहक खोजें')}
           className="w-full bg-th-elevated text-th-text placeholder-[#a7a7a7] pl-11 pr-10 py-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-[#1ed760] transition-shadow"
         />
         {searchQuery.trim() && (
@@ -450,31 +456,19 @@ export default function Customers(): React.JSX.Element {
           </div>
           <h3 className="text-lg font-bold text-th-text mb-1">
             {searchQuery
-              ? uiT('No customers found', 'αñòαÑïαñê αñùαÑìαñ░αñ╛αñ╣αñò αñ¿αñ╣αÑÇαñé αñ«αñ┐αñ▓αñ╛')
-              : uiT(
-                  'No customers yet',
-                  'αñàαñ¡αÑÇ αññαñò αñòαÑïαñê αñùαÑìαñ░αñ╛αñ╣αñò αñ¿αñ╣αÑÇαñé'
-                )}
+              ? uiT('No customers found', 'कोई ग्राहक नहीं मिला')
+              : uiT('No customers yet', 'अभी तक कोई ग्राहक नहीं')}
           </h3>
           <p className="text-sm text-th-secondary mb-5">
             {searchQuery
-              ? `${uiT('No results matching', 'αñòαÑïαñê αñ¬αñ░αñ┐αñúαñ╛αñ« αñ«αÑçαñ▓ αñ¿αñ╣αÑÇαñé αñûαñ╛ αñ░αñ╣αñ╛')} "${searchQuery}"`
-              : uiT(
-                  'Start by adding your first customer.',
-                  'αñàαñ¬αñ¿αñ╛ αñ¬αñ╣αñ▓αñ╛ αñùαÑìαñ░αñ╛αñ╣αñò αñ£αÑïαñíαñ╝αñòαñ░ αñ╢αÑüαñ░αÑé αñòαñ░αÑçαñéαÑñ'
-                )}
+              ? `${uiT('No results matching', 'कोई परिणाम मेल नहीं खा रहा')} "${searchQuery}"`
+              : uiT('Start by adding your first customer.', 'अपना पहला ग्राहक जोड़कर शुरू करें।')}
           </p>
-          <button
-            onClick={openCreate}
-            className="inline-flex items-center gap-2 text-[15px] font-bold uppercase tracking-wider px-5 py-2.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 transition-colors"
-          >
-            <UserPlus size={16} /> {uiT('Add Customer', 'αñùαÑìαñ░αñ╛αñ╣αñò αñ£αÑïαñíαñ╝αÑçαñé')}
-          </button>
         </div>
       ) : (
         <div className="mt-6">
           <p className="text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-3">
-            {total} {uiT('customer(s)', 'αñùαÑìαñ░αñ╛αñ╣αñò')}
+            {total} {uiT('customer(s)', 'ग्राहक')}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {list.map((c: Customer) => {
@@ -877,9 +871,7 @@ export default function Customers(): React.JSX.Element {
             >
               <div className="flex items-center justify-between px-6 py-4 border-b border-th-border">
                 <h3 className="text-base font-bold text-th-text">
-                  {editing
-                    ? uiT('Edit', 'αñ╕αñéαñ¬αñ╛αñªαñ┐αññ αñòαñ░αÑçαñé')
-                    : uiT('Add Customer', 'αñùαÑìαñ░αñ╛αñ╣αñò αñ£αÑïαñíαñ╝αÑçαñé')}
+                  {editing ? uiT('Edit', 'संपादित करें') : uiT('Add Customer', 'ग्राहक जोड़ें')}
                 </h3>
                 <button
                   onClick={() => setShowForm(false)}
@@ -898,12 +890,12 @@ export default function Customers(): React.JSX.Element {
                   <div className="bg-th-elevated rounded-lg p-4">
                     <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
                       <UserPlus size={14} className="text-[#1ed760]" />{' '}
-                      {uiT('Personal Info', 'αñ╡αÑìαñ»αñòαÑìαññαñ┐αñùαññ αñ£αñ╛αñ¿αñòαñ╛αñ░αÑÇ')}
+                      {uiT('Personal Info', 'व्यक्तिगत जानकारी')}
                     </h3>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       <div>
                         <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Name', 'αñ¿αñ╛αñ«')} *
+                          {uiT('Name', 'नाम')} *
                         </label>
                         <SmartSuggestInput
                           className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
@@ -917,7 +909,7 @@ export default function Customers(): React.JSX.Element {
                       </div>
                       <div>
                         <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Age', 'αñåαñ»αÑü')}
+                          {uiT('Age', 'आयु')}
                         </label>
                         <input
                           type="number"
@@ -927,12 +919,12 @@ export default function Customers(): React.JSX.Element {
                           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                             setForm({ ...form, age: e.target.value })
                           }
-                          aria-label={uiT('Customer age', 'αñùαÑìαñ░αñ╛αñ╣αñò αñòαÑÇ αñåαñ»αÑü')}
+                          aria-label={uiT('Customer age', 'ग्राहक की आयु')}
                         />
                       </div>
                       <div>
                         <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Gender', 'αñ▓αñ┐αñéαñù')}
+                          {uiT('Gender', 'लिंग')}
                         </label>
                         <select
                           className="w-full bg-th-hover text-th-text px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
@@ -940,28 +932,24 @@ export default function Customers(): React.JSX.Element {
                           onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
                             setForm({ ...form, gender: e.target.value })
                           }
-                          aria-label={uiT(
-                            'Customer gender',
-                            'αñùαÑìαñ░αñ╛αñ╣αñò αñòαñ╛ αñ▓αñ┐αñéαñù'
-                          )}
+                          aria-label={uiT('Customer gender', 'ग्राहक का लिंग')}
                         >
-                          <option value="">{uiT('Select', 'αñÜαÑüαñ¿αÑçαñé')}</option>
-                          <option value="Male">{uiT('Male', 'αñ¬αÑüαñ░αÑüαñ╖')}</option>
-                          <option value="Female">{uiT('Female', 'αñ«αñ╣αñ┐αñ▓αñ╛')}</option>
-                          <option value="Other">{uiT('Other', 'αñàαñ¿αÑìαñ»')}</option>
+                          <option value="">{uiT('Select', 'चुनें')}</option>
+                          <option value="Male">{uiT('Male', 'पुरुष')}</option>
+                          <option value="Female">{uiT('Female', 'महिला')}</option>
+                          <option value="Other">{uiT('Other', 'अन्य')}</option>
                         </select>
                       </div>
                     </div>
                   </div>
                   <div className="bg-th-elevated rounded-lg p-4">
                     <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                      <Phone size={14} className="text-[#1ed760]" />{' '}
-                      {uiT('Contact', 'αñ╕αñéαñ¬αñ░αÑìαñò')}
+                      <Phone size={14} className="text-[#1ed760]" /> {uiT('Contact', 'संपर्क')}
                     </h3>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       <div>
                         <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Mobile', 'αñ«αÑïαñ¼αñ╛αñçαñ▓')} *
+                          {uiT('Mobile', 'मोबाइल')} *
                         </label>
                         <input
                           className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
@@ -969,12 +957,12 @@ export default function Customers(): React.JSX.Element {
                           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                             setForm({ ...form, mobile: e.target.value })
                           }
-                          aria-label={uiT('Mobile number', 'αñ«αÑïαñ¼αñ╛αñçαñ▓ αñ¿αñéαñ¼αñ░')}
+                          aria-label={uiT('Mobile number', 'मोबाइल नंबर')}
                         />
                       </div>
                       <div>
                         <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Alt Mobile', 'αñ╡αÑêαñòαñ▓αÑìαñ¬αñ┐αñò αñ«αÑïαñ¼αñ╛αñçαñ▓')}
+                          {uiT('Alt Mobile', 'वैकल्पिक मोबाइल')}
                         </label>
                         <input
                           className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
@@ -982,15 +970,12 @@ export default function Customers(): React.JSX.Element {
                           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                             setForm({ ...form, alternateMobile: e.target.value })
                           }
-                          aria-label={uiT(
-                            'Alternate mobile number',
-                            'αñ╡αÑêαñòαñ▓αÑìαñ¬αñ┐αñò αñ«αÑïαñ¼αñ╛αñçαñ▓ αñ¿αñéαñ¼αñ░'
-                          )}
+                          aria-label={uiT('Alternate mobile number', 'वैकल्पिक मोबाइल नंबर')}
                         />
                       </div>
                       <div>
                         <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Email', 'αñêαñ«αÑçαñ▓')}
+                          {uiT('Email', 'ईमेल')}
                         </label>
                         <input
                           type="email"
@@ -999,19 +984,19 @@ export default function Customers(): React.JSX.Element {
                           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                             setForm({ ...form, email: e.target.value })
                           }
-                          aria-label={uiT('Email address', 'αñêαñ«αÑçαñ▓ αñ¬αññαñ╛')}
+                          aria-label={uiT('Email address', 'ईमेल पता')}
                         />
                       </div>
                     </div>
                   </div>
                   <div className="bg-th-elevated rounded-lg p-4">
                     <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                      <MapPin size={14} className="text-[#1ed760]" /> {uiT('Address', 'αñ¬αññαñ╛')}
+                      <MapPin size={14} className="text-[#1ed760]" /> {uiT('Address', 'पता')}
                     </h3>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       <div className="md:col-span-2">
                         <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Address', 'αñ¬αññαñ╛')}
+                          {uiT('Address', 'पता')}
                         </label>
                         <textarea
                           className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
@@ -1020,12 +1005,12 @@ export default function Customers(): React.JSX.Element {
                           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
                             setForm({ ...form, address: e.target.value })
                           }
-                          aria-label={uiT('Address', 'αñ¬αññαñ╛')}
+                          aria-label={uiT('Address', 'पता')}
                         />
                       </div>
                       <div>
                         <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('City', 'αñ╢αñ╣αñ░')}
+                          {uiT('City', 'शहर')}
                         </label>
                         <SmartSuggestInput
                           className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
@@ -1042,7 +1027,7 @@ export default function Customers(): React.JSX.Element {
                   </div>
                   <div className="bg-th-elevated rounded-lg p-4">
                     <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                      <Tag size={14} className="text-[#1ed760]" /> {uiT('Tags', 'αñƒαÑêαñù')}
+                      <Tag size={14} className="text-[#1ed760]" /> {uiT('Tags', 'टैग')}
                     </h3>
                     <input
                       className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
@@ -1051,7 +1036,7 @@ export default function Customers(): React.JSX.Element {
                       onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
                         setForm({ ...form, tags: e.target.value })
                       }
-                      aria-label={uiT('Tags', 'αñƒαÑêαñù')}
+                      aria-label={uiT('Tags', 'टैग')}
                     />
                   </div>
                   <div className="bg-th-elevated rounded-lg p-4">
@@ -1095,7 +1080,7 @@ export default function Customers(): React.JSX.Element {
                       onClick={() => setShowForm(false)}
                       className="text-[15px] font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text transition-colors"
                     >
-                      {uiT('Cancel', 'αñ░αñªαÑìαñª αñòαñ░αÑçαñé')}
+                      {uiT('Cancel', 'रद्द करें')}
                     </button>
                     <button
                       type="submit"
@@ -1103,10 +1088,10 @@ export default function Customers(): React.JSX.Element {
                       className="text-[15px] font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
                     >
                       {isLoading
-                        ? uiT('Saving...', 'αñ╕αñ╣αÑçαñ£αñ╛ αñ£αñ╛ αñ░αñ╣αñ╛ αñ╣αÑê...')
+                        ? uiT('Saving...', 'सहेजा जा रहा है...')
                         : editing
-                          ? uiT('Edit', 'αñ╕αñéαñ¬αñ╛αñªαñ┐αññ αñòαñ░αÑçαñé')
-                          : uiT('Add Customer', 'αñùαÑìαñ░αñ╛αñ╣αñò αñ£αÑïαñíαñ╝αÑçαñé')}
+                          ? uiT('Edit', 'संपादित करें')
+                          : uiT('Add Customer', 'ग्राहक जोड़ें')}
                     </button>
                   </div>
                 </form>

@@ -170,5 +170,13 @@ export async function invalidateEntities(...entities: CacheEntity[]): Promise<vo
   for (const entity of entities) {
     for (const target of ENTITY_CACHE_TARGETS[entity]) targets.add(target);
   }
-  await Promise.all([...targets].map((target) => invalidateCache(target)));
+  if (!targets.size) return;
+  // Each explicit invalidation also clears the dashboard. Do that once per batch.
+  targets.add("/api/dashboard");
+  await Promise.all(
+    [...targets].map(async (target) => {
+      await cacheDel(target);
+      recordCacheMetric("INVALIDATION", target === "/api/dashboard" ? "dashboard" : "explicit");
+    })
+  );
 }
