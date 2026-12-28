@@ -1,5 +1,6 @@
+import SectionHeader from './SectionHeader';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, Pause, Play, Plus, RefreshCw, XCircle } from 'lucide-react';
+import { Eye, Pause, Play, Plus, XCircle } from 'lucide-react';
 import Modal from '../Modal';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -34,10 +35,12 @@ function emptyForm(): CampaignForm {
 }
 
 function statusColor(status: string): string {
-  if (status === 'COMPLETED') return 'bg-[#1ed760]/15 text-[#1ed760]';
-  if (status === 'FAILED' || status === 'CANCELLED') return 'bg-[#e74c3c]/15 text-[#e74c3c]';
-  if (status === 'PROCESSING' || status === 'QUEUED') return 'bg-blue-400/15 text-blue-400';
-  if (status === 'PAUSED') return 'bg-amber-400/15 text-amber-400';
+  if (status === 'COMPLETED') return 'bg-th-accent/10 text-th-accent';
+  if (status === 'FAILED' || status === 'CANCELLED')
+    return 'bg-red-500/10 text-red-700 dark:text-red-300';
+  if (status === 'PROCESSING' || status === 'QUEUED')
+    return 'bg-blue-500/10 text-blue-700 dark:text-blue-300';
+  if (status === 'PAUSED') return 'bg-th-warning/10 text-th-warning';
   return 'bg-th-elevated text-th-secondary';
 }
 
@@ -52,6 +55,7 @@ export default function CommunicationsCampaigns({
   const [campaigns, setCampaigns] = useState<WhatsAppCampaign[]>([]);
   const [templates, setTemplates] = useState<WhatsAppTemplateMapping[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [form, setForm] = useState<CampaignForm | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -59,6 +63,7 @@ export default function CommunicationsCampaigns({
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const [campaignRes, templateRes] = await Promise.all([
         communicationsService.listCampaigns({ page: 1, limit: 50 }),
@@ -71,14 +76,15 @@ export default function CommunicationsCampaigns({
         throw new Error(templateRes.message || 'Unable to load templates');
       setTemplates(templateRes.data);
     } catch (err) {
-      showError(err instanceof Error ? err.message : 'Unable to load campaigns');
+      setLoadError(err instanceof Error ? err.message : 'Unable to load campaigns');
     } finally {
       setLoading(false);
     }
-  }, [showError]);
+  }, []);
 
   useEffect(() => {
-    void load();
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
   }, [load]);
 
   const usableTemplates = useMemo(
@@ -212,21 +218,17 @@ export default function CommunicationsCampaigns({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold">Announcements</h2>
-          <p className="text-sm text-th-secondary">
-            Choose an approved marketing message, preview subscribers and send or schedule it. Order
-            updates stay separate.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button className="btn btn-ghost btn-sm" onClick={() => void load()} disabled={loading}>
-            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Refresh
-          </button>
+      <SectionHeader
+        title="Announcements"
+        description="Preview the audience before scheduling or sending an approved marketing message."
+        loading={loading}
+        onReload={load}
+        error={loadError}
+      >
+        {!loadError && usableTemplates.length > 0 && (
           <button
-            className="btn btn-primary btn-sm"
-            disabled={!usableTemplates.length}
+            className="btn-primary btn-sm"
+            disabled={loading}
             onClick={() =>
               setForm({
                 ...emptyForm(),
@@ -236,116 +238,121 @@ export default function CommunicationsCampaigns({
           >
             <Plus size={16} /> New draft
           </button>
-        </div>
-      </div>
-
-      {!loading && !usableTemplates.length && (
-        <div className="rounded-lg bg-th-elevated p-4 text-sm space-y-2">
-          <p className="font-semibold">Set up a marketing template first</p>
-          <p>
-            Get a text-only marketing template approved in WhatsApp Manager. In Templates, link it
-            to Announcements. Order templates cannot be used for announcements.
-          </p>
-          <button className="btn btn-ghost btn-sm" onClick={onTemplates}>
+        )}
+      </SectionHeader>
+      {!loading && !loadError && !usableTemplates.length && (
+        <section className="wa-panel space-y-3 p-5 sm:p-6">
+          <h3 className="font-semibold">Set up a marketing template first</h3>
+          <ol className="list-decimal space-y-2 pl-5 text-sm text-th-secondary">
+            <li>Get a text-only marketing template approved in WhatsApp Manager.</li>
+            <li>Open Templates, edit Announcements and verify approval.</li>
+            <li>
+              Enable announcements in Overview. Only customers who agreed to promotions can receive
+              them.
+            </li>
+          </ol>
+          <button className="btn-primary btn-sm" onClick={onTemplates}>
             Open templates
           </button>
-        </div>
+        </section>
       )}
-      {!enabled && (
-        <p className="text-sm text-th-secondary">
-          Marketing sends are off. Check the sending controls in Overview.
+      {!enabled && !loadError && usableTemplates.length > 0 && (
+        <p className="text-sm text-th-warning">
+          Sending is off. Enable announcements in Overview when you are ready.
         </p>
       )}
       <div className="grid grid-cols-1 gap-3">
-        {campaigns.map((campaign) => (
-          <div
-            key={campaign.id}
-            className="card flex flex-col gap-3 p-4 lg:flex-row lg:items-center"
-          >
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{campaign.name}</span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs ${statusColor(campaign.status)}`}
-                >
-                  {campaign.status}
-                </span>
-                <span className="rounded-full bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
-                  {campaign.purpose}
-                </span>
+        {!loadError &&
+          campaigns.map((campaign) => (
+            <div
+              key={campaign.id}
+              className="card flex flex-col gap-3 p-4 xl:flex-row xl:items-center"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{campaign.name}</span>
+                  <span
+                    className={`rounded-badge px-2 py-0.5 text-xs ${statusColor(campaign.status)}`}
+                  >
+                    {campaign.status.charAt(0) +
+                      campaign.status.slice(1).toLowerCase().replace(/_/g, ' ')}
+                  </span>
+                  <span className="rounded-badge bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
+                    {campaign.purpose}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-th-secondary">
+                  {campaign.template?.metaTemplateName || 'template'} · matched{' '}
+                  {campaign.audienceMatched ?? 0} · eligible {campaign.eligibleCount ?? 0} · skipped{' '}
+                  {campaign.skippedCount ?? 0}
+                  {campaign.failureCount ? ` · failed ${campaign.failureCount}` : ''}
+                </p>
               </div>
-              <p className="mt-1 text-xs text-th-secondary">
-                {campaign.template?.metaTemplateName || 'template'} · matched{' '}
-                {campaign.audienceMatched ?? 0} · eligible {campaign.eligibleCount ?? 0} · skipped{' '}
-                {campaign.skippedCount ?? 0}
-                {campaign.failureCount ? ` · failed ${campaign.failureCount}` : ''}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                className="btn btn-ghost btn-sm"
-                disabled={busyId === campaign.id}
-                onClick={() => void runAction(campaign, 'preview')}
-              >
-                <Eye size={16} /> Preview
-              </button>
-              {campaign.status === 'DRAFT' && (
-                <button className="btn btn-ghost btn-sm" onClick={() => editDraft(campaign)}>
-                  Edit draft
-                </button>
-              )}
-              {campaign.scheduledAt && ['DRAFT', 'SCHEDULED'].includes(campaign.status) && (
-                <span className="text-xs">{new Date(campaign.scheduledAt).toLocaleString()}</span>
-              )}
-              {campaign.status === 'DRAFT' && campaign.scheduledAt && (
-                <button
-                  disabled={!enabled || busyId === campaign.id}
-                  className="btn btn-primary btn-sm"
-                  onClick={() => void runAction(campaign, 'schedule')}
-                >
-                  Schedule
-                </button>
-              )}
-              {['DRAFT', 'SCHEDULED'].includes(campaign.status) && (
-                <button
-                  className="btn btn-primary btn-sm"
-                  disabled={!enabled || busyId === campaign.id}
-                  onClick={() => void runAction(campaign, 'start')}
-                >
-                  <Play size={16} /> Send now
-                </button>
-              )}
-              {['SCHEDULED', 'QUEUED', 'PROCESSING'].includes(campaign.status) && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   className="btn btn-ghost btn-sm"
                   disabled={busyId === campaign.id}
-                  onClick={() => void runAction(campaign, 'pause')}
+                  onClick={() => void runAction(campaign, 'preview')}
                 >
-                  <Pause size={16} /> Pause
+                  <Eye size={16} /> Preview
                 </button>
-              )}
-              {campaign.status === 'PAUSED' && (
-                <button
-                  className="btn btn-primary btn-sm"
-                  disabled={!enabled || busyId === campaign.id}
-                  onClick={() => void runAction(campaign, 'resume')}
-                >
-                  <Play size={16} /> Resume
-                </button>
-              )}
-              {!['COMPLETED', 'COMPLETED_WITH_ERRORS', 'CANCELLED'].includes(campaign.status) && (
-                <button
-                  className="btn btn-ghost btn-sm"
-                  disabled={busyId === campaign.id}
-                  onClick={() => void runAction(campaign, 'cancel')}
-                >
-                  <XCircle size={16} /> Cancel
-                </button>
-              )}
+                {campaign.status === 'DRAFT' && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => editDraft(campaign)}>
+                    Edit draft
+                  </button>
+                )}
+                {campaign.scheduledAt && ['DRAFT', 'SCHEDULED'].includes(campaign.status) && (
+                  <span className="text-xs">{new Date(campaign.scheduledAt).toLocaleString()}</span>
+                )}
+                {campaign.status === 'DRAFT' && campaign.scheduledAt && (
+                  <button
+                    disabled={!enabled || busyId === campaign.id}
+                    className="btn btn-primary btn-sm"
+                    onClick={() => void runAction(campaign, 'schedule')}
+                  >
+                    Schedule
+                  </button>
+                )}
+                {['DRAFT', 'SCHEDULED'].includes(campaign.status) && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={!enabled || busyId === campaign.id}
+                    onClick={() => void runAction(campaign, 'start')}
+                  >
+                    <Play size={16} /> Send now
+                  </button>
+                )}
+                {['SCHEDULED', 'QUEUED', 'PROCESSING'].includes(campaign.status) && (
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    disabled={busyId === campaign.id}
+                    onClick={() => void runAction(campaign, 'pause')}
+                  >
+                    <Pause size={16} /> Pause
+                  </button>
+                )}
+                {campaign.status === 'PAUSED' && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={!enabled || busyId === campaign.id}
+                    onClick={() => void runAction(campaign, 'resume')}
+                  >
+                    <Play size={16} /> Resume
+                  </button>
+                )}
+                {!['COMPLETED', 'COMPLETED_WITH_ERRORS', 'CANCELLED'].includes(campaign.status) && (
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    disabled={busyId === campaign.id}
+                    onClick={() => void runAction(campaign, 'cancel')}
+                  >
+                    <XCircle size={16} /> Cancel
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
-        {!loading && usableTemplates.length > 0 && campaigns.length === 0 && (
+          ))}
+        {!loading && !loadError && usableTemplates.length > 0 && campaigns.length === 0 && (
           <div className="card p-6 text-sm text-th-secondary">
             No announcements yet. Create a draft to preview the audience.
           </div>
@@ -359,7 +366,7 @@ export default function CommunicationsCampaigns({
         size="lg"
       >
         {form && (
-          <div className="space-y-4">
+          <div className="wa-page space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block text-sm">
                 <span className="mb-1 block text-th-secondary">Announcement name</span>
@@ -455,7 +462,7 @@ export default function CommunicationsCampaigns({
         title={preview ? `Preview: ${preview.name}` : 'Audience preview'}
       >
         {preview && (
-          <div className="space-y-4 text-sm">
+          <div className="wa-page space-y-4 text-sm">
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded border border-th-border p-3">
                 <p className="text-xs text-th-secondary">Matched</p>

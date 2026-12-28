@@ -1,222 +1,413 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCheck,
+  ChevronRight,
+  CircleAlert,
+  Clock3,
+  Inbox,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
 import Modal from '../Modal';
-import { useToast } from '../../context/ToastContext';
+import { useTranslate } from '../../context/TranslateContext';
 import { communicationsService, type MessageLogEntry } from '../../services/communications.service';
+import { eventLabel } from './eventLabel';
 
-interface MessageDetail extends MessageLogEntry {
-  outbox?: {
-    eventType: string;
-    entityType: string;
-    entityId: string;
-    attempts: number;
-    lastError?: string | null;
-    lastErrorClass?: string | null;
-  } | null;
-  template?: { metaTemplateName: string; languageCode: string; localStatus: string } | null;
-}
-
-const STATUS_OPTIONS = [
-  'submitting',
-  'submitted',
-  'sent',
-  'delivered',
-  'read',
-  'retryable',
-  'failed',
-  'submission_unknown',
-  'skipped',
-  'received',
-];
-
-function statusLabel(status: string): string {
-  return status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, ' ');
-}
-
-function statusColor(status: string): string {
-  if (status === 'delivered' || status === 'read' || status === 'sent') {
-    return 'bg-[#1ed760]/15 text-[#1ed760]';
-  }
-  if (status === 'failed' || status === 'submission_unknown') {
-    return 'bg-[#e74c3c]/15 text-[#e74c3c]';
-  }
-  if (status === 'skipped' || status === 'retryable') return 'bg-amber-400/15 text-amber-400';
-  return 'bg-th-elevated text-th-secondary';
-}
-
-function formatDate(value?: string | null): string {
-  if (!value) return '—';
+const statuses: Record<string, string> = {
+  submitted: 'Submitted',
+  sent: 'Sent',
+  delivered: 'Delivered',
+  read: 'Read',
+  failed: 'Failed',
+  skipped: 'Skipped',
+  received: 'Received',
+  submitting: 'Sending',
+  retryable: 'Retry pending',
+  submission_unknown: 'Unconfirmed',
+};
+const shortDate = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric',
+  month: 'short',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: 'Asia/Kolkata',
+});
+const fullDate = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+  timeZone: 'Asia/Kolkata',
+});
+function formatDate(value: string, full = false) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
+  return Number.isFinite(date.getTime()) ? (full ? fullDate : shortDate).format(date) : '—';
+}
+function messageTitle(log: MessageLogEntry) {
+  if (log.campaign?.name) return log.campaign.name;
+  if (log.outbox?.eventType) return eventLabel(log.outbox.eventType);
+  if (log.status === 'received') return 'Incoming message';
+  return log.templateName?.replace(/_/g, ' ') || log.contentPreview || 'WhatsApp message';
+}
+function Status({ value }: { value: string }) {
+  const delivered = ['sent', 'delivered', 'read'].includes(value);
+  const warning = ['skipped', 'retryable', 'submission_unknown'].includes(value);
+  const failed = value === 'failed';
+  const Icon = delivered
+    ? CheckCheck
+    : warning || failed
+      ? CircleAlert
+      : value === 'received'
+        ? Inbox
+        : Clock3;
+  const tone = delivered
+    ? 'bg-th-accent/10 text-th-accent'
+    : warning
+      ? 'bg-th-warning/10 text-th-warning'
+      : failed
+        ? 'bg-red-500/10 text-red-700 dark:text-red-300'
+        : 'bg-th-elevated text-th-secondary';
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-badge px-2.5 py-1 text-xs font-semibold ${tone}`}
+    >
+      <Icon size={14} aria-hidden />
+      {statuses[value] || value.replace(/_/g, ' ')}
+    </span>
+  );
 }
 
-export default function CommunicationsLogs() {
-  const { error: showError } = useToast();
+function MessageDetail({ message }: { message: MessageLogEntry }) {
+  const incoming = message.status === 'received';
+  const skipped = message.status === 'skipped';
+  const steps = [
+    [skipped ? 'Skipped' : incoming ? 'Received' : 'Created', message.createdAt],
+    ...(!incoming && !skipped
+      ? [
+          ['Submitted', message.submittedAt],
+          ['Sent', message.sentAt],
+          ['Delivered', message.deliveredAt],
+          ['Read', message.readAt],
+          ['Failed', message.failedAt],
+        ]
+      : []),
+  ];
+  return (
+    <div className="space-y-5 text-sm [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="font-semibold text-base">{message.customer?.name || 'Unknown customer'}</p>
+          <p className="text-th-secondary">
+            {message.phoneMasked}
+            {message.customer?.customerId && ' · ' + message.customer.customerId}
+          </p>
+        </div>
+        <Status value={message.status} />
+      </div>
+      <div className="rounded-xl bg-th-elevated p-4">
+        <p className="font-semibold">{messageTitle(message)}</p>
+        {message.contentPreview && message.contentPreview !== messageTitle(message) && (
+          <p className="mt-1 text-th-secondary">{message.contentPreview}</p>
+        )}
+        {message.templateName && (
+          <p className="mt-2 text-th-secondary">
+            Template · {message.templateName}{' '}
+            {message.languageCode && '(' + message.languageCode + ')'}
+          </p>
+        )}
+        {message.category && (
+          <p className="mt-1 capitalize text-th-secondary">{message.category}</p>
+        )}
+      </div>
+      {(message.errorMessageSafe || message.errorCode || skipped) && (
+        <div className="rounded-xl border border-th-warning/30 bg-th-warning/5 p-4">
+          <p className="font-semibold text-th-warning">
+            {skipped ? 'Why this was skipped' : 'Message issue'}
+          </p>
+          <p className="mt-1">
+            {message.errorMessageSafe || 'No further information from the sender.'}
+          </p>
+          {message.errorCode && (
+            <p className="mt-1 text-th-secondary">Code · {message.errorCode}</p>
+          )}
+        </div>
+      )}
+      <div>
+        <h4 className="mb-2 font-semibold">Activity · IST</h4>
+        <ol className="divide-y divide-th-border">
+          {steps.map(
+            ([label, value]) =>
+              value && (
+                <li key={label} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span className="flex items-center gap-2">
+                    <span
+                      className={`size-2 rounded-full ${label === 'Failed' || skipped ? 'bg-th-warning' : 'bg-th-accent'}`}
+                    />
+                    {label}
+                  </span>
+                  <time className="text-th-secondary tabular-nums" dateTime={value}>
+                    {formatDate(value, true)}
+                  </time>
+                </li>
+              )
+          )}
+        </ol>
+      </div>
+    </div>
+  );
+}
+type Props = {
+  compact?: boolean;
+  refresh?: number;
+  onAll?: () => void;
+  status?: string;
+  onFilter?: (value: string) => void;
+};
+export default function CommunicationsLogs({
+  compact = false,
+  refresh = 0,
+  onAll,
+  status = '',
+  onFilter,
+}: Props) {
+  const { uiT: t } = useTranslate();
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
-  const sequence = useRef(0);
   const [logs, setLogs] = useState<MessageLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState('');
+  const [error, setError] = useState(false);
   const [search, setSearch] = useState('');
-  const [appliedSearch, setAppliedSearch] = useState('');
-  const [detail, setDetail] = useState<MessageDetail | null>(null);
-
+  const [applied, setApplied] = useState('');
+  const [selected, setSelected] = useState('');
+  const [detail, setDetail] = useState<MessageLogEntry | null>(null);
+  const [detailFailed, setDetailFailed] = useState(false);
+  const sequence = useRef(0);
+  const detailSequence = useRef(0);
+  const filter = Object.prototype.hasOwnProperty.call(statuses, status) ? status : '';
   const load = useCallback(async () => {
-    const request = ++sequence.current;
+    const req = ++sequence.current;
     setLoading(true);
+    setError(false);
     try {
       const res = await communicationsService.listLogs({
-        status: status || undefined,
-        search: appliedSearch.trim() || undefined,
+        status: filter || undefined,
+        search: applied || undefined,
         page,
-        limit: 50,
+        limit: compact ? 5 : 25,
         sort: 'createdAt',
         order: 'desc',
       });
-      if (request !== sequence.current) return;
-      if (res.success && res.data) {
-        setPages(Math.max(1, res.pages ?? 1));
-        setLogs(res.data);
-      } else {
-        showError(res.message || 'Unable to load message logs');
-      }
-    } catch (err) {
-      if (request !== sequence.current) return;
-      showError(err instanceof Error ? err.message : 'Unable to load message logs');
+      if (req !== sequence.current) return;
+      if (!res.success || !res.data) throw new Error();
+      setPages(Math.max(1, res.pages ?? 1));
+      setLogs(res.data);
+    } catch {
+      if (req === sequence.current) setError(true);
     } finally {
-      if (request === sequence.current) setLoading(false);
+      if (req === sequence.current) setLoading(false);
     }
-  }, [status, appliedSearch, page, showError]);
-
+  }, [filter, applied, page, compact]);
   useEffect(() => {
-    void load();
-  }, [load]);
-
+    const timer = setTimeout(() => void load(), 0);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [load, refresh]);
   function applySearch() {
-    if (page === 1 && search.trim() === appliedSearch) void load();
+    const term = search.trim();
+    if (page === 1 && term === applied) void load();
     else {
       setPage(1);
-      setAppliedSearch(search.trim());
+      setApplied(term);
     }
   }
-
   async function openDetail(id: string) {
+    const req = ++detailSequence.current;
+    setSelected(id);
+    setDetail(null);
+    setDetailFailed(false);
     try {
       const res = await communicationsService.getLog(id);
-      if (res.success && res.data) {
-        setDetail(res.data as MessageDetail);
-      } else {
-        showError(res.message || 'Unable to load message detail');
-      }
-    } catch (err) {
-      showError(err instanceof Error ? err.message : 'Unable to load message detail');
+      if (req !== detailSequence.current) return;
+      if (!res.success || !res.data) throw new Error();
+      setDetail(res.data);
+    } catch {
+      if (req === detailSequence.current) setDetailFailed(true);
     }
   }
-
+  const filtered = !!filter || !!applied;
   return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-base font-semibold">Message logs</h2>
-        <p className="text-sm text-th-secondary">
-          Open a message for delivery times. Skipped means the app stopped it before sending to
-          WhatsApp.
-        </p>
-      </div>
-
-      <div className="card flex flex-col gap-2 p-4 sm:flex-row">
-        <div className="relative flex-1">
-          <Search
-            size={18}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-th-secondary"
-          />
-          <input
-            className="input-field pl-10"
-            aria-label="Search messages"
-            placeholder="Search customer, template, or bill"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') applySearch();
-            }}
-          />
-        </div>
-        <button className="btn btn-ghost" onClick={applySearch}>
-          Search
-        </button>
-        <select
-          aria-label="Message status"
-          className="input-field sm:w-48"
-          value={status}
-          onChange={(event) => {
-            setPage(1);
-            setStatus(event.target.value);
-          }}
-        >
-          <option value="">All statuses</option>
-          {STATUS_OPTIONS.map((option) => (
-            <option key={option} value={option}>
-              {statusLabel(option)}
-            </option>
-          ))}
-        </select>
-        <button className="btn btn-ghost" onClick={() => void load()} disabled={loading}>
-          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Refresh
-        </button>
-      </div>
-
-      <div className="space-y-2">
-        {logs.map((log) => (
+    <section className="wa-panel overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+        <h2 className="text-base font-semibold">
+          {compact ? t('Recent messages', 'हाल के संदेश') : t('Message history', 'संदेश का इतिहास')}
+        </h2>
+        {compact ? (
           <button
-            key={log.id}
-            className="card flex w-full flex-col gap-2 p-3 text-left sm:flex-row sm:items-center"
-            onClick={() => void openDetail(log.id)}
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-th-accent"
+            onClick={onAll}
           >
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium">
-                {log.templateName || log.contentPreview || 'Message'}
-              </p>
-              <p className="text-xs text-th-secondary">
-                {log.phoneMasked} · {log.customer?.name || 'unknown customer'} ·{' '}
-                {formatDate(log.createdAt)}
-              </p>
-              {log.errorMessageSafe && (
-                <p
-                  className={`mt-1 text-xs ${log.status === 'skipped' ? 'text-th-secondary' : 'text-[#e74c3c]'}`}
-                >
-                  {log.errorMessageSafe}
-                </p>
-              )}
-            </div>
-            <span
-              className={`self-start rounded-full px-2 py-0.5 text-xs ${statusColor(log.status)}`}
-            >
-              {statusLabel(log.status)}
-            </span>
-            <span className="self-start rounded-full bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
-              {log.category || 'utility'}
-            </span>
+            {t('View all', 'सभी देखें')}
+            <ArrowRight size={16} />
           </button>
-        ))}
-        {!loading && logs.length === 0 && (
-          <div className="card p-6 text-sm text-th-secondary">No messages match these filters.</div>
+        ) : (
+          <button className="btn-ghost btn-sm" onClick={() => void load()} disabled={loading}>
+            <RefreshCw size={16} className={loading ? 'motion-safe:animate-spin' : ''} />
+            {t('Refresh', 'रीफ़्रेश')}
+          </button>
         )}
       </div>
-
-      {(pages > 1 || page > 1) && (
-        <nav aria-label="Message pages" className="flex items-center justify-between gap-2 text-sm">
+      {!compact && (
+        <form
+          className="flex flex-wrap items-center gap-2 px-4 pb-4 sm:px-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            applySearch();
+          }}
+        >
+          <div className="relative min-w-0 grow basis-full md:basis-56">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-th-secondary"
+              size={17}
+            />
+            <input
+              aria-label={t('Search messages', 'संदेश खोजें')}
+              type="search"
+              maxLength={100}
+              placeholder={t('Name, phone, bill, template', 'नाम, फ़ोन, बिल या टेम्पलेट')}
+              className="input-field !pl-10"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <select
+            aria-label={t('Message status', 'संदेश की स्थिति')}
+            className="input-field flex-1 basis-32 md:max-w-52"
+            value={filter}
+            onChange={(e) => {
+              setPage(1);
+              onFilter?.(e.target.value);
+            }}
+          >
+            <option value="">{t('All statuses', 'सभी स्थितियाँ')}</option>
+            {Object.entries(statuses).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <button className="btn-primary btn-sm" disabled={loading}>
+            {t('Search', 'खोजें')}
+          </button>
+          {filtered && (
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => {
+                setSearch('');
+                setApplied('');
+                setPage(1);
+                onFilter?.('');
+              }}
+            >
+              {t('Clear', 'हटाएँ')}
+            </button>
+          )}
+        </form>
+      )}
+      <div className="divide-y divide-th-border border-t border-th-border" aria-busy={loading}>
+        {error ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 p-5 text-sm"
+          >
+            <span>Messages could not be loaded.</span>
+            <button className="btn-secondary btn-sm" onClick={() => void load()}>
+              Try again
+            </button>
+          </div>
+        ) : loading && logs.length === 0 ? (
+          <div role="status" className="p-5 text-sm text-th-secondary">
+            Loading messages…
+          </div>
+        ) : logs.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-5 py-10 text-center text-sm">
+            <Inbox size={26} className="text-th-secondary" />
+            <p className="font-semibold">{filtered ? 'No matching messages' : 'No messages yet'}</p>
+            <p className="max-w-xs text-th-secondary">
+              {filtered
+                ? 'Try a different name, phone number or status.'
+                : 'Customer updates and any skipped messages will appear here.'}
+            </p>
+          </div>
+        ) : (
+          logs.map((log) => (
+            <button
+              key={log.id}
+              type="button"
+              onClick={() => void openDetail(log.id)}
+              className="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-th-hover/60 sm:px-5"
+            >
+              <span
+                className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-th-elevated text-sm font-semibold text-th-secondary sm:flex"
+                aria-hidden
+              >
+                {log.customer?.name
+                  ?.trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((w) => w[0])
+                  .join('')
+                  .toUpperCase() || '?'}
+              </span>
+              <span className="min-w-0 flex-1 text-sm">
+                <span className="flex flex-col items-start gap-x-2 gap-y-0.5 md:flex-row md:flex-wrap md:items-center">
+                  <strong className="font-semibold">
+                    {log.customer?.name || log.phoneMasked || 'Unknown customer'}
+                  </strong>
+                  {log.customer?.name && log.phoneMasked && !compact && (
+                    <span className="text-th-secondary">{log.phoneMasked}</span>
+                  )}
+                </span>
+                <span className="mt-0.5 block truncate text-th-secondary">{messageTitle(log)}</span>
+                {log.errorMessageSafe && !compact && (
+                  <span className="mt-1 block text-th-warning">{log.errorMessageSafe}</span>
+                )}
+              </span>
+              <span className="flex max-w-[48%] flex-col items-end gap-1 text-right">
+                <Status value={log.status} />
+                <time dateTime={log.createdAt} className="text-xs tabular-nums text-th-secondary">
+                  {formatDate(log.createdAt)}
+                </time>
+              </span>
+              <ChevronRight
+                size={16}
+                className="hidden shrink-0 text-th-muted group-hover:text-th-text sm:block"
+              />
+            </button>
+          ))
+        )}
+      </div>
+      {!compact && !error && (pages > 1 || page > 1) && (
+        <nav
+          className="flex flex-wrap items-center justify-between gap-1 border-t border-th-border p-3 text-sm"
+          aria-label="Message pages"
+        >
           <button
-            className="btn btn-ghost"
-            disabled={loading || page <= 1}
+            className="btn-ghost btn-sm"
+            disabled={loading || page === 1}
             onClick={() => setPage(page - 1)}
           >
             Previous
           </button>
           <span>
-            Page {page} of {pages}
+            {page} / {pages}
           </span>
           <button
-            className="btn btn-ghost"
+            className="btn-ghost btn-sm"
             disabled={loading || page >= pages}
             onClick={() => setPage(page + 1)}
           >
@@ -224,74 +415,28 @@ export default function CommunicationsLogs() {
           </button>
         </nav>
       )}
-      <Modal open={!!detail} onClose={() => setDetail(null)} title="Message detail" size="lg">
-        {detail && (
-          <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <p>
-                <span className="text-th-secondary">Customer:</span>{' '}
-                {detail.customer?.name || 'unknown'}
-              </p>
-              <p>
-                <span className="text-th-secondary">Phone:</span> {detail.phoneMasked}
-              </p>
-              <p>
-                <span className="text-th-secondary">Template:</span> {detail.templateName || '—'}
-              </p>
-              <p>
-                <span className="text-th-secondary">Language:</span> {detail.languageCode || '—'}
-              </p>
-              <p>
-                <span className="text-th-secondary">Status:</span>{' '}
-                <span className={`rounded-full px-2 py-0.5 text-xs ${statusColor(detail.status)}`}>
-                  {statusLabel(detail.status)}
-                </span>
-              </p>
-              <p>
-                <span className="text-th-secondary">Event:</span> {detail.outbox?.eventType || '—'}
-              </p>
-            </div>
-
-            {detail.status === 'skipped' ? (
-              <div className="rounded bg-th-elevated p-3">
-                <p className="font-medium">Why this was skipped</p>
-                <p className="mt-1 text-th-secondary">{detail.errorMessageSafe}</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {[
-                  ['Submitted', detail.submittedAt],
-                  ['Sent', detail.sentAt],
-                  ['Delivered', detail.deliveredAt],
-                  ['Read', detail.readAt],
-                  ['Failed', detail.failedAt],
-                ].map(([label, value]) => (
-                  <div key={label} className="rounded border border-th-border p-2">
-                    <p className="text-xs text-th-secondary">{label}</p>
-                    <p className="text-xs">{formatDate(value as string | null | undefined)}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-            {detail.status !== 'skipped' && (detail.errorCode || detail.errorMessageSafe) && (
-              <div className="rounded border border-[#e74c3c]/40 bg-[#e74c3c]/10 p-3">
-                <p className="font-medium text-[#e74c3c]">Error {detail.errorCode || ''}</p>
-                <p className="text-th-secondary">{detail.errorMessageSafe || 'Unknown error'}</p>
-                {detail.outbox?.lastError && (
-                  <p className="mt-1 text-xs text-th-secondary">
-                    Outbox: {detail.outbox.lastError}
-                  </p>
-                )}
-              </div>
-            )}
-
-            <div>
-              <p className="mb-1 font-medium">Content preview</p>
-              <p className="text-th-secondary">{detail.contentPreview || '—'}</p>
-            </div>
+      <Modal
+        open={!!selected}
+        title={t('Message details', 'संदेश विवरण')}
+        onClose={() => {
+          detailSequence.current++;
+          setSelected('');
+        }}
+        size="md"
+      >
+        {detail ? (
+          <MessageDetail message={detail} />
+        ) : detailFailed ? (
+          <div className="space-y-3">
+            <p role="alert">Could not load this message.</p>
+            <button className="btn-secondary btn-sm" onClick={() => void openDetail(selected)}>
+              Try again
+            </button>
           </div>
+        ) : (
+          <p role="status">Loading details…</p>
         )}
       </Modal>
-    </div>
+    </section>
   );
 }

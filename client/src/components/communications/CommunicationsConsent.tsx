@@ -115,7 +115,7 @@ export default function CommunicationsConsent() {
         </p>
       </div>
 
-      <div className="card p-4">
+      <div className="rounded-xl border border-th-border p-3">
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
             <Search
@@ -123,7 +123,8 @@ export default function CommunicationsConsent() {
               className="absolute left-3 top-1/2 -translate-y-1/2 text-th-secondary"
             />
             <input
-              className="input-field pl-10"
+              className="input-field !pl-10"
+              aria-label="Search for a customer"
               placeholder="Search by name, phone, or customer ID"
               value={query}
               onChange={(event) => setQuery(event.target.value)}

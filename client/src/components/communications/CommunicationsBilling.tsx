@@ -84,7 +84,7 @@ function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: stri
               aria-invalid={!!input && entered === null}
             />
             {input && entered === null && (
-              <span role="alert" className="block text-xs text-red-500">
+              <span role="alert" className="block text-sm text-red-700 dark:text-red-300">
                 Enter a positive amount or zero with up to two decimal places.
               </span>
             )}
@@ -154,7 +154,7 @@ function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: stri
                 onChange={(e) => setCustom(e.target.value)}
               />
               {custom && !rate.costMicros && (
-                <span role="alert" className="block text-xs text-red-500">
+                <span role="alert" className="block text-sm text-red-700 dark:text-red-300">
                   Enter a rate above zero with up to six decimal places.
                 </span>
               )}
@@ -196,14 +196,14 @@ function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: stri
         <p className="mt-1 text-sm text-th-secondary">
           All branches on this WhatsApp account · Checked {timestamp(usage.asOf)}
         </p>
-        <dl className="mt-3 grid grid-cols-2 gap-3">
+        <dl className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-th-elevated p-4">
           <div>
             <dt className="text-sm text-th-secondary">Reported spend</dt>
-            <dd className="text-lg font-semibold">{money(usage.costMicros)}</dd>
+            <dd className="text-xl font-semibold tabular-nums">{money(usage.costMicros)}</dd>
           </div>
           <div>
             <dt className="text-sm text-th-secondary">Message volume</dt>
-            <dd className="text-lg font-semibold">{count.format(usage.volume)}</dd>
+            <dd className="text-xl font-semibold tabular-nums">{count.format(usage.volume)}</dd>
           </div>
         </dl>
       </div>

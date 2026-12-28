@@ -1,6 +1,7 @@
+import SectionHeader from './SectionHeader';
 import { eventLabel } from './eventLabel';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BellRing, Plus, RefreshCw, Zap } from 'lucide-react';
+import { BellRing, Plus, Zap } from 'lucide-react';
 import Modal from '../Modal';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -23,30 +24,42 @@ export default function CommunicationsAutomation() {
   const [reminders, setReminders] = useState<ReminderRule[]>([]);
   const [templates, setTemplates] = useState<WhatsAppTemplateMapping[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [reminderModal, setReminderModal] = useState<ReminderDraft | null>(null);
   const [savingReminder, setSavingReminder] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const [triggerRes, reminderRes, templateRes] = await Promise.all([
         communicationsService.getTriggers(),
         communicationsService.getReminderRules(),
         communicationsService.getTemplates(),
       ]);
-      if (triggerRes.success && triggerRes.data) setTriggers(triggerRes.data);
-      if (reminderRes.success && reminderRes.data) setReminders(reminderRes.data);
-      if (templateRes.success && templateRes.data) setTemplates(templateRes.data);
+      if (
+        !triggerRes.success ||
+        !reminderRes.success ||
+        !templateRes.success ||
+        !triggerRes.data ||
+        !reminderRes.data ||
+        !templateRes.data
+      )
+        throw new Error('Could not load automation rules.');
+      setTriggers(triggerRes.data);
+      setReminders(reminderRes.data);
+      setTemplates(templateRes.data);
     } catch (err) {
-      showError(err instanceof Error ? err.message : 'Unable to load automation settings');
+      setLoadError(err instanceof Error ? err.message : 'Unable to load automation settings');
     } finally {
       setLoading(false);
     }
-  }, [showError]);
+  }, []);
 
   useEffect(() => {
-    void load();
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
   }, [load]);
 
   const templatesByEvent = useMemo(() => {
@@ -143,183 +156,187 @@ export default function CommunicationsAutomation() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold">Automation rules</h2>
-          <p className="text-sm text-th-secondary">
-            Rules apply to all branches. Verify a template in Templates before enabling its rule.
-          </p>
-        </div>
-        <button className="btn btn-ghost btn-sm" onClick={() => void load()} disabled={loading}>
-          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Refresh
-        </button>
-      </div>
-
-      <section className="space-y-3">
-        <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-          <Zap size={16} /> Event triggers
-        </h3>
-        <div className="grid grid-cols-1 gap-3">
-          {triggers.map((trigger) => {
-            const options = templatesByEvent.get(trigger.eventKey) || [];
-            const selected = options.find((row) => row.id === trigger.templateId);
-            const selectedApproved = selected?.localStatus === 'approved_confirmed';
-            return (
-              <div
-                key={trigger.id}
-                className="card flex flex-col gap-3 p-4 md:flex-row md:items-center"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium">{eventLabel(trigger.eventKey)}</span>
-                    <span className="rounded-full bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
-                      {trigger.category}
-                    </span>
-                    {!selectedApproved && (
-                      <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-xs text-amber-400">
-                        template not approved
-                      </span>
-                    )}
+      <SectionHeader
+        title="Automation"
+        description="Rules apply to all branches. Verify a template before enabling its rule."
+        loading={loading}
+        onReload={load}
+        error={loadError}
+      />
+      {!loadError && (!loading || triggers.length > 0) && (
+        <>
+          <section className="space-y-3">
+            <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+              <Zap size={16} /> Order and payment updates
+            </h3>
+            <div className="wa-group wa-panel divide-y divide-th-border">
+              {triggers.map((trigger) => {
+                const options = templatesByEvent.get(trigger.eventKey) || [];
+                const selected = options.find((row) => row.id === trigger.templateId);
+                const selectedApproved = selected?.localStatus === 'approved_confirmed';
+                return (
+                  <div
+                    key={trigger.id}
+                    className="flex flex-col gap-3 p-4 xl:flex-row xl:items-center"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold">{eventLabel(trigger.eventKey)}</p>
+                        {!selectedApproved && (
+                          <p className="mt-1 text-sm text-th-warning">
+                            {selected ? 'Verify template approval' : 'Select a template'}
+                          </p>
+                        )}
+                      </div>
+                      <label className="flex shrink-0 items-center gap-2 text-sm">
+                        <span className="text-th-secondary">{trigger.enabled ? 'On' : 'Off'}</span>
+                        <input
+                          role="switch"
+                          type="checkbox"
+                          aria-label={eventLabel(trigger.eventKey)}
+                          checked={trigger.enabled}
+                          disabled={
+                            !!savingId || loading || (!trigger.enabled && !selectedApproved)
+                          }
+                          onChange={(event) => toggleTrigger(trigger, event.target.checked)}
+                        />
+                      </label>
+                    </div>
+                    <select
+                      aria-label={eventLabel(trigger.eventKey) + ' template'}
+                      className="input-field xl:max-w-[48%]"
+                      value={trigger.templateId || ''}
+                      disabled={!!savingId || loading}
+                      onChange={(event) =>
+                        void updateTrigger(trigger, { templateId: event.target.value || null })
+                      }
+                    >
+                      <option value="">Select a template…</option>
+                      {options.map((template) => (
+                        <option
+                          key={template.id}
+                          value={template.id}
+                          disabled={
+                            trigger.enabled && template.localStatus !== 'approved_confirmed'
+                          }
+                        >
+                          {template.metaTemplateName} ({template.languageCode})
+                        </option>
+                      ))}
+                    </select>
                   </div>
+                );
+              })}
+              {!loading && triggers.length === 0 && (
+                <div className="card p-6 text-sm text-th-secondary">No triggers found.</div>
+              )}
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                <BellRing size={16} /> Payment reminder rules
+              </h3>
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() =>
+                  setReminderModal({
+                    name: '',
+                    enabled: false,
+                    daysAfterBill: 7,
+                    templateId: reminderTemplates[0]?.id || '',
+                  })
+                }
+              >
+                <Plus size={16} /> Add rule
+              </button>
+            </div>
+            <div className="wa-group wa-panel divide-y divide-th-border">
+              {reminders.map((rule) => (
+                <div key={rule.id} className="flex flex-col gap-3 p-4 xl:flex-row xl:items-center">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{rule.name}</p>
+                    <p className="text-xs text-th-secondary">
+                      {reminderTemplates.find((t) => t.id === rule.templateId)?.metaTemplateName ||
+                        'No template selected'}
+                    </p>
+                  </div>
+                  <label className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="text-th-secondary">Days after bill</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      className="input-field max-w-24"
+                      defaultValue={rule.daysAfterBill}
+                      disabled={savingId === rule.id}
+                      onBlur={(event) => {
+                        const value = Number(event.target.value);
+                        if (!event.target.validity.valid || !Number.isInteger(value) || value < 1) {
+                          event.target.value = String(rule.daysAfterBill);
+                          showError('Enter a whole number between 1 and 365 days');
+                          return;
+                        }
+                        if (value !== rule.daysAfterBill) {
+                          void updateReminder(rule, { daysAfterBill: value });
+                        }
+                      }}
+                    />
+                  </label>
                   <select
-                    aria-label={eventLabel(trigger.eventKey) + ' template'}
-                    className="input-field mt-2"
-                    value={trigger.templateId || ''}
-                    disabled={savingId === trigger.id}
+                    aria-label={rule.name + ' template'}
+                    className="input-field w-full md:w-64"
+                    value={rule.templateId || ''}
+                    disabled={savingId === rule.id}
                     onChange={(event) =>
-                      void updateTrigger(trigger, { templateId: event.target.value || null })
+                      void updateReminder(rule, { templateId: event.target.value || null })
                     }
                   >
                     <option value="">Select a template…</option>
-                    {options.map((template) => (
+                    {reminderTemplates.map((template) => (
                       <option key={template.id} value={template.id}>
                         {template.metaTemplateName} ({template.languageCode})
-                        {template.localStatus === 'approved_confirmed' ? '' : ' — not approved'}
                       </option>
                     ))}
                   </select>
+                  <label className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="text-th-secondary">Enabled</span>
+                    <input
+                      role="switch"
+                      type="checkbox"
+                      className="toggle h-4 w-8"
+                      aria-label={rule.name}
+                      checked={rule.enabled}
+                      disabled={
+                        savingId === rule.id ||
+                        (!rule.enabled &&
+                          !reminderTemplates.some(
+                            (t) =>
+                              t.id === rule.templateId && t.localStatus === 'approved_confirmed'
+                          ))
+                      }
+                      onChange={(event) =>
+                        void updateReminder(rule, { enabled: event.target.checked })
+                      }
+                    />
+                  </label>
                 </div>
-                <label className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="text-th-secondary">Enabled</span>
-                  <input
-                    role="switch"
-                    type="checkbox"
-                    className="toggle h-4 w-8"
-                    aria-label={eventLabel(trigger.eventKey)}
-                    checked={trigger.enabled}
-                    disabled={savingId === trigger.id || (!trigger.enabled && !selectedApproved)}
-                    onChange={(event) => toggleTrigger(trigger, event.target.checked)}
-                  />
-                </label>
-              </div>
-            );
-          })}
-          {!loading && triggers.length === 0 && (
-            <div className="card p-6 text-sm text-th-secondary">No triggers found.</div>
-          )}
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-            <BellRing size={16} /> Payment reminder rules
-          </h3>
-          <button
-            className="btn btn-ghost btn-sm"
-            onClick={() =>
-              setReminderModal({
-                name: '',
-                enabled: false,
-                daysAfterBill: 7,
-                templateId: reminderTemplates[0]?.id || '',
-              })
-            }
-          >
-            <Plus size={16} /> Add rule
-          </button>
-        </div>
-        <div className="grid grid-cols-1 gap-3">
-          {reminders.map((rule) => (
-            <div key={rule.id} className="card flex flex-col gap-3 p-4 md:flex-row md:items-center">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{rule.name}</p>
-                <p className="text-xs text-th-secondary">
-                  {reminderTemplates.find((t) => t.id === rule.templateId)?.metaTemplateName ||
-                    'No template selected'}
-                </p>
-              </div>
-              <label className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-th-secondary">Days after bill</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={365}
-                  className="input-field w-24"
-                  defaultValue={rule.daysAfterBill}
-                  disabled={savingId === rule.id}
-                  onBlur={(event) => {
-                    const value = Number(event.target.value);
-                    if (!event.target.validity.valid || !Number.isInteger(value) || value < 1) {
-                      event.target.value = String(rule.daysAfterBill);
-                      showError('Enter a whole number between 1 and 365 days');
-                      return;
-                    }
-                    if (value !== rule.daysAfterBill) {
-                      void updateReminder(rule, { daysAfterBill: value });
-                    }
-                  }}
-                />
-              </label>
-              <select
-                aria-label={rule.name + ' template'}
-                className="input-field w-full md:w-64"
-                value={rule.templateId || ''}
-                disabled={savingId === rule.id}
-                onChange={(event) =>
-                  void updateReminder(rule, { templateId: event.target.value || null })
-                }
-              >
-                <option value="">Select a template…</option>
-                {reminderTemplates.map((template) => (
-                  <option key={template.id} value={template.id}>
-                    {template.metaTemplateName} ({template.languageCode})
-                  </option>
-                ))}
-              </select>
-              <label className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-th-secondary">Enabled</span>
-                <input
-                  role="switch"
-                  type="checkbox"
-                  className="toggle h-4 w-8"
-                  aria-label={rule.name}
-                  checked={rule.enabled}
-                  disabled={
-                    savingId === rule.id ||
-                    (!rule.enabled &&
-                      !reminderTemplates.some(
-                        (t) => t.id === rule.templateId && t.localStatus === 'approved_confirmed'
-                      ))
-                  }
-                  onChange={(event) => void updateReminder(rule, { enabled: event.target.checked })}
-                />
-              </label>
+              ))}
+              {!loading && reminders.length === 0 && (
+                <div className="card p-6 text-sm text-th-secondary">No reminder rules yet.</div>
+              )}
             </div>
-          ))}
-          {!loading && reminders.length === 0 && (
-            <div className="card p-6 text-sm text-th-secondary">No reminder rules yet.</div>
-          )}
-        </div>
-      </section>
-
+          </section>
+        </>
+      )}
       <Modal
         open={!!reminderModal}
         onClose={() => setReminderModal(null)}
         title="Add payment reminder rule"
       >
         {reminderModal && (
-          <div className="space-y-4">
+          <div className="wa-page space-y-4">
             <label className="block text-sm">
               <span className="mb-1 block text-th-secondary">Rule name</span>
               <input
@@ -374,7 +391,7 @@ export default function CommunicationsAutomation() {
               />
               <span>Enable immediately</span>
             </label>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <button
                 className="btn btn-ghost"
                 onClick={() => setReminderModal(null)}

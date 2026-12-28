@@ -1,6 +1,7 @@
+import SectionHeader from './SectionHeader';
 import { eventLabel } from './eventLabel';
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle, Pencil, RefreshCw, ShieldAlert } from 'lucide-react';
+import { CheckCircle, Pencil } from 'lucide-react';
 import Modal from '../Modal';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -57,9 +58,9 @@ function toForm(template: WhatsAppTemplateMapping): TemplateForm {
 }
 
 function statusClasses(status: string): string {
-  if (status === 'approved_confirmed') return 'bg-[#1ed760]/15 text-[#1ed760]';
-  if (status === 'rejected') return 'bg-[#e74c3c]/15 text-[#e74c3c]';
-  if (status === 'awaiting_external_confirmation') return 'bg-amber-400/15 text-amber-400';
+  if (status === 'approved_confirmed') return 'bg-th-accent/10 text-th-accent';
+  if (status === 'rejected') return 'bg-red-500/10 text-red-700 dark:text-red-300';
+  if (status === 'awaiting_external_confirmation') return 'bg-th-warning/10 text-th-warning';
   return 'bg-th-elevated text-th-secondary';
 }
 
@@ -67,27 +68,30 @@ export default function CommunicationsTemplates() {
   const { success: showSuccess, error: showError } = useToast();
   const [templates, setTemplates] = useState<WhatsAppTemplateMapping[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<TemplateForm | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await communicationsService.getTemplates();
       if (res.success && res.data) {
         setTemplates(res.data);
       } else {
-        showError(res.message || 'Unable to load templates');
+        setLoadError(res.message || 'Unable to load templates');
       }
     } catch (err) {
-      showError(err instanceof Error ? err.message : 'Unable to load templates');
+      setLoadError(err instanceof Error ? err.message : 'Unable to load templates');
     } finally {
       setLoading(false);
     }
-  }, [showError]);
+  }, []);
 
   useEffect(() => {
-    void load();
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
   }, [load]);
 
   function updateParameter(index: number, field: 'key' | 'source', value: string) {
@@ -164,7 +168,9 @@ export default function CommunicationsTemplates() {
     }
   }
 
+  const [verifying, setVerifying] = useState<string | null>(null);
   async function markApproved(template: WhatsAppTemplateMapping) {
+    setVerifying(template.id);
     try {
       const res = await communicationsService.patchTemplate(template.id, {
         localStatus: 'approved_confirmed',
@@ -177,83 +183,85 @@ export default function CommunicationsTemplates() {
       }
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Unable to update template');
+    } finally {
+      setVerifying(null);
     }
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold">Template mappings</h2>
-          <p className="text-sm text-th-secondary">
-            Map each event to a template approved in Meta. Triggers only send when the status is
-            confirmed approved.
-          </p>
-        </div>
-        <button className="btn btn-ghost btn-sm" onClick={() => void load()} disabled={loading}>
-          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Refresh
-        </button>
-      </div>
-
-      <div className="rounded-md border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-300">
-        <ShieldAlert size={16} className="mr-1 inline" />
-        Enter the exact name, language and parameters from WhatsApp Manager, then verify approval.
-      </div>
-
-      <div className="grid grid-cols-1 gap-3">
-        {templates.map((template) => (
-          <div
-            key={template.id}
-            className="card flex flex-col gap-3 p-4 md:flex-row md:items-center"
-          >
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-medium">{eventLabel(template.eventKey)}</span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs ${statusClasses(template.localStatus)}`}
-                >
-                  {STATUS_LABELS[template.localStatus] || template.localStatus}
-                </span>
-                <span className="rounded-full bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
-                  {template.category}
-                </span>
+      <SectionHeader
+        title="Message templates"
+        description="Match the name, language and fields in WhatsApp Manager. Verify approval before using a template."
+        loading={loading}
+        onReload={load}
+        error={loadError}
+      />
+      {!loadError && (!loading || templates.length > 0) && (
+        <div className="wa-group wa-panel divide-y divide-th-border">
+          {templates.map((template) => (
+            <div key={template.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold">{eventLabel(template.eventKey)}</span>
+                  <span
+                    className={`rounded-badge px-2 py-0.5 text-xs ${statusClasses(template.localStatus)}`}
+                  >
+                    {STATUS_LABELS[template.localStatus] || template.localStatus}
+                  </span>
+                  <span className="rounded-badge bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
+                    {template.category}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm text-th-secondary">
+                  <span className="font-mono text-xs">
+                    {template.metaTemplateName || '(no template)'}
+                  </span>
+                  {' · '}
+                  {template.languageCode}
+                  {' · '}
+                  <span className="whitespace-nowrap">
+                    {template.parameterMap?.length === 1
+                      ? '1 field'
+                      : (template.parameterMap?.length ?? 0) + ' fields'}
+                  </span>
+                </p>
               </div>
-              <p className="mt-1 truncate text-sm text-th-secondary">
-                <span className="font-mono">{template.metaTemplateName || '(no template)'}</span>
-                {' · '}
-                {template.languageCode}
-                {' · '}
-                {Array.isArray(template.parameterMap) ? template.parameterMap.length : 0} params
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {template.localStatus !== 'approved_confirmed' && (
+              <div className="flex flex-wrap items-center gap-2">
+                {template.localStatus !== 'approved_confirmed' && (
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    disabled={!!verifying || loading}
+                    onClick={() => void markApproved(template)}
+                  >
+                    <CheckCircle size={16} />{' '}
+                    {verifying === template.id ? 'Verifying…' : 'Verify approval'}
+                  </button>
+                )}
                 <button
                   className="btn btn-ghost btn-sm"
-                  onClick={() => void markApproved(template)}
+                  disabled={!!verifying || loading}
+                  onClick={() => setForm(toForm(template))}
                 >
-                  <CheckCircle size={16} /> Verify approval
+                  <Pencil size={16} /> Edit
                 </button>
-              )}
-              <button className="btn btn-ghost btn-sm" onClick={() => setForm(toForm(template))}>
-                <Pencil size={16} /> Edit
-              </button>
+              </div>
             </div>
-          </div>
-        ))}
-        {!loading && templates.length === 0 && (
-          <div className="card p-6 text-sm text-th-secondary">No template mappings found.</div>
-        )}
-      </div>
+          ))}
+          {!loading && templates.length === 0 && (
+            <div className="card p-6 text-sm text-th-secondary">No template mappings found.</div>
+          )}
+        </div>
+      )}
 
       <Modal
         open={!!form}
         onClose={() => setForm(null)}
-        title={form ? `Map ${eventLabel(form.eventKey)}` : 'Template mapping'}
+        title={form ? `Edit · ${eventLabel(form.eventKey)}` : 'Template mapping'}
         size="lg"
       >
         {form && (
-          <div className="space-y-4">
+          <div className="wa-page space-y-4">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <label className="block text-sm">
                 <span className="mb-1 block text-th-secondary">Meta template name</span>
@@ -311,35 +319,45 @@ export default function CommunicationsTemplates() {
             </div>
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium">Body parameters</span>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={addParameter}>
                   Add parameter
                 </button>
               </div>
               {form.parameters.map((row, index) => (
-                <div key={index} className="flex flex-wrap items-center gap-2">
-                  <input
-                    className="input-field"
-                    placeholder="template key e.g. customer_name"
-                    value={row.key}
-                    onChange={(event) => updateParameter(index, 'key', event.target.value)}
-                  />
-                  <span className="text-th-muted">→</span>
-                  <input
-                    className="input-field"
-                    placeholder="data source e.g. customer_name"
-                    value={row.source}
-                    onChange={(event) => updateParameter(index, 'source', event.target.value)}
-                  />
+                <fieldset
+                  key={index}
+                  className="grid min-w-0 gap-2 rounded-xl border border-th-border p-3 sm:grid-cols-2"
+                >
+                  <legend className="px-1 text-sm font-semibold">Field {index + 1}</legend>
+                  <label className="text-sm">
+                    Template key
+                    <input
+                      className="input-field mt-1"
+                      placeholder="customer_name"
+                      value={row.key}
+                      onChange={(event) => updateParameter(index, 'key', event.target.value)}
+                    />
+                  </label>
+                  <label className="text-sm">
+                    Data source
+                    <input
+                      className="input-field mt-1"
+                      placeholder="customer_name"
+                      value={row.source}
+                      onChange={(event) => updateParameter(index, 'source', event.target.value)}
+                    />
+                  </label>
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
+                    className="btn-ghost btn-sm justify-self-end sm:col-span-2"
+                    aria-label={'Remove field ' + (index + 1)}
                     onClick={() => removeParameter(index)}
                   >
                     Remove
                   </button>
-                </div>
+                </fieldset>
               ))}
               {form.parameters.length === 0 && (
                 <p className="text-xs text-th-secondary">
@@ -349,7 +367,7 @@ export default function CommunicationsTemplates() {
               )}
             </div>
 
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <button className="btn btn-ghost" onClick={() => setForm(null)} disabled={saving}>
                 Cancel
               </button>
