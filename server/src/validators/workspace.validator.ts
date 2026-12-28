@@ -2,6 +2,7 @@ import { z } from "zod";
 import { splitsSchema } from "./payment.validator";
 
 export const transactionSchema = z.object({
+  whatsappOptInMobile: z.string().trim().min(1).max(32).optional(),
   customerId: z.string().optional(),
   customer: z
     .object({

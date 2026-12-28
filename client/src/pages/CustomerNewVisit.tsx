@@ -1,4 +1,5 @@
-﻿import { useState, useEffect, useRef } from 'react';
+import { useCounterConsent } from '../hooks/useCounterConsent';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import api from '../api';
@@ -43,6 +44,7 @@ export default function CustomerNewVisit() {
 
   const [customer, setCustomer] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const consent = useCounterConsent(customer?.mobile, id);
   const [saving, setSaving] = useState(false);
   const [step, setStep] = useState('service');
 
@@ -413,7 +415,7 @@ export default function CustomerNewVisit() {
     }
     setSaving(true);
     try {
-      const payload: any = { customerId: id };
+      const payload: any = { customerId: id, whatsappOptInMobile: consent.mobile };
 
       // Always create a visit record
       payload.visit = { visitType: visitType || 'new' };
@@ -675,6 +677,7 @@ export default function CustomerNewVisit() {
           {step === 'confirmation' && (
             <ConfirmationDashboard
               key="confirmation"
+              consentField={consent.field}
               visitType={visitType}
               visitDate={visitDate}
               visitDoctor={visitDoctor}

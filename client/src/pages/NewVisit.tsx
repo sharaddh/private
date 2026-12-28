@@ -1,3 +1,4 @@
+import { useCounterConsent } from '../hooks/useCounterConsent';
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../api';
 import { useToast } from '../context/ToastContext';
@@ -100,6 +101,10 @@ export default function NewVisit() {
     loading: citiesLoading,
     reload: reloadCities,
   } = useCustomerFieldSuggestions('city', isNewCustomer || !!selectedCustomer);
+  const consent = useCounterConsent(
+    selectedCustomer ? selectedCustomer.mobile : isNewCustomer ? customerForm.mobile : null,
+    selectedCustomer?._id
+  );
   const [visitType, setVisitType] = useState('new');
   const [visitDate, setVisitDate] = useState(todayStr());
   const [visitDoctor, setVisitDoctor] = useState('');
@@ -423,17 +428,16 @@ export default function NewVisit() {
     }
     setSaving(true);
     try {
-      const payload: any = {};
+      const payload: any = { whatsappOptInMobile: consent.mobile };
       if (selectedCustomer) payload.customerId = selectedCustomer._id;
       else {
-        if (customerForm.mobile) {
-          const ex = await api.get<any[]>(
-            `/api/customers?phone=${encodeURIComponent(customerForm.mobile)}`
-          );
-          const exList =
-            (ex.data as any)?.data || ((Array.isArray(ex.data) ? ex.data : []) as any[]);
-          if (ex.success && exList.length > 0) payload.customerId = exList[0]._id;
-        }
+        // Let the server resolve an exact phone match within this branch or
+        // create the customer in the visit transaction.
+        payload.customer = {
+          ...customerForm,
+          name: customerForm.name.trim(),
+          mobile: customerForm.mobile.trim(),
+        };
       }
 
       if (usePrescription || visitDoctor || visitRemarks || visitDate) {
@@ -1409,6 +1413,7 @@ export default function NewVisit() {
                 </div>
               </div>
 
+              {consent.field}
               <div className="flex justify-between pt-2">
                 <button
                   onClick={() => setStep('billing')}

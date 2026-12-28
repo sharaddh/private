@@ -7,7 +7,7 @@ import * as todoService from "../services/todo.service";
 import { listPageParamsFromQuery } from "../services/listBounds";
 
 export async function transaction(req: BranchRequest, res: Response) {
-  const data = await executeTransaction(req.body, req.branchId);
+  const data = await executeTransaction(req.body, req.branchId, req.user);
   await invalidateCache("/api/customers");
   await invalidateCache("/api/orders");
   await invalidateCache("/api/bills");

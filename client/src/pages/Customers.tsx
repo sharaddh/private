@@ -1,3 +1,4 @@
+import { useCounterConsent } from '../hooks/useCounterConsent';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
@@ -108,6 +109,7 @@ export default function Customers(): React.JSX.Element {
     isAyushman: false,
     abhaNumber: '',
   });
+  const consent = useCounterConsent(showForm && !editing ? form.mobile : null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const {
@@ -307,6 +309,7 @@ export default function Customers(): React.JSX.Element {
           .filter(Boolean),
         email: form.email || undefined,
         mobile: form.mobile || undefined,
+        whatsappOptInMobile: consent.mobile,
       };
       const res = editing
         ? await customerService.update<Customer>(editing._id, payload)
@@ -1003,6 +1006,7 @@ export default function Customers(): React.JSX.Element {
                         />
                       </div>
                     </div>
+                    {consent.field && <div className="mt-3">{consent.field}</div>}
                   </div>
                   <div className="bg-th-elevated rounded-lg p-4">
                     <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">

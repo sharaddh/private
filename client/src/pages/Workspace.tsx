@@ -1,3 +1,4 @@
+import { useCounterConsent } from '../hooks/useCounterConsent';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -166,6 +167,10 @@ export default function Workspace() {
     abhaNumber: '',
   });
 
+  const consent = useCounterConsent(
+    isNewCustomer ? customerForm.mobile : selectedCustomer?.mobile,
+    selectedCustomer?._id
+  );
   const [saving, setSaving] = useState<boolean>(false);
   const [step, setStep] = useState<string>('service');
 
@@ -678,7 +683,10 @@ export default function Workspace() {
       }
 
       const payload: Record<string, any> = {};
-      if (custId) payload.customerId = custId;
+      if (custId) {
+        payload.customerId = custId;
+        payload.whatsappOptInMobile = consent.mobile;
+      }
 
       payload.visit = { visitType: visitType || 'new' };
       if (visitDate) payload.visit.visitDate = visitDate;
@@ -1213,6 +1221,7 @@ export default function Workspace() {
               </div>
             </div>
 
+            {consent.field && <div className="mt-3">{consent.field}</div>}
             <div className="flex justify-between mt-6 pt-4 border-t border-th-border">
               <button
                 onClick={() => {
@@ -1238,6 +1247,7 @@ export default function Workspace() {
                     name: customerForm.name.trim(),
                     mobile: customerForm.mobile.trim(),
                   };
+                  if (consent.mobile) body.whatsappOptInMobile = consent.mobile;
                   if (customerForm.email?.trim()) body.email = customerForm.email.trim();
                   if (customerForm.address?.trim()) body.address = customerForm.address.trim();
                   if (customerForm.city?.trim()) body.city = customerForm.city.trim();
@@ -1684,6 +1694,7 @@ export default function Workspace() {
       {step === 'confirmation' && (
         <ConfirmationDashboard
           key="confirmation"
+          consentField={selectedCustomer ? consent.field : null}
           visitType={visitType}
           visitDate={visitDate}
           visitDoctor={visitDoctor}

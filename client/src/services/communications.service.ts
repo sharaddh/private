@@ -1,5 +1,5 @@
 import api from '../api';
-import { ApiService } from './base';
+import { ApiService, buildQueryString } from './base';
 import type { ApiResponse } from '../types';
 
 export interface WhatsAppStatusPayload {
@@ -437,11 +437,8 @@ export class CommunicationsService extends ApiService {
     limit?: number;
     sort?: 'createdAt' | 'status';
     order?: 'asc' | 'desc';
-  }): Promise<ApiResponse<MessageLogEntry[]>> {
-    const qs = params
-      ? '?' + new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString()
-      : '';
-    return api.get<MessageLogEntry[]>(`${this.basePath}/logs${qs}`);
+  }): Promise<ApiResponse<MessageLogEntry[]> & { pages?: number }> {
+    return api.get<MessageLogEntry[]>(`${this.basePath}/logs${buildQueryString(params ?? {})}`);
   }
 
   async getLog(id: string): Promise<ApiResponse<MessageLogEntry>> {

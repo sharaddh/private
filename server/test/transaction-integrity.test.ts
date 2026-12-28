@@ -17,6 +17,10 @@ import { prisma } from "../src/db/prisma";
 import { ctx } from "../src/utils/requestContext";
 import { istDateKey } from "../src/utils/date";
 import * as inventoryService from "../src/services/inventory.service";
+import { createCustomer } from "../src/services/customer.service";
+import { executeTransaction } from "../src/services/workspace.service";
+import { checkEligibility } from "../src/whatsapp/consent";
+import { logPage, unsentLogs } from "../src/whatsapp/messageLogs";
 import * as orderService from "../src/services/order.service";
 import * as billService from "../src/services/bill.service";
 import * as warehouseInventoryService from "../src/services/warehouseInventory.service";
@@ -51,6 +55,9 @@ function inBranch<T>(branchId: string, fn: () => Promise<T>): Promise<T> {
 async function cleanTransactional() {
   // Child → parent order so FK RESTRICT constraints are respected even without
   // CASCADE. Branches/users are left in place (reused per test file).
+  await prisma.whatsAppMessage.deleteMany();
+  await prisma.whatsAppConsentAudit.deleteMany();
+  await prisma.whatsAppPreference.deleteMany();
   await prisma.whatsAppReminder.deleteMany();
   await prisma.whatsAppOutbox.deleteMany();
   await prisma.whatsAppReminderRule.deleteMany();
@@ -547,5 +554,189 @@ it("advances each order stage once and rejects a stale In Lab action after Ready
     expect(await orderService.getOrderStatusCounts({})).toEqual({ Ready: 1 });
     expect((await advance("Ready", "Delivered")).order.status).toBe("Delivered");
     await expect(advance("In Lab", "Ready")).rejects.toThrow('Current stage is "Delivered"');
+  });
+});
+
+describe("WhatsApp counter consent", () => {
+  const actor = { sub: "staff-id", username: "Counter" };
+  const mobile = "9876543210";
+  it("records only explicit transaction consent, attributes it and resets on a changed number", async () => {
+    const c = await inBranch(branchA.id, () =>
+      createCustomer({ name: "Consent test", mobile, whatsappOptInMobile: mobile }, actor)
+    );
+    expect(await checkEligibility(branchA.id, c.id, "transactional")).toMatchObject({
+      eligible: true,
+    });
+    expect(await checkEligibility(branchA.id, c.id, "marketing")).toMatchObject({
+      eligible: false,
+    });
+    expect(
+      await prisma.whatsAppConsentAudit.findMany({ where: { customerId: c.id } })
+    ).toMatchObject([
+      { actorId: actor.sub, source: "customer_registration", toStatus: "opted_in" },
+    ]);
+    await prisma.customer.update({ where: { id: c.id }, data: { mobile: "9876543211" } });
+    expect(await checkEligibility(branchA.id, c.id, "transactional")).toMatchObject({
+      eligible: false,
+      reason: "transactional_consent_missing",
+    });
+  });
+
+  it("saves the new visit's customer, waits for Ordered, and queues one confirmation", async () => {
+    const result = await inBranch(branchA.id, () =>
+      executeTransaction(
+        {
+          customer: { name: "Visit customer", mobile },
+          visit: {},
+          order: {},
+          whatsappOptInMobile: mobile,
+        },
+        branchA.id,
+        actor
+      )
+    );
+    const customer = result.customer as Customer;
+    const order = result.order as { id: string };
+    expect(await checkEligibility(branchA.id, customer.id, "transactional")).toMatchObject({
+      eligible: true,
+    });
+    const where = { customerId: customer.id, eventType: "ORDER_CONFIRMED" };
+    expect(await prisma.whatsAppOutbox.count({ where })).toBe(0);
+    await inBranch(branchA.id, () =>
+      orderService.updateOrderStatus(order.id, { status: "Ordered" })
+    );
+    expect(await prisma.whatsAppOutbox.count({ where })).toBe(1);
+  });
+
+  it("confirms an order created directly as Ordered and preserves existing marketing permission", async () => {
+    const customerId = customerA.id;
+    const where = { customerId };
+    await prisma.whatsAppPreference.create({
+      data: {
+        customerId,
+        branchId: branchA.id,
+        phoneE164: "+919000000001",
+        phoneValidationStatus: "valid",
+        consentStatus: "opted_in",
+        marketingConsent: true,
+      },
+    });
+    await inBranch(branchA.id, () =>
+      orderService.createOrder(
+        {
+          customerId,
+          status: "Ordered",
+          whatsappOptInMobile: "9000000001",
+        },
+        actor
+      )
+    );
+    expect(await prisma.whatsAppPreference.findUnique({ where })).toMatchObject({
+      transactionalConsent: true,
+      marketingConsent: true,
+    });
+    expect(
+      await prisma.whatsAppOutbox.count({ where: { customerId, eventType: "ORDER_CONFIRMED" } })
+    ).toBe(1);
+  });
+
+  it("keeps unchecked, mismatched, opted-out and other-branch recipients protected", async () => {
+    const customerId = customerA.id;
+    const where = { customerId };
+    await inBranch(branchA.id, () => executeTransaction({ customerId, order: {} }));
+    expect(await prisma.whatsAppPreference.findUnique({ where })).toBeNull();
+    await expect(
+      inBranch(branchA.id, () =>
+        executeTransaction({ customerId, order: {}, whatsappOptInMobile: mobile })
+      )
+    ).rejects.toThrow(/number changed/);
+    await expect(
+      inBranch(branchA.id, () =>
+        executeTransaction({
+          customerId: customerB.id,
+          order: {},
+          whatsappOptInMobile: "9000000002",
+        })
+      )
+    ).rejects.toThrow();
+    await prisma.whatsAppPreference.create({
+      data: {
+        branchId: branchA.id,
+        customerId,
+        consentStatus: "opted_out",
+        phoneE164: "+919000000001",
+      },
+    });
+    await expect(
+      inBranch(branchA.id, () =>
+        executeTransaction({ customerId, order: {}, whatsappOptInMobile: "9000000001" })
+      )
+    ).rejects.toThrow(/opted out/);
+    expect(await prisma.order.count({ where })).toBe(1);
+    expect(await prisma.whatsAppConsentAudit.count({ where })).toBe(0);
+    expect((await prisma.whatsAppPreference.findUnique({ where }))?.consentStatus).toBe(
+      "opted_out"
+    );
+  });
+
+  it("includes masked skips and pre-send failures once, filters them and isolates branches", async () => {
+    const base = {
+      branchId: branchA.id,
+      customerId: customerA.id,
+      entityType: "order",
+      entityId: "order-id",
+      eventType: "ORDER_CONFIRMED",
+      occurredAt: new Date(),
+    };
+    const skipped = await prisma.whatsAppOutbox.create({
+      data: {
+        ...base,
+        eventId: "skip",
+        status: "completed",
+        lastError: "Skipped: transactional_consent_missing",
+        lastErrorClass: "recipient_ineligible",
+      },
+    });
+    const sent = await prisma.whatsAppOutbox.create({
+      data: { ...base, eventId: "sent", status: "completed" },
+    });
+    await prisma.whatsAppOutbox.create({
+      data: { ...base, eventId: "pre-fail", status: "failed", lastError: "Template unavailable" },
+    });
+    await prisma.whatsAppMessage.create({
+      data: {
+        branchId: branchA.id,
+        customerId: customerA.id,
+        outboxId: sent.id,
+        phoneE164: "+919000000001",
+        status: "delivered",
+        idempotencyKey: "sent",
+      },
+    });
+    const first = await logPage(branchA.id, { sort: "status", order: "asc" }, 1, 2);
+    expect(first).toMatchObject({
+      total: 3,
+      pages: 2,
+      data: [{ status: "delivered" }, { status: "failed" }],
+    });
+    const page = await logPage(
+      branchA.id,
+      { status: "skipped", search: "customer a", category: "utility" },
+      1,
+      10
+    );
+    expect(page).toMatchObject({
+      total: 1,
+      data: [
+        {
+          status: "skipped",
+          errorCode: "transactional_consent_missing",
+          phoneMasked: "******0001",
+        },
+      ],
+    });
+    expect(JSON.stringify(page)).not.toContain("9000000001");
+    expect(await unsentLogs(branchB.id, [skipped.id])).toEqual([]);
+    expect((await logPage(branchB.id, {}, 1, 10)).total).toBe(0);
   });
 });

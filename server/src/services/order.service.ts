@@ -1,3 +1,5 @@
+import { captureCounterConsent } from "../whatsapp/counterConsent";
+import type { JwtPayload } from "../types";
 import { Order } from "../models/order";
 import { Customer } from "../models/customer";
 import { Bill } from "../models/bill";
@@ -20,6 +22,7 @@ import { normalizeSplits, recordPayments, type PaymentSplit } from "./paymentSpl
 import type { PaginatedResult, OrderStatus } from "../types";
 
 interface CreateOrderData {
+  whatsappOptInMobile?: string;
   customerId: string;
   visitId?: string;
   frame?: string;
@@ -140,7 +143,7 @@ interface StatusUpdateResult {
   bill?: Record<string, any> | null;
 }
 
-export async function createOrder(data: CreateOrderData): Promise<OrderResult> {
+export async function createOrder(data: CreateOrderData, actor?: JwtPayload): Promise<OrderResult> {
   if (!data.customerId) {
     throw new AppError(400, "Customer ID is required");
   }
@@ -157,6 +160,16 @@ export async function createOrder(data: CreateOrderData): Promise<OrderResult> {
   // failed order never leaves a phantom order or a partially drained shelf.
   const order = await prisma.$transaction(async (tx) => {
     await assertStockAvailable(data, tx, branchId);
+    if (data.whatsappOptInMobile) {
+      await captureCounterConsent(
+        tx,
+        branchId,
+        customer.id,
+        data.whatsappOptInMobile,
+        "order_entry",
+        actor
+      );
+    }
 
     const created = await tx.order.create({
       data: {
@@ -207,7 +220,7 @@ export async function createOrder(data: CreateOrderData): Promise<OrderResult> {
   }
 
   await enqueueEventSafely({
-    eventType: "ORDER_CREATED",
+    eventType: order.status === "Ordered" ? "ORDER_CONFIRMED" : "ORDER_CREATED",
     entityType: "order",
     entityId: order.id,
     customerId: order.customerId,

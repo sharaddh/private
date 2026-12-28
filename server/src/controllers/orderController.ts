@@ -5,7 +5,7 @@ import * as orderService from "../services/order.service";
 import { sendSuccess, sendCreated } from "../utils/response";
 
 export async function create(req: BranchRequest, res: Response) {
-  const data = await orderService.createOrder(req.body);
+  const data = await orderService.createOrder(req.body, req.user);
   sendCreated(res, data);
 }
 

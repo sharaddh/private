@@ -3,6 +3,7 @@ import { VALID_CLASSIFICATIONS, VALID_PAYMENT_MODES } from "../types";
 import { splitsSchema } from "./payment.validator";
 
 export const createOrderSchema = z.object({
+  whatsappOptInMobile: z.string().trim().min(1).max(32).optional(),
   customerId: z.string().min(1),
   visitId: z.string().optional(),
   frame: z.string().optional(),

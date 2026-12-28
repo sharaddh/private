@@ -1,5 +1,5 @@
 import { Response } from "express";
-import { Prisma } from "@prisma/client";
+import { logPage, outboxPrefix, unsentLogs } from "../whatsapp/messageLogs";
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import type { BranchRequest } from "../types";
@@ -193,78 +193,18 @@ export async function getLogs(req: BranchRequest, res: Response) {
     100,
     Math.max(1, Number.parseInt(String(req.query.limit || "25"), 10) || 25)
   );
-  const search = String(req.query.search || "").trim();
-  const where: Prisma.WhatsAppMessageWhereInput = { branchId };
-
-  if (req.query.status) where.status = String(req.query.status);
-  if (req.query.category) where.category = String(req.query.category);
-  if (req.query.eventType) {
-    where.outbox = { is: { eventType: String(req.query.eventType) } };
-  }
-  if (req.query.from || req.query.to) {
-    where.createdAt = {
-      ...(req.query.from ? { gte: new Date(String(req.query.from)) } : {}),
-      ...(req.query.to ? { lte: new Date(String(req.query.to)) } : {}),
-    };
-  }
-  if (search) {
-    const matchingBills = await prisma.bill.findMany({
-      where: { branchId, billNumber: { contains: search, mode: "insensitive" } },
-      select: { id: true },
-      take: 100,
-    });
-    where.OR = [
-      { providerMessageId: { contains: search, mode: "insensitive" } },
-      { templateName: { contains: search, mode: "insensitive" } },
-      { customer: { is: { name: { contains: search, mode: "insensitive" } } } },
-      { customer: { is: { mobile: { contains: search } } } },
-      { outbox: { is: { entityId: search } } },
-      ...(matchingBills.length > 0
-        ? [{ outbox: { is: { entityId: { in: matchingBills.map((bill) => bill.id) } } } }]
-        : []),
-    ];
-  }
-
-  const sort = req.query.sort === "status" ? "status" : "createdAt";
-  const order = req.query.order === "asc" ? "asc" : "desc";
-  const [rows, total] = await Promise.all([
-    prisma.whatsAppMessage.findMany({
-      where,
-      include: {
-        customer: { select: { id: true, name: true, customerId: true } },
-        campaign: { select: { id: true, name: true, status: true } },
-        outbox: {
-          select: {
-            eventType: true,
-            entityType: true,
-            entityId: true,
-            lastErrorClass: true,
-          },
-        },
-      },
-      orderBy: { [sort]: order },
-      skip: (page - 1) * limit,
-      take: limit,
-    }),
-    prisma.whatsAppMessage.count({ where }),
-  ]);
-
-  res.json({
-    success: true,
-    data: rows.map((row) => ({
-      ...row,
-      idempotencyKey: undefined,
-      phoneE164: undefined,
-      phoneMasked: maskPhone(row.phoneE164),
-    })),
-    total,
-    page,
-    pages: Math.ceil(total / limit),
-  });
+  const result = await logPage(branchId, req.query as Record<string, string>, page, limit);
+  res.json({ success: true, ...result });
 }
 
 export async function getLogDetail(req: BranchRequest, res: Response) {
   const branchId = branchIdOf(req);
+  if (req.params.id.startsWith(outboxPrefix)) {
+    const [entry] = await unsentLogs(branchId, [req.params.id.slice(outboxPrefix.length)]);
+    if (!entry) throw new AppError(404, "Message log not found");
+    res.json({ success: true, data: entry });
+    return;
+  }
   const message = await prisma.whatsAppMessage.findFirst({
     where: { id: req.params.id, branchId },
     include: {

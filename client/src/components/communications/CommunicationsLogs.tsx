@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import Modal from '../Modal';
 import { useToast } from '../../context/ToastContext';
@@ -29,6 +29,10 @@ const STATUS_OPTIONS = [
   'received',
 ];
 
+function statusLabel(status: string): string {
+  return status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, ' ');
+}
+
 function statusColor(status: string): string {
   if (status === 'delivered' || status === 'read' || status === 'sent') {
     return 'bg-[#1ed760]/15 text-[#1ed760]';
@@ -36,7 +40,7 @@ function statusColor(status: string): string {
   if (status === 'failed' || status === 'submission_unknown') {
     return 'bg-[#e74c3c]/15 text-[#e74c3c]';
   }
-  if (status === 'retryable') return 'bg-amber-400/15 text-amber-400';
+  if (status === 'skipped' || status === 'retryable') return 'bg-amber-400/15 text-amber-400';
   return 'bg-th-elevated text-th-secondary';
 }
 
@@ -47,7 +51,10 @@ function formatDate(value?: string | null): string {
 }
 
 export default function CommunicationsLogs() {
-  const toast = useToast();
+  const { error: showError } = useToast();
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const sequence = useRef(0);
   const [logs, setLogs] = useState<MessageLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('');
@@ -56,31 +63,43 @@ export default function CommunicationsLogs() {
   const [detail, setDetail] = useState<MessageDetail | null>(null);
 
   const load = useCallback(async () => {
+    const request = ++sequence.current;
     setLoading(true);
     try {
       const res = await communicationsService.listLogs({
         status: status || undefined,
         search: appliedSearch.trim() || undefined,
-        page: 1,
+        page,
         limit: 50,
         sort: 'createdAt',
         order: 'desc',
       });
+      if (request !== sequence.current) return;
       if (res.success && res.data) {
+        setPages(Math.max(1, res.pages ?? 1));
         setLogs(res.data);
       } else {
-        toast.error(res.message || 'Unable to load message logs');
+        showError(res.message || 'Unable to load message logs');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to load message logs');
+      if (request !== sequence.current) return;
+      showError(err instanceof Error ? err.message : 'Unable to load message logs');
     } finally {
-      setLoading(false);
+      if (request === sequence.current) setLoading(false);
     }
-  }, [status, appliedSearch, toast]);
+  }, [status, appliedSearch, page, showError]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  function applySearch() {
+    if (page === 1 && search.trim() === appliedSearch) void load();
+    else {
+      setPage(1);
+      setAppliedSearch(search.trim());
+    }
+  }
 
   async function openDetail(id: string) {
     try {
@@ -88,10 +107,10 @@ export default function CommunicationsLogs() {
       if (res.success && res.data) {
         setDetail(res.data as MessageDetail);
       } else {
-        toast.error(res.message || 'Unable to load message detail');
+        showError(res.message || 'Unable to load message detail');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to load message detail');
+      showError(err instanceof Error ? err.message : 'Unable to load message detail');
     }
   }
 
@@ -100,7 +119,8 @@ export default function CommunicationsLogs() {
       <div>
         <h2 className="text-base font-semibold">Message logs</h2>
         <p className="text-sm text-th-secondary">
-          Phone numbers stay masked. Open a row to see delivery timestamps and the failure reason.
+          Open a message for delivery times. Skipped means the app stopped it before sending to
+          WhatsApp.
         </p>
       </div>
 
@@ -112,26 +132,31 @@ export default function CommunicationsLogs() {
           />
           <input
             className="input-field pl-10"
+            aria-label="Search messages"
             placeholder="Search customer, template, or bill"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                if (search.trim() === appliedSearch.trim()) void load();
-                else setAppliedSearch(search);
-              }
+              if (event.key === 'Enter') applySearch();
             }}
           />
         </div>
+        <button className="btn btn-ghost" onClick={applySearch}>
+          Search
+        </button>
         <select
+          aria-label="Message status"
           className="input-field sm:w-48"
           value={status}
-          onChange={(event) => setStatus(event.target.value)}
+          onChange={(event) => {
+            setPage(1);
+            setStatus(event.target.value);
+          }}
         >
           <option value="">All statuses</option>
           {STATUS_OPTIONS.map((option) => (
             <option key={option} value={option}>
-              {option}
+              {statusLabel(option)}
             </option>
           ))}
         </select>
@@ -156,13 +181,17 @@ export default function CommunicationsLogs() {
                 {formatDate(log.createdAt)}
               </p>
               {log.errorMessageSafe && (
-                <p className="mt-1 text-xs text-[#e74c3c]">{log.errorMessageSafe}</p>
+                <p
+                  className={`mt-1 text-xs ${log.status === 'skipped' ? 'text-th-secondary' : 'text-[#e74c3c]'}`}
+                >
+                  {log.errorMessageSafe}
+                </p>
               )}
             </div>
             <span
               className={`self-start rounded-full px-2 py-0.5 text-xs ${statusColor(log.status)}`}
             >
-              {log.status}
+              {statusLabel(log.status)}
             </span>
             <span className="self-start rounded-full bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
               {log.category || 'utility'}
@@ -174,6 +203,27 @@ export default function CommunicationsLogs() {
         )}
       </div>
 
+      {(pages > 1 || page > 1) && (
+        <nav aria-label="Message pages" className="flex items-center justify-between gap-2 text-sm">
+          <button
+            className="btn btn-ghost"
+            disabled={loading || page <= 1}
+            onClick={() => setPage(page - 1)}
+          >
+            Previous
+          </button>
+          <span>
+            Page {page} of {pages}
+          </span>
+          <button
+            className="btn btn-ghost"
+            disabled={loading || page >= pages}
+            onClick={() => setPage(page + 1)}
+          >
+            Next
+          </button>
+        </nav>
+      )}
       <Modal open={!!detail} onClose={() => setDetail(null)} title="Message detail" size="lg">
         {detail && (
           <div className="space-y-4 text-sm">
@@ -194,7 +244,7 @@ export default function CommunicationsLogs() {
               <p>
                 <span className="text-th-secondary">Status:</span>{' '}
                 <span className={`rounded-full px-2 py-0.5 text-xs ${statusColor(detail.status)}`}>
-                  {detail.status}
+                  {statusLabel(detail.status)}
                 </span>
               </p>
               <p>
@@ -202,22 +252,28 @@ export default function CommunicationsLogs() {
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {[
-                ['Submitted', detail.submittedAt],
-                ['Sent', detail.sentAt],
-                ['Delivered', detail.deliveredAt],
-                ['Read', detail.readAt],
-                ['Failed', detail.failedAt],
-              ].map(([label, value]) => (
-                <div key={label} className="rounded border border-th-border p-2">
-                  <p className="text-xs text-th-secondary">{label}</p>
-                  <p className="text-xs">{formatDate(value as string | null | undefined)}</p>
-                </div>
-              ))}
-            </div>
-
-            {(detail.errorCode || detail.errorMessageSafe) && (
+            {detail.status === 'skipped' ? (
+              <div className="rounded bg-th-elevated p-3">
+                <p className="font-medium">Why this was skipped</p>
+                <p className="mt-1 text-th-secondary">{detail.errorMessageSafe}</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {[
+                  ['Submitted', detail.submittedAt],
+                  ['Sent', detail.sentAt],
+                  ['Delivered', detail.deliveredAt],
+                  ['Read', detail.readAt],
+                  ['Failed', detail.failedAt],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded border border-th-border p-2">
+                    <p className="text-xs text-th-secondary">{label}</p>
+                    <p className="text-xs">{formatDate(value as string | null | undefined)}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {detail.status !== 'skipped' && (detail.errorCode || detail.errorMessageSafe) && (
               <div className="rounded border border-[#e74c3c]/40 bg-[#e74c3c]/10 p-3">
                 <p className="font-medium text-[#e74c3c]">Error {detail.errorCode || ''}</p>
                 <p className="text-th-secondary">{detail.errorMessageSafe || 'Unknown error'}</p>

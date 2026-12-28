@@ -1,3 +1,5 @@
+import { captureCounterConsent } from "../whatsapp/counterConsent";
+import type { JwtPayload } from "../types";
 import { Customer } from "../models/customer";
 import { Visit } from "../models/visit";
 import { Order } from "../models/order";
@@ -22,6 +24,7 @@ interface CustomerFilters {
 }
 
 interface CreateCustomerData {
+  whatsappOptInMobile?: string;
   name: string;
   mobile: string;
   email?: string;
@@ -211,7 +214,10 @@ export async function getCustomerById(id: string): Promise<CustomerResult> {
   return customer as CustomerResult;
 }
 
-export async function createCustomer(data: CreateCustomerData): Promise<CustomerResult> {
+export async function createCustomer(
+  data: CreateCustomerData,
+  actor?: JwtPayload
+): Promise<CustomerResult> {
   if (!data.name?.trim()) {
     throw new AppError(400, "Name is required");
   }
@@ -219,14 +225,28 @@ export async function createCustomer(data: CreateCustomerData): Promise<Customer
     throw new AppError(400, "Mobile is required");
   }
 
-  const customer = await Customer.create({
-    data: {
-      ...data,
-      customerId: generateCustomerId(),
-      mobile: data.mobile.trim(),
-      branchId: requireBranchId(),
-    },
-  });
+  const { whatsappOptInMobile, ...fields } = data;
+  const branchId = requireBranchId();
+  const input = {
+    ...fields,
+    branchId,
+    customerId: generateCustomerId(),
+    mobile: data.mobile.trim(),
+  };
+  const customer = whatsappOptInMobile
+    ? await prisma.$transaction(async (tx) => {
+        const created = await tx.customer.create({ data: input });
+        await captureCounterConsent(
+          tx,
+          branchId,
+          created.id,
+          whatsappOptInMobile,
+          "customer_registration",
+          actor
+        );
+        return created;
+      })
+    : await Customer.create({ data: input });
 
   return customer as CustomerResult;
 }

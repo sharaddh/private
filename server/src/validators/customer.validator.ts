@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const createCustomerSchema = z.object({
+  whatsappOptInMobile: z.string().trim().min(1).max(32).optional(),
   name: z.string().min(1, "Name is required"),
   mobile: z.string().min(1, "Mobile is required"),
   email: z.union([z.string().email().trim(), z.literal("")]).optional(),

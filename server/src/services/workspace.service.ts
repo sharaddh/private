@@ -1,3 +1,6 @@
+import { enqueueEventSafely } from "../whatsapp/events";
+import { captureCounterConsent } from "../whatsapp/counterConsent";
+import type { JwtPayload } from "../types";
 import { prisma } from "../db/prisma";
 import { requireBranchId } from "../utils/scope";
 import { AppError } from "../middleware/errorHandler";
@@ -11,6 +14,7 @@ import {
 } from "./inventory.service";
 
 interface TransactionInput {
+  whatsappOptInMobile?: string;
   customerId?: string;
   customer?: {
     id?: string;
@@ -55,7 +59,8 @@ interface TransactionInput {
 
 export async function executeTransaction(
   body: TransactionInput,
-  _branchId?: string
+  _branchId?: string,
+  actor?: JwtPayload
 ): Promise<Record<string, unknown>> {
   const result: Record<string, unknown> = {};
 
@@ -72,13 +77,20 @@ export async function executeTransaction(
 
     let customer: any = null;
     if (body.customerId) {
-      customer = await tx.customer.findUnique({ where: { id: body.customerId } });
+      customer = await tx.customer.findUnique({
+        where: { id: body.customerId, branchId: requireBranchId() },
+      });
     }
+    if (body.customerId && !customer) throw new AppError(404, "Customer not found in this branch");
     if (!customer && body.customer?.id) {
-      customer = await tx.customer.findUnique({ where: { id: body.customer.id } });
+      customer = await tx.customer.findUnique({
+        where: { id: body.customer.id, branchId: requireBranchId() },
+      });
     }
     if (!customer && body.customer?.mobile) {
-      customer = await tx.customer.findFirst({ where: { mobile: body.customer.mobile } });
+      customer = await tx.customer.findFirst({
+        where: { mobile: body.customer.mobile, branchId: requireBranchId() },
+      });
     }
     if (!customer && body.customer) {
       customer = await tx.customer.create({
@@ -104,6 +116,16 @@ export async function executeTransaction(
           },
         });
       }
+    }
+    if (body.whatsappOptInMobile) {
+      await captureCounterConsent(
+        tx,
+        requireBranchId(),
+        customer.id,
+        body.whatsappOptInMobile,
+        body.customerId ? "order_entry" : "customer_registration",
+        actor
+      );
     }
     result.customer = customer;
 
@@ -149,10 +171,10 @@ export async function executeTransaction(
       }
       const order = await tx.order.create({
         data: {
+          ...orderData,
           customerId: customer.id,
           visitId: (result.visit as any)?.id,
           branchId: requireBranchId(),
-          ...orderData,
           stockItems: {
             create: (Array.isArray(orderStockItems) ? orderStockItems : []).map((it: any) => ({
               sku: it.sku || "",
@@ -291,5 +313,17 @@ export async function executeTransaction(
     }
   });
 
+  const order = result.order as
+    { status: string; id: string; customerId: string; branchId: string } | undefined;
+  if (order?.status === "Ordered") {
+    await enqueueEventSafely({
+      eventType: "ORDER_CONFIRMED",
+      entityType: "order",
+      entityId: order.id,
+      customerId: order.customerId,
+      branchId: order.branchId,
+      payload: { status: order.status },
+    });
+  }
   return result;
 }

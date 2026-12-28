@@ -1,3 +1,4 @@
+import type { AuthRequest } from "../types";
 import { Request, Response } from "express";
 import * as customerService from "../services/customer.service";
 import { sendSuccess, sendCreated } from "../utils/response";
@@ -27,8 +28,8 @@ export async function getById(req: Request, res: Response) {
   sendSuccess(res, data);
 }
 
-export async function create(req: Request, res: Response) {
-  const data = await customerService.createCustomer(req.body);
+export async function create(req: AuthRequest, res: Response) {
+  const data = await customerService.createCustomer(req.body, req.user);
   sendCreated(res, data);
 }
 

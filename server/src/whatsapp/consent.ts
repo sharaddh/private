@@ -114,6 +114,18 @@ export async function ensurePreference(branchId: string, customerId: string) {
         data: {
           phoneE164: normalized.e164,
           phoneCountry: normalized.country,
+          // Permission for a previous number must never follow a mobile edit.
+          ...(existing.phoneE164 !== normalized.e164 && existing.consentStatus !== "opted_out"
+            ? {
+                consentStatus: "unknown",
+                transactionalConsent: false,
+                marketingConsent: false,
+                consentSource: null,
+                consentEvidence: null,
+                consentCapturedAt: null,
+                lastConsentUpdatedAt: new Date(),
+              }
+            : {}),
           phoneValidationStatus: normalized.valid
             ? "valid"
             : normalized.reason === "invalid"
