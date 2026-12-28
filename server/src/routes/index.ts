@@ -40,7 +40,13 @@ import sync from "./sync";
 const router = Router();
 
 router.get("/health", (_req, res) => {
-  res.json({ success: true, status: "ok", timestamp: new Date().toISOString() });
+  const commit = process.env.RENDER_GIT_COMMIT;
+  res.json({
+    success: true,
+    status: "ok",
+    revision: commit && /^[a-f0-9]{40}$/i.test(commit) ? commit.slice(0, 8) : undefined,
+    timestamp: new Date().toISOString(),
+  });
 });
 
 router.get("/ready", async (_req, res) => {

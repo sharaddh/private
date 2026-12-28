@@ -23,7 +23,6 @@
   ],
   "scripts": {
     "install-all": "npm install",
-    "postinstall": "npm run build -w client || true && npm run build -w warehouse || true",
     "dev": "concurrently -n server,client,warehouse -c blue,green,yellow \"npm run dev -w server\" \"npm run dev -w client\" \"npm run dev -w warehouse\"",
     "build": "npm run build -w client && npm run build -w warehouse && npm run build -w server",
     "build:web": "npm run build -w client && npm run build -w warehouse",
@@ -44,7 +43,7 @@
     "format": "npm run format -w client && npm run format -w server && npm run format -w warehouse",
     "format:check": "npm run format:check -w client && npm run format:check -w server && npm run format:check -w warehouse",
     "test": "npm run test -w server",
-    "test:all": "npm run test -w server && npm run test -w client && npm run test -w warehouse",
+    "test:all": "node --test scripts/prisma-migrate.test.mjs && npm run test -w server && npm run test -w client && npm run test -w warehouse",
     "typecheck": "npm run typecheck -w client && npm run typecheck -w server && npm run typecheck -w warehouse",
     "clean": "rm -rf client/dist server/dist warehouse/dist node_modules"
   },
