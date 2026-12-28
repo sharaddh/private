@@ -1,3 +1,4 @@
+import { signupLink } from "./subscriptions";
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { getConfigBranchId } from "./configBranch";
@@ -82,7 +83,10 @@ export async function getStatus(branchId: string) {
     }
   }
   const now = new Date();
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const istOffset = 330 * 60000;
+  const startOfDay = new Date(
+    Math.floor((now.getTime() + istOffset) / 86400000) * 86400000 - istOffset
+  );
   const [submittedToday, deliveredToday, failedToday, outboxPending, outboxFailed, lastError] =
     await Promise.all([
       prisma.whatsAppMessage.count({
@@ -121,11 +125,16 @@ export async function getStatus(branchId: string) {
   return {
     provider: cfg.provider,
     providerConfigured: isMetaConfigured(cfg),
+    signupUrl:
+      cfg.provider === "meta" && isMetaConfigured(cfg) && health?.status === "CONNECTED"
+        ? signupLink(String(health.displayPhoneNumber || ""))
+        : null,
     config: getConfigStatus(),
     settings,
     effectiveSendEnabled:
       cfg.sendEnabled && settings.sendEnabled && !settings.killSwitch && provider.isConfigured(),
     effectiveCampaignSendEnabled:
+      cfg.sendEnabled &&
       cfg.campaignSendEnabled &&
       settings.campaignSendEnabled &&
       settings.sendEnabled &&

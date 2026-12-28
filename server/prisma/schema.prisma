@@ -391,6 +391,7 @@ model WhatsAppPreference {
 
   @@unique([branchId, customerId])
   @@index([branchId, phoneE164])
+  @@index([phoneE164, consentStatus])
   @@index([branchId, consentStatus, marketingConsent])
   @@index([branchId, phoneValidationStatus])
   @@map("whatsapp_preferences")
@@ -1363,4 +1364,14 @@ model SyncChange {
 
   @@index([branchId, id])
   @@map("sync_changes")
+}
+
+// A signed customer request can arrive before the first visit is registered.
+model WhatsAppSubscription {
+  phoneE164 String   @id
+  choice    String
+  decidedAt DateTime
+  messageId String
+
+  @@map("whatsapp_subscriptions")
 }

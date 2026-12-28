@@ -1,3 +1,4 @@
+import { eventLabel } from './eventLabel';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BellRing, Plus, RefreshCw, Zap } from 'lucide-react';
 import Modal from '../Modal';
@@ -17,7 +18,7 @@ interface ReminderDraft {
 }
 
 export default function CommunicationsAutomation() {
-  const toast = useToast();
+  const { success: showSuccess, error: showError } = useToast();
   const [triggers, setTriggers] = useState<WhatsAppTrigger[]>([]);
   const [reminders, setReminders] = useState<ReminderRule[]>([]);
   const [templates, setTemplates] = useState<WhatsAppTemplateMapping[]>([]);
@@ -38,11 +39,11 @@ export default function CommunicationsAutomation() {
       if (reminderRes.success && reminderRes.data) setReminders(reminderRes.data);
       if (templateRes.success && templateRes.data) setTemplates(templateRes.data);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to load automation settings');
+      showError(err instanceof Error ? err.message : 'Unable to load automation settings');
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [showError]);
 
   useEffect(() => {
     void load();
@@ -71,12 +72,12 @@ export default function CommunicationsAutomation() {
         setTriggers((current) =>
           current.map((row) => (row.id === trigger.id ? { ...row, ...res.data } : row))
         );
-        toast.success('Automation updated');
+        showSuccess('Automation updated');
       } else {
-        toast.error(res.message || 'Unable to update automation');
+        showError(res.message || 'Unable to update automation');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to update automation');
+      showError(err instanceof Error ? err.message : 'Unable to update automation');
     } finally {
       setSavingId(null);
     }
@@ -84,7 +85,7 @@ export default function CommunicationsAutomation() {
 
   function toggleTrigger(trigger: WhatsAppTrigger, enabled: boolean) {
     if (enabled && !trigger.templateId) {
-      toast.error('Select a template before enabling this automation');
+      showError('Select a template before enabling this automation');
       return;
     }
     void updateTrigger(trigger, { enabled });
@@ -101,12 +102,12 @@ export default function CommunicationsAutomation() {
         setReminders((current) =>
           current.map((row) => (row.id === rule.id ? { ...row, ...res.data } : row))
         );
-        toast.success('Reminder rule updated');
+        showSuccess('Reminder rule updated');
       } else {
-        toast.error(res.message || 'Unable to update reminder rule');
+        showError(res.message || 'Unable to update reminder rule');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to update reminder rule');
+      showError(err instanceof Error ? err.message : 'Unable to update reminder rule');
     } finally {
       setSavingId(null);
     }
@@ -115,7 +116,7 @@ export default function CommunicationsAutomation() {
   async function saveReminder() {
     if (!reminderModal) return;
     if (!reminderModal.name.trim()) {
-      toast.error('Reminder name is required');
+      showError('Reminder name is required');
       return;
     }
     setSavingReminder(true);
@@ -127,14 +128,14 @@ export default function CommunicationsAutomation() {
         templateId: reminderModal.templateId || null,
       });
       if (res.success) {
-        toast.success('Reminder rule created');
+        showSuccess('Reminder rule created');
         setReminderModal(null);
         await load();
       } else {
-        toast.error(res.message || 'Unable to create reminder rule');
+        showError(res.message || 'Unable to create reminder rule');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to create reminder rule');
+      showError(err instanceof Error ? err.message : 'Unable to create reminder rule');
     } finally {
       setSavingReminder(false);
     }
@@ -146,8 +147,7 @@ export default function CommunicationsAutomation() {
         <div>
           <h2 className="text-base font-semibold">Automation rules</h2>
           <p className="text-sm text-th-secondary">
-            Enabling a rule only sends when a Meta-approved template is selected and branch sending
-            is on.
+            Rules apply to all branches. Verify a template in Templates before enabling its rule.
           </p>
         </div>
         <button className="btn btn-ghost btn-sm" onClick={() => void load()} disabled={loading}>
@@ -156,7 +156,7 @@ export default function CommunicationsAutomation() {
       </div>
 
       <section className="space-y-3">
-        <h3 className="flex items-center gap-2 text-sm font-semibold">
+        <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
           <Zap size={16} /> Event triggers
         </h3>
         <div className="grid grid-cols-1 gap-3">
@@ -170,8 +170,8 @@ export default function CommunicationsAutomation() {
                 className="card flex flex-col gap-3 p-4 md:flex-row md:items-center"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-sm font-medium">{trigger.eventKey}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium">{eventLabel(trigger.eventKey)}</span>
                     <span className="rounded-full bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
                       {trigger.category}
                     </span>
@@ -182,6 +182,7 @@ export default function CommunicationsAutomation() {
                     )}
                   </div>
                   <select
+                    aria-label={eventLabel(trigger.eventKey) + ' template'}
                     className="input-field mt-2"
                     value={trigger.templateId || ''}
                     disabled={savingId === trigger.id}
@@ -198,14 +199,15 @@ export default function CommunicationsAutomation() {
                     ))}
                   </select>
                 </div>
-                <label className="flex items-center gap-2 text-sm">
+                <label className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="text-th-secondary">Enabled</span>
                   <input
                     role="switch"
                     type="checkbox"
                     className="toggle h-4 w-8"
+                    aria-label={eventLabel(trigger.eventKey)}
                     checked={trigger.enabled}
-                    disabled={savingId === trigger.id}
+                    disabled={savingId === trigger.id || (!trigger.enabled && !selectedApproved)}
                     onChange={(event) => toggleTrigger(trigger, event.target.checked)}
                   />
                 </label>
@@ -220,7 +222,7 @@ export default function CommunicationsAutomation() {
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
             <BellRing size={16} /> Payment reminder rules
           </h3>
           <button
@@ -243,10 +245,11 @@ export default function CommunicationsAutomation() {
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">{rule.name}</p>
                 <p className="text-xs text-th-secondary">
-                  {rule.template?.metaTemplateName || 'No template selected'}
+                  {reminderTemplates.find((t) => t.id === rule.templateId)?.metaTemplateName ||
+                    'No template selected'}
                 </p>
               </div>
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="text-th-secondary">Days after bill</span>
                 <input
                   type="number"
@@ -257,13 +260,19 @@ export default function CommunicationsAutomation() {
                   disabled={savingId === rule.id}
                   onBlur={(event) => {
                     const value = Number(event.target.value);
-                    if (Number.isFinite(value) && value !== rule.daysAfterBill) {
+                    if (!event.target.validity.valid || !Number.isInteger(value) || value < 1) {
+                      event.target.value = String(rule.daysAfterBill);
+                      showError('Enter a whole number between 1 and 365 days');
+                      return;
+                    }
+                    if (value !== rule.daysAfterBill) {
                       void updateReminder(rule, { daysAfterBill: value });
                     }
                   }}
                 />
               </label>
               <select
+                aria-label={rule.name + ' template'}
                 className="input-field w-full md:w-64"
                 value={rule.templateId || ''}
                 disabled={savingId === rule.id}
@@ -278,14 +287,21 @@ export default function CommunicationsAutomation() {
                   </option>
                 ))}
               </select>
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="text-th-secondary">Enabled</span>
                 <input
                   role="switch"
                   type="checkbox"
                   className="toggle h-4 w-8"
+                  aria-label={rule.name}
                   checked={rule.enabled}
-                  disabled={savingId === rule.id}
+                  disabled={
+                    savingId === rule.id ||
+                    (!rule.enabled &&
+                      !reminderTemplates.some(
+                        (t) => t.id === rule.templateId && t.localStatus === 'approved_confirmed'
+                      ))
+                  }
                   onChange={(event) => void updateReminder(rule, { enabled: event.target.checked })}
                 />
               </label>
@@ -347,7 +363,7 @@ export default function CommunicationsAutomation() {
                 ))}
               </select>
             </label>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex flex-wrap items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="toggle h-4 w-8"

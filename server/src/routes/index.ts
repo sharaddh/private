@@ -1,15 +1,11 @@
 import { REDIS_REQUIRED, REDIS_URL } from "../config";
 import { Router } from "express";
-import { authenticate, optionalAuth } from "../middleware/auth";
-import { asyncHandler } from "../middleware/asyncHandler";
+import { optionalAuth } from "../middleware/auth";
 import { branchScope } from "../middleware/branch";
-import { AppError } from "../middleware/errorHandler";
-import type { BranchRequest } from "../types";
 import { syncRecorder } from "../middleware/syncRecorder";
 import { isConnected as redisConnected } from "../services/cache";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
-import { getStatus } from "../whatsapp/settings";
 import customers from "./customers";
 import auth from "./auth";
 import orders from "./orders";
@@ -103,26 +99,6 @@ router.use("/reports", branchScope, reports);
 router.use("/settings", branchScope, settings);
 router.use("/workspace", branchScope, workspace);
 router.use("/communications", branchScope, communications);
-// Legacy alias used by Pickup / Announcement screens; backed by shared Meta status.
-router.get(
-  "/whatsapp/status",
-  authenticate,
-  branchScope,
-  asyncHandler(async (req, res) => {
-    const branchId = (req as BranchRequest).branchId;
-    if (!branchId) throw new AppError(400, "Branch context is required");
-    const status = await getStatus(branchId);
-    res.json({
-      success: true,
-      data: {
-        status: status.effectiveSendEnabled ? "connected" : "disconnected",
-        effectiveSendEnabled: status.effectiveSendEnabled,
-        provider: status.provider,
-        queue: status.queue,
-      },
-    });
-  })
-);
 router.use("/cache", cacheAdmin);
 router.use("/sync", branchScope, sync);
 router.use("/cameras", cameras);

@@ -1,3 +1,4 @@
+import { verifyTemplateApproval } from "./templateApproval";
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { getConfigBranchId } from "./configBranch";
@@ -148,8 +149,8 @@ export async function createTemplate(
   if (category !== "utility" && category !== "marketing") {
     throw new AppError(400, "Category must be utility or marketing");
   }
-  if (event.campaignOnly && category !== "marketing") {
-    throw new AppError(400, "Campaign templates must use the marketing category");
+  if (category !== event.category) {
+    throw new AppError(400, "Select a category matching this event");
   }
   const parameterMap =
     input.parameterMap !== undefined
@@ -165,6 +166,17 @@ export async function createTemplate(
   const status = input.localStatus || "unconfigured";
   if (!(TEMPLATE_STATUSES as readonly string[]).includes(status)) {
     throw new AppError(400, "Invalid template status");
+  }
+  if (status === "approved_confirmed") {
+    if ((input.headerType || event.headerType) !== event.headerType)
+      throw new AppError(400, "Header type must match this event.");
+    await verifyTemplateApproval(
+      metaTemplateName,
+      languageCode,
+      category,
+      event.headerType,
+      bodyParamCount
+    );
   }
   try {
     return await prisma.whatsAppTemplate.create({
@@ -218,11 +230,22 @@ export async function updateTemplate(_branchId: string, id: string, input: Templ
   if (category !== "utility" && category !== "marketing") {
     throw new AppError(400, "Category must be utility or marketing");
   }
-  if (event && event.campaignOnly && category !== "marketing") {
-    throw new AppError(400, "Campaign templates must use the marketing category");
+  if (event && category !== event.category) {
+    throw new AppError(400, "Select a category matching this event");
   }
 
   const approved = status === "approved_confirmed";
+  if (approved) {
+    if (!event || (input.headerType || existing.headerType) !== event.headerType)
+      throw new AppError(400, "Header type must match this event.");
+    await verifyTemplateApproval(
+      templateName,
+      languageCode,
+      category,
+      event.headerType,
+      bodyParamCount
+    );
+  }
   return prisma.whatsAppTemplate.update({
     where: { id },
     data: {
@@ -264,11 +287,11 @@ export async function updateTrigger(_branchId: string, id: string, input: Trigge
     if (template.eventKey !== existing.eventKey) {
       throw new AppError(400, "Template event does not match this trigger");
     }
-    if (input.enabled && template.localStatus !== "approved_confirmed") {
+    if ((input.enabled ?? existing.enabled) && template.localStatus !== "approved_confirmed") {
       throw new AppError(400, "Confirm the Meta template as approved before enabling this trigger");
     }
     templateId = template.id;
-  } else if (input.enabled) {
+  } else if (input.enabled ?? existing.enabled) {
     throw new AppError(400, "Select an approved template before enabling this trigger");
   }
 
@@ -304,7 +327,10 @@ export async function getApprovedTemplateForEvent(
         where: { branchId, eventKey, languageCode },
       });
   if (!template) throw new TemplateMappingError("Template mapping is missing", "missing_template");
-  if (template.eventKey !== eventKey) {
+  if (
+    template.eventKey !== eventKey ||
+    template.category !== getEventDefinition(eventKey)?.category
+  ) {
     throw new TemplateMappingError(
       "Template event does not match this notification",
       "template_event_mismatch"

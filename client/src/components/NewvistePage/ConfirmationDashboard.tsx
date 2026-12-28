@@ -69,7 +69,6 @@ const formatDate = (dateStr: string) => {
 };
 
 interface Props {
-  consentField?: React.ReactNode;
   visitType: string;
   visitDate: string;
   visitDoctor: string;
@@ -106,7 +105,6 @@ interface Props {
 }
 
 export default function ConfirmationDashboard({
-  consentField,
   visitType,
   visitDate,
   visitDoctor,
@@ -478,7 +476,6 @@ export default function ConfirmationDashboard({
         </div>
       </div>
 
-      {consentField}
       {isAyushman && (
         <motion.label
           initial={{ opacity: 0, y: 10 }}

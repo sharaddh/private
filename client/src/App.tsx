@@ -25,7 +25,6 @@ const InventoryPage = lazyPage('InventoryPage', () => import('./pages/InventoryP
 const InventoryV2 = lazyPage('InventoryV2', () => import('./pages/InventoryV2'));
 const Delivery = lazyPage('Delivery', () => import('./pages/Delivery'));
 const Pickup = lazyPage('Pickup', () => import('./pages/Pickup'));
-const Announcement = lazyPage('Announcement', () => import('./pages/Announcement'));
 const Reports = lazyPage('Reports', () => import('./pages/Reports'));
 const Settings = lazyPage('Settings', () => import('./pages/Settings'));
 const CommunicationsPage = lazyPage('Communications', () => import('./pages/Communications'));
@@ -209,13 +208,7 @@ export default function App() {
           />
           <Route
             path="/announcements"
-            element={
-              <RoleGuard path="/announcements">
-                <SuspendedPage page="announcement">
-                  <Announcement />
-                </SuspendedPage>
-              </RoleGuard>
-            }
+            element={<Navigate to="/communications?tab=campaigns" replace />}
           />
           <Route
             path="/workspace"
@@ -246,9 +239,11 @@ export default function App() {
           <Route
             path="/communications"
             element={
-              <SuspendedPage page="settings">
-                <CommunicationsPage />
-              </SuspendedPage>
+              <RoleGuard path="/communications">
+                <SuspendedPage page="settings">
+                  <CommunicationsPage />
+                </SuspendedPage>
+              </RoleGuard>
             }
           />
           <Route

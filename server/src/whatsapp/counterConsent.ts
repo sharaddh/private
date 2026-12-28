@@ -32,7 +32,8 @@ export async function captureCounterConsent(
     where: { phoneE164: phone.e164, consentStatus: "opted_out" },
     select: { id: true },
   });
-  if (optOut || previous?.consentStatus === "opted_out") {
+  const request = await tx.whatsAppSubscription.findUnique({ where: { phoneE164: phone.e164 } });
+  if (request?.choice === "stop" || optOut || previous?.consentStatus === "opted_out") {
     throw new AppError(
       409,
       "Customer opted out. Uncheck WhatsApp updates to continue. An admin can review consent in Communications."

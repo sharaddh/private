@@ -69,7 +69,6 @@ export default function Pickup() {
   // `collectMode` below are derived from them.
   const [splits, setSplits] = useState<SplitRow[]>(singleRow());
   const [delivering, setDelivering] = useState<boolean>(false);
-  const [waStatus, setWaStatus] = useState<string>('checking');
   const [message, setMessage] = useState<string>('');
   const [showCreateBill, setShowCreateBill] = useState<boolean>(false);
   const [billItems, setBillItems] = useState<{ description: string; qty: number; price: number }[]>(
@@ -93,9 +92,6 @@ export default function Pickup() {
   const customerIdFromUrl = searchParams.get('customerId');
 
   useEffect(() => {
-    api.get<{ status: string }>('/api/whatsapp/status').then((d) => {
-      if (d.success && d.data) setWaStatus(d.data.status);
-    });
     fetchReadyOrders();
   }, []);
 
@@ -607,19 +603,6 @@ export default function Pickup() {
                 )}
               </p>
             </div>
-          </div>
-          <div className="flex items-center gap-3">
-            {waStatus === 'connected' ? (
-              <span className="flex items-center gap-1.5 px-3 py-1.5 bg-[#1ed760]/10 text-[#1ed760] rounded-lg text-xs font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#1ed760] animate-pulse" />
-                {uiT('WhatsApp Connected', 'WhatsApp जुड़ा हुआ')}
-              </span>
-            ) : (
-              <span className="flex items-center gap-1.5 px-3 py-1.5 bg-th-elevated text-th-secondary rounded-lg text-xs font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-th-secondary" />
-                WhatsApp {waStatus === 'checking' ? '...' : uiT('Disconnected', 'डिस्कनेक्ट')}
-              </span>
-            )}
           </div>
         </div>
 

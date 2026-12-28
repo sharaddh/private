@@ -7,7 +7,7 @@ import { processDueReminders } from "./reminders";
 import { purgeExpiredWhatsAppData, RETENTION_SWEEP_INTERVAL_MS } from "./retention";
 import { processPendingWebhookEvents } from "./webhook";
 import { requestWhatsAppWorkerTick } from "./wake";
-import { DB_BACKOFF_BASE_MS, startWhatsAppWorker } from "./worker";
+import { DB_BACKOFF_BASE_MS, runWhatsAppWorkerOnce, startWhatsAppWorker } from "./worker";
 
 vi.mock("../utils/logger", () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), audit: vi.fn() },
@@ -117,6 +117,16 @@ afterEach(() => {
 });
 
 describe("startWhatsAppWorker scheduler", () => {
+  it("drains webhook backlogs before starting outbound work", async () => {
+    vi.mocked(processPendingWebhookEvents).mockResolvedValueOnce(50);
+    expect(await runWhatsAppWorkerOnce()).toMatchObject({
+      moreWork: true,
+      webhooks: 50,
+      outbox: 0,
+    });
+    expect(materializeDueCampaigns).not.toHaveBeenCalled();
+    expect(processOutboxBatch).not.toHaveBeenCalled();
+  });
   it("runs exactly one startup tick", async () => {
     startWorker();
     await advance(0);
@@ -192,7 +202,7 @@ describe("startWhatsAppWorker scheduler", () => {
 
     await advance(1000);
     expect(processOutboxBatch).toHaveBeenCalledTimes(4);
-    await advance(29_000);
+    await advance(4000);
     expect(processOutboxBatch).toHaveBeenCalledTimes(5);
     await advance(1000);
     expect(processOutboxBatch).toHaveBeenCalledTimes(6);
@@ -261,6 +271,24 @@ describe("startWhatsAppWorker scheduler", () => {
     requestWhatsAppWorkerTick("wake:event");
     await advance(250);
     expect(materializeDueCampaigns).toHaveBeenCalledTimes(2);
+  });
+
+  it("continues a large overnight confirmation queue without waiting for the idle poll", async () => {
+    vi.stubEnv("WHATSAPP_WORKER_WINDOW_ENABLED", "true");
+    vi.stubEnv("WHATSAPP_WORKER_WINDOW_START", "0");
+    vi.stubEnv("WHATSAPP_WORKER_WINDOW_END", "1");
+    vi.stubEnv("WHATSAPP_WORKER_TIMEZONE", "UTC");
+    vi.stubEnv("WHATSAPP_WORKER_POLL_MS", "900000");
+    try {
+      vi.mocked(processOutboxBatch).mockResolvedValue(5);
+      startWorker();
+      await advance(8000);
+      expect(processOutboxBatch).toHaveBeenCalledTimes(5);
+      expect(processOutboxBatch).toHaveBeenLastCalledWith(expect.any(String), 5, true);
+      expect(processCampaignRecipients).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("restricts overnight work to confirmations and webhooks", async () => {

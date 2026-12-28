@@ -1,3 +1,4 @@
+import { subscriptionFields } from "./subscriptions";
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { maskPhone, normalizePhone } from "./phone";
@@ -38,7 +39,7 @@ async function findCustomer(branchId: string, customerId: string) {
 /**
  * Consent follows the phone number across branches. If a customer has no
  * preference row in this branch yet, inherit an existing opt-in for the same
- * E.164 number (opt-outs are already propagated by recordOptOutByPhone).
+ * E.164 number (opt-outs are already propagated by the inbound webhook).
  */
 async function findInheritedConsent(phoneE164: string | null) {
   if (!phoneE164) return null;
@@ -56,9 +57,62 @@ async function findInheritedConsent(phoneE164: string | null) {
 }
 
 export async function ensurePreference(branchId: string, customerId: string) {
-  const customer = await findCustomer(branchId, customerId);
+  return preferenceFor(await findCustomer(branchId, customerId));
+}
+
+async function preferenceFor(customer: Awaited<ReturnType<typeof findCustomer>>) {
+  const { id: customerId, branchId } = customer;
   const normalized = normalizePhone(customer.mobile);
-  const existing = await prisma.whatsAppPreference.findUnique({ where: { customerId } });
+  const [existing, request] = await Promise.all([
+    prisma.whatsAppPreference.findUnique({ where: { customerId } }),
+    normalized.valid && normalized.e164
+      ? prisma.whatsAppSubscription.findUnique({ where: { phoneE164: normalized.e164 } })
+      : null,
+  ]);
+
+  // A customer may sign up at the counter before we know their customer ID.
+  if (normalized.valid && normalized.e164) {
+    const sameNumber = existing?.phoneE164 === normalized.e164;
+    const previous = sameNumber
+      ? Math.max(existing.consentCapturedAt?.getTime() ?? 0, existing.optedOutAt?.getTime() ?? 0)
+      : 0;
+    if (
+      request &&
+      (request.decidedAt.getTime() > previous ||
+        (request.choice === "stop" &&
+          request.decidedAt.getTime() === previous &&
+          existing?.consentStatus !== "opted_out")) &&
+      (request.choice === "stop" || request.choice === "updates")
+    ) {
+      const changes = {
+        phoneE164: normalized.e164,
+        phoneCountry: normalized.country,
+        phoneValidationStatus: "valid",
+        ...(!sameNumber ? { marketingConsent: false } : {}),
+        ...subscriptionFields(request.choice, request.decidedAt),
+      };
+      return prisma.$transaction(async (tx) => {
+        const preference = existing
+          ? await tx.whatsAppPreference.update({
+              where: { id: existing.id, updatedAt: existing.updatedAt },
+              data: changes,
+            })
+          : await tx.whatsAppPreference.create({ data: { branchId, customerId, ...changes } });
+        await tx.whatsAppConsentAudit.create({
+          data: {
+            branchId,
+            customerId,
+            action: request.choice === "stop" ? "opt_out" : "update",
+            fromStatus: existing?.consentStatus ?? "unknown",
+            toStatus: changes.consentStatus,
+            source: changes.consentSource,
+            evidence: changes.consentEvidence,
+          },
+        });
+        return preference;
+      });
+    }
+  }
 
   if (!existing) {
     const inherited = normalized.valid ? await findInheritedConsent(normalized.e164) : null;
@@ -181,8 +235,43 @@ export async function updateConsent(
   const now = new Date();
 
   return prisma.$transaction(async (tx) => {
+    if (optedOut && before.phoneE164) {
+      const phoneE164 = before.phoneE164;
+      const decision = { choice: "stop", decidedAt: now, messageId: "admin:" + before.id };
+      await tx.whatsAppSubscription.upsert({
+        where: { phoneE164 },
+        create: { phoneE164, ...decision },
+        update: decision,
+      });
+      const others = await tx.whatsAppPreference.findMany({
+        where: { phoneE164, id: { not: before.id }, consentStatus: { not: "opted_out" } },
+        select: { id: true, branchId: true, customerId: true, consentStatus: true },
+      });
+      if (others.length) {
+        await tx.whatsAppPreference.updateMany({
+          where: { id: { in: others.map((p) => p.id) }, phoneE164 },
+          data: {
+            ...subscriptionFields("stop", now),
+            consentSource: "admin",
+            consentEvidence: update.evidence || "Phone opted out",
+          },
+        });
+        await tx.whatsAppConsentAudit.createMany({
+          data: others.map((p) => ({
+            branchId: p.branchId,
+            customerId: p.customerId,
+            fromStatus: p.consentStatus,
+            toStatus: "opted_out",
+            action: "opt_out",
+            source: "admin",
+            actorId: actor.id,
+            actorName: actor.name,
+          })),
+        });
+      }
+    }
     const preference = await tx.whatsAppPreference.update({
-      where: { id: before.id },
+      where: { id: before.id, updatedAt: before.updatedAt },
       data: {
         consentStatus,
         transactionalConsent: transactional,
@@ -213,49 +302,6 @@ export async function updateConsent(
   });
 }
 
-export async function recordOptOutByPhone(
-  phoneE164: string,
-  source: string,
-  evidence?: string
-): Promise<number> {
-  const matches = await prisma.whatsAppPreference.findMany({
-    where: { phoneE164 },
-    select: { id: true, branchId: true, customerId: true, consentStatus: true },
-  });
-  if (matches.length === 0) return 0;
-  const now = new Date();
-
-  await prisma.$transaction(async (tx) => {
-    for (const preference of matches) {
-      await tx.whatsAppPreference.update({
-        where: { id: preference.id },
-        data: {
-          consentStatus: "opted_out",
-          transactionalConsent: false,
-          marketingConsent: false,
-          optedOutAt: now,
-          lastConsentUpdatedAt: now,
-          consentSource: source,
-          consentEvidence: evidence,
-        },
-      });
-      await tx.whatsAppConsentAudit.create({
-        data: {
-          branchId: preference.branchId,
-          customerId: preference.customerId,
-          action: "opt_out",
-          fromStatus: preference.consentStatus,
-          toStatus: "opted_out",
-          source,
-          evidence,
-        },
-      });
-    }
-  });
-
-  return matches.length;
-}
-
 export interface EligibilityResult {
   eligible: boolean;
   reason?: string;
@@ -270,11 +316,11 @@ export async function checkEligibility(
 ): Promise<EligibilityResult> {
   const customer = await prisma.customer.findFirst({
     where: { id: customerId, branchId },
-    select: { name: true },
+    select: { id: true, branchId: true, name: true, mobile: true },
   });
   if (!customer) return { eligible: false, reason: "customer_not_found" };
 
-  const preference = await ensurePreference(branchId, customerId);
+  const preference = await preferenceFor(customer);
   if (preference.consentStatus === "opted_out") {
     return { eligible: false, reason: "opted_out", phoneE164: preference.phoneE164 || undefined };
   }
@@ -308,7 +354,7 @@ export async function checkEligibility(
 
 export async function getCustomerPreferenceView(branchId: string, customerId: string) {
   const customer = await findCustomer(branchId, customerId);
-  const preference = await ensurePreference(branchId, customerId);
+  const preference = await preferenceFor(customer);
   const audits = await prisma.whatsAppConsentAudit.findMany({
     where: { branchId, customerId },
     orderBy: { createdAt: "desc" },

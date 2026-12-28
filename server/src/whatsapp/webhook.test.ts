@@ -1,5 +1,5 @@
 import { createHmac } from "crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   flattenWebhookPayload,
   payloadFingerprint,
@@ -11,11 +11,13 @@ const originalAppSecret = process.env.META_APP_SECRET;
 const originalVerifyToken = process.env.META_WEBHOOK_VERIFY_TOKEN;
 
 beforeEach(() => {
+  vi.stubEnv("WHATSAPP_PROVIDER", "mock");
   process.env.META_APP_SECRET = "test-app-secret";
   process.env.META_WEBHOOK_VERIFY_TOKEN = "test-verify-token";
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   if (originalAppSecret === undefined) delete process.env.META_APP_SECRET;
   else process.env.META_APP_SECRET = originalAppSecret;
   if (originalVerifyToken === undefined) delete process.env.META_WEBHOOK_VERIFY_TOKEN;

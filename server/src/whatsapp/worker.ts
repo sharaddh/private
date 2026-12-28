@@ -19,6 +19,7 @@ const workerId = `${hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`;
 const DRAIN_DELAY_MS = 1000;
 const WAKE_DELAY_MS = 250;
 const MAX_DRAIN_CYCLES = 3;
+const BUSY_YIELD_MS = 5000;
 const WEBHOOK_BATCH_LIMIT = 50;
 const REMINDER_BATCH_LIMIT = 20;
 const CAMPAIGN_MATERIALIZE_LIMIT = 5;
@@ -135,8 +136,10 @@ async function processingBranches(): Promise<string[]> {
 
 export async function runWhatsAppWorkerOnce(): Promise<WhatsAppWorkerRunResult> {
   const cfg = getWhatsAppConfig();
-  const materialized = await materializeDueCampaigns(CAMPAIGN_MATERIALIZE_LIMIT);
   const webhooks = await processPendingWebhookEvents(WEBHOOK_BATCH_LIMIT);
+  // Drain pending subscriptions and STOP requests before preparing any sends.
+  if (webhooks >= WEBHOOK_BATCH_LIMIT) return { ...EMPTY_COUNTS, webhooks, moreWork: true };
+  const materialized = await materializeDueCampaigns(CAMPAIGN_MATERIALIZE_LIMIT);
   const reminders = await processDueReminders(REMINDER_BATCH_LIMIT);
   const outboxLimit = cfg.maxWorkerConcurrency * 5;
   const outbox = await processOutboxBatch(workerId, outboxLimit);
@@ -154,7 +157,6 @@ export async function runWhatsAppWorkerOnce(): Promise<WhatsAppWorkerRunResult> 
 
   const moreWork =
     materialized >= CAMPAIGN_MATERIALIZE_LIMIT ||
-    webhooks >= WEBHOOK_BATCH_LIMIT ||
     reminders >= REMINDER_BATCH_LIMIT ||
     outbox >= outboxLimit ||
     branches.length >= BRANCH_SCAN_LIMIT ||
@@ -350,7 +352,8 @@ export function startWhatsAppWorker(): () => void {
         // Other outbound notifications retain their scheduled hours.
         const webhooks = await processPendingWebhookEvents(WEBHOOK_BATCH_LIMIT);
         const limit = cfg.maxWorkerConcurrency * 5;
-        const outbox = await processOutboxBatch(workerId, limit, true);
+        const outbox =
+          webhooks >= WEBHOOK_BATCH_LIMIT ? 0 : await processOutboxBatch(workerId, limit, true);
         if (reason === "startup" || reason === "wake:event") {
           await skipDisabledOrderEvents();
         }
@@ -449,7 +452,9 @@ export function startWhatsAppWorker(): () => void {
       drainCycle: drainCycles,
     });
     drainCycles = 0;
-    scheduleTick("fallback", cfg.workerPollMs);
+    // Full batches mean customers are still waiting. Yield briefly, including
+    // overnight, and reserve the longer idle poll for an empty queue.
+    scheduleTick("drain", BUSY_YIELD_MS);
   }
 
   logger.info("WhatsApp worker started", {

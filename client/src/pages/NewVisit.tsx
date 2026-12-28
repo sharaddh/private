@@ -1,4 +1,3 @@
-import { useCounterConsent } from '../hooks/useCounterConsent';
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../api';
 import { useToast } from '../context/ToastContext';
@@ -101,10 +100,6 @@ export default function NewVisit() {
     loading: citiesLoading,
     reload: reloadCities,
   } = useCustomerFieldSuggestions('city', isNewCustomer || !!selectedCustomer);
-  const consent = useCounterConsent(
-    selectedCustomer ? selectedCustomer.mobile : isNewCustomer ? customerForm.mobile : null,
-    selectedCustomer?._id
-  );
   const [visitType, setVisitType] = useState('new');
   const [visitDate, setVisitDate] = useState(todayStr());
   const [visitDoctor, setVisitDoctor] = useState('');
@@ -428,7 +423,7 @@ export default function NewVisit() {
     }
     setSaving(true);
     try {
-      const payload: any = { whatsappOptInMobile: consent.mobile };
+      const payload: any = {};
       if (selectedCustomer) payload.customerId = selectedCustomer._id;
       else {
         // Let the server resolve an exact phone match within this branch or
@@ -1413,7 +1408,6 @@ export default function NewVisit() {
                 </div>
               </div>
 
-              {consent.field}
               <div className="flex justify-between pt-2">
                 <button
                   onClick={() => setStep('billing')}

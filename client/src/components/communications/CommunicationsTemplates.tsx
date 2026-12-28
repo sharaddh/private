@@ -1,3 +1,4 @@
+import { eventLabel } from './eventLabel';
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle, Pencil, RefreshCw, ShieldAlert } from 'lucide-react';
 import Modal from '../Modal';
@@ -49,8 +50,8 @@ function toForm(template: WhatsAppTemplateMapping): TemplateForm {
     languageCode: template.languageCode,
     category: template.category,
     localStatus: template.localStatus,
-    headerType: template.headerType || 'none',
-    notes: '',
+    headerType: template.eventKey === 'INVOICE_GENERATED' ? 'document' : 'none',
+    notes: template.notes || '',
     parameters: raw.map((row) => ({ key: row.key, source: row.source })),
   };
 }
@@ -63,7 +64,7 @@ function statusClasses(status: string): string {
 }
 
 export default function CommunicationsTemplates() {
-  const toast = useToast();
+  const { success: showSuccess, error: showError } = useToast();
   const [templates, setTemplates] = useState<WhatsAppTemplateMapping[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -76,14 +77,14 @@ export default function CommunicationsTemplates() {
       if (res.success && res.data) {
         setTemplates(res.data);
       } else {
-        toast.error(res.message || 'Unable to load templates');
+        showError(res.message || 'Unable to load templates');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to load templates');
+      showError(err instanceof Error ? err.message : 'Unable to load templates');
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [showError]);
 
   useEffect(() => {
     void load();
@@ -130,11 +131,11 @@ export default function CommunicationsTemplates() {
   async function save() {
     if (!form) return;
     if (!form.metaTemplateName.trim()) {
-      toast.error('Meta template name is required');
+      showError('Meta template name is required');
       return;
     }
     if (form.parameters.some((row) => !row.key.trim() || !row.source.trim())) {
-      toast.error('Every parameter needs a key and a source');
+      showError('Every parameter needs a key and a source');
       return;
     }
     setSaving(true);
@@ -150,14 +151,14 @@ export default function CommunicationsTemplates() {
         notes: form.notes.trim() || null,
       });
       if (res.success) {
-        toast.success('Template mapping saved');
+        showSuccess('Template mapping saved');
         setForm(null);
         await load();
       } else {
-        toast.error(res.message || 'Unable to save template');
+        showError(res.message || 'Unable to save template');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to save template');
+      showError(err instanceof Error ? err.message : 'Unable to save template');
     } finally {
       setSaving(false);
     }
@@ -169,13 +170,13 @@ export default function CommunicationsTemplates() {
         localStatus: 'approved_confirmed',
       });
       if (res.success) {
-        toast.success('Template marked approved');
+        showSuccess('Template approval verified');
         await load();
       } else {
-        toast.error(res.message || 'Unable to update template');
+        showError(res.message || 'Unable to update template');
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to update template');
+      showError(err instanceof Error ? err.message : 'Unable to update template');
     }
   }
 
@@ -196,7 +197,7 @@ export default function CommunicationsTemplates() {
 
       <div className="rounded-md border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-300">
         <ShieldAlert size={16} className="mr-1 inline" />
-        After Meta approves a template, open it here and set the status to Approved in Meta.
+        Enter the exact name, language and parameters from WhatsApp Manager, then verify approval.
       </div>
 
       <div className="grid grid-cols-1 gap-3">
@@ -207,7 +208,7 @@ export default function CommunicationsTemplates() {
           >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-sm font-medium">{template.eventKey}</span>
+                <span className="text-sm font-medium">{eventLabel(template.eventKey)}</span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-xs ${statusClasses(template.localStatus)}`}
                 >
@@ -231,7 +232,7 @@ export default function CommunicationsTemplates() {
                   className="btn btn-ghost btn-sm"
                   onClick={() => void markApproved(template)}
                 >
-                  <CheckCircle size={16} /> Mark approved
+                  <CheckCircle size={16} /> Verify approval
                 </button>
               )}
               <button className="btn btn-ghost btn-sm" onClick={() => setForm(toForm(template))}>
@@ -248,7 +249,7 @@ export default function CommunicationsTemplates() {
       <Modal
         open={!!form}
         onClose={() => setForm(null)}
-        title={form ? `Map ${form.eventKey}` : 'Template mapping'}
+        title={form ? `Map ${eventLabel(form.eventKey)}` : 'Template mapping'}
         size="lg"
       >
         {form && (
@@ -272,13 +273,7 @@ export default function CommunicationsTemplates() {
               </label>
               <label className="block text-sm">
                 <span className="mb-1 block text-th-secondary">Category</span>
-                <select
-                  className="input-field"
-                  value={form.category}
-                  onChange={(event) =>
-                    setForm({ ...form, category: event.target.value as 'utility' | 'marketing' })
-                  }
-                >
+                <select className="input-field" value={form.category} disabled>
                   <option value="utility">utility</option>
                   <option value="marketing">marketing</option>
                 </select>
@@ -299,15 +294,11 @@ export default function CommunicationsTemplates() {
               </label>
               <label className="block text-sm">
                 <span className="mb-1 block text-th-secondary">Header type</span>
-                <select
-                  className="input-field"
-                  value={form.headerType}
-                  onChange={(event) => setForm({ ...form, headerType: event.target.value })}
-                >
-                  <option value="none">none</option>
-                  <option value="document">document</option>
-                  <option value="text">text</option>
-                </select>
+                <div className="input-field">
+                  {form.headerType === 'document'
+                    ? 'Invoice document'
+                    : 'No media (fixed text allowed)'}
+                </div>
               </label>
               <label className="block text-sm">
                 <span className="mb-1 block text-th-secondary">Notes</span>
@@ -327,7 +318,7 @@ export default function CommunicationsTemplates() {
                 </button>
               </div>
               {form.parameters.map((row, index) => (
-                <div key={index} className="flex items-center gap-2">
+                <div key={index} className="flex flex-wrap items-center gap-2">
                   <input
                     className="input-field"
                     placeholder="template key e.g. customer_name"

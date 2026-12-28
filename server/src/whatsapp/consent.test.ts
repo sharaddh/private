@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../db/prisma", () => ({
   prisma: {
+    whatsAppSubscription: { findUnique: vi.fn().mockResolvedValue(null) },
     customer: { findFirst: mocks.customerFindFirst },
     whatsAppPreference: {
       findUnique: mocks.preferenceFindUnique,

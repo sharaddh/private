@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { getWhatsAppConfig } from "./config";
-import { recordOptOutByPhone } from "./consent";
+import { recordSubscription, signupText } from "./subscriptions";
 import { isOptOutKeyword, maskPhone, normalizePhone } from "./phone";
 import { toSafeErrorMessage } from "./provider";
 
@@ -108,7 +108,10 @@ function inboundText(message: MetaInboundMessage): string {
   );
 }
 
-function sanitizeInbound(message: MetaInboundMessage): WebhookWorkItem | null {
+function sanitizeInbound(
+  message: MetaInboundMessage,
+  verifiedSender: boolean
+): WebhookWorkItem | null {
   if (!message.id || !message.from) return null;
   const text = inboundText(message);
   return {
@@ -120,6 +123,8 @@ function sanitizeInbound(message: MetaInboundMessage): WebhookWorkItem | null {
       fromDigits: message.from,
       type: message.type || "unknown",
       optedOut: isOptOutKeyword(text),
+      requestedUpdates:
+        verifiedSender && message.type === "text" && message.text?.body?.trim() === signupText,
       timestamp: message.timestamp || null,
     },
   };
@@ -130,17 +135,27 @@ export function flattenWebhookPayload(payload: MetaWebhookPayload): WebhookWorkI
     return [];
   }
   const items: WebhookWorkItem[] = [];
+  const cfg = getWhatsAppConfig();
   for (const entry of payload.entry) {
     for (const change of entry.changes || []) {
       if (change.field !== "messages") continue;
       const value = change.value;
       if (!value) continue;
+      const verifiedSender = !!(
+        cfg.provider === "meta" &&
+        cfg.appSecret &&
+        cfg.wabaId &&
+        cfg.phoneNumberId &&
+        entry.id === cfg.wabaId &&
+        value.metadata?.phone_number_id === cfg.phoneNumberId
+      );
+      if (cfg.provider === "meta" && !verifiedSender) continue;
       for (const status of value.statuses || []) {
         const item = sanitizeStatus(status);
         if (item) items.push(item);
       }
       for (const message of value.messages || []) {
-        const item = sanitizeInbound(message);
+        const item = sanitizeInbound(message, verifiedSender);
         if (item) items.push(item);
       }
     }
@@ -251,10 +266,19 @@ async function applyInbound(payload: Record<string, unknown>) {
   const fromDigits = String(payload.fromDigits || "");
   if (!providerMessageId || !fromDigits) return false;
   const normalized = normalizePhone(`+${fromDigits}`);
-  if (!normalized.e164) return false;
+  if (!normalized.valid || !normalized.e164) return false;
 
-  if (payload.optedOut === true) {
-    await recordOptOutByPhone(normalized.e164, "whatsapp_inbound", "Inbound stop keyword received");
+  const stop = payload.optedOut === true;
+  const at = Number(payload.timestamp) * 1000;
+  const validTime = Number.isSafeInteger(at) && at > 0 && at <= Date.now() + 60000;
+  const updates = payload.requestedUpdates === true && validTime;
+  if (stop || updates) {
+    await recordSubscription(
+      normalized.e164,
+      stop ? "stop" : "updates",
+      validTime ? new Date(at) : new Date(),
+      providerMessageId
+    );
   }
 
   const recent = await prisma.whatsAppMessage.findFirst({
@@ -262,7 +286,7 @@ async function applyInbound(payload: Record<string, unknown>) {
     orderBy: { createdAt: "desc" },
     select: { branchId: true, customerId: true },
   });
-  if (!recent) return payload.optedOut === true;
+  if (!recent) return stop || updates;
 
   try {
     await prisma.whatsAppMessage.create({
@@ -279,8 +303,10 @@ async function applyInbound(payload: Record<string, unknown>) {
         contentPreview:
           payload.optedOut === true
             ? "Inbound opt-out keyword"
-            : "Inbound message (content not stored)",
-        submittedAt: payload.timestamp ? new Date(Number(payload.timestamp) * 1000) : new Date(),
+            : updates
+              ? "Subscribed to order and payment updates"
+              : "Inbound message (content not stored)",
+        submittedAt: validTime ? new Date(at) : new Date(),
       },
     });
   } catch (err) {

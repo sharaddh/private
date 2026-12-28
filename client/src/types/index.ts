@@ -473,19 +473,6 @@ export interface Delivery {
   createdAt: string;
 }
 
-// ─── Announcement ────────────────────────────────────────────────────────────
-
-export interface Announcement {
-  _id: string;
-  title: string;
-  message: string;
-  priority: 'low' | 'medium' | 'high';
-  isActive: boolean;
-  createdBy?: string;
-  createdAt: string;
-  expiresAt?: string;
-}
-
 // ─── Todo ────────────────────────────────────────────────────────────────────
 
 export interface Todo {

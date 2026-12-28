@@ -458,24 +458,6 @@ export default function PageSkeleton({ page }: { page: string }) {
         </div>
       );
 
-    case 'announcement':
-      return (
-        <div className="space-y-6">
-          <SkeletonHeader />
-          <div className="bg-th-surface rounded-lg p-6 space-y-4">
-            <Skeleton className="h-10 w-full" delay={120} />
-            <Skeleton className="h-24 w-full" delay={180} />
-            <div className="flex gap-2 flex-wrap">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-8 w-24 rounded-lg" delay={240 + i * 40} />
-              ))}
-            </div>
-            <Skeleton className="h-10 w-32" delay={440} />
-          </div>
-          <SkeletonList items={5} />
-        </div>
-      );
-
     case 'login':
     case 'register':
       return (

@@ -135,6 +135,23 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
   const payload = (item.payload || {}) as Record<string, unknown>;
   const isReminder = item.eventType === "PAYMENT_BALANCE_DUE" && Boolean(payload.reminderId);
   const configBranchId = await getConfigBranchId();
+  if (isReminder) {
+    const reminder = await prisma.whatsAppReminder.findFirst({
+      where: {
+        id: String(payload.reminderId),
+        branchId: item.branchId,
+        billId: item.entityId,
+        customerId: item.customerId,
+        rule: { enabled: true, templateId: String(payload.templateId) },
+        bill: { status: "Active", pendingAmount: { gt: 0 } },
+      },
+      select: { id: true },
+    });
+    if (!reminder) {
+      await completeOutbox(item.id, "Skipped: reminder_inactive", "reminder_inactive");
+      return;
+    }
+  }
   const trigger = isReminder
     ? null
     : await prisma.whatsAppTrigger.findUnique({

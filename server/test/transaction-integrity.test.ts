@@ -12,14 +12,20 @@
  *   $env:PRISMA_CONNECTION_LIMIT="20"
  *   npx vitest run --config vitest.integration.config.ts
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, afterEach } from "vitest";
 import { prisma } from "../src/db/prisma";
 import { ctx } from "../src/utils/requestContext";
 import { istDateKey } from "../src/utils/date";
 import * as inventoryService from "../src/services/inventory.service";
 import { createCustomer } from "../src/services/customer.service";
 import { executeTransaction } from "../src/services/workspace.service";
-import { checkEligibility } from "../src/whatsapp/consent";
+import { processOutboxBatch } from "../src/whatsapp/outbox";
+import { getMockProviderCalls, resetMockProvider } from "../src/whatsapp/mock.provider";
+import { saveReminderRule } from "../src/whatsapp/reminders";
+import { recordSubscription, signupText } from "../src/whatsapp/subscriptions";
+import { recordWebhookPayload, processPendingWebhookEvents } from "../src/whatsapp/webhook";
+import * as campaigns from "../src/whatsapp/campaign";
+import { checkEligibility, updateConsent } from "../src/whatsapp/consent";
 import { logPage, unsentLogs } from "../src/whatsapp/messageLogs";
 import * as orderService from "../src/services/order.service";
 import * as billService from "../src/services/bill.service";
@@ -56,11 +62,18 @@ async function cleanTransactional() {
   // Child → parent order so FK RESTRICT constraints are respected even without
   // CASCADE. Branches/users are left in place (reused per test file).
   await prisma.whatsAppMessage.deleteMany();
+  await prisma.whatsAppWebhookEvent.deleteMany();
+  await prisma.whatsAppSubscription.deleteMany();
+  await prisma.whatsAppCampaignRecipient.deleteMany();
+  await prisma.whatsAppCampaign.deleteMany();
+  await prisma.whatsAppSetting.deleteMany();
   await prisma.whatsAppConsentAudit.deleteMany();
   await prisma.whatsAppPreference.deleteMany();
   await prisma.whatsAppReminder.deleteMany();
   await prisma.whatsAppOutbox.deleteMany();
   await prisma.whatsAppReminderRule.deleteMany();
+  await prisma.whatsAppTrigger.deleteMany();
+  await prisma.whatsAppTemplate.deleteMany();
   await prisma.payment.deleteMany();
   await prisma.billStockItem.deleteMany();
   await prisma.billItem.deleteMany();
@@ -738,5 +751,217 @@ describe("WhatsApp counter consent", () => {
     expect(JSON.stringify(page)).not.toContain("9000000001");
     expect(await unsentLogs(branchB.id, [skipped.id])).toEqual([]);
     expect((await logPage(branchB.id, {}, 1, 10)).total).toBe(0);
+  });
+});
+
+describe("WhatsApp customer signup and announcements", () => {
+  const phone = "+919000000001";
+  afterEach(() => vi.unstubAllEnvs());
+  it("applies only a verified, explicit request before the first visit, and STOP wins retries", async () => {
+    vi.stubEnv("WHATSAPP_PROVIDER", "meta");
+    vi.stubEnv("META_WABA_ID", "shop");
+    vi.stubEnv("META_PHONE_NUMBER_ID", "sender");
+    vi.stubEnv("META_APP_SECRET", "test-secret");
+    const time = Math.floor(Date.now() / 1000) - 120;
+    const inbound = (id: string, body: string, at = time, sender = "sender", shop = "shop") =>
+      recordWebhookPayload({
+        object: "whatsapp_business_account",
+        entry: [
+          {
+            id: shop,
+            changes: [
+              {
+                field: "messages",
+                value: {
+                  metadata: { phone_number_id: sender },
+                  messages: [
+                    {
+                      id,
+                      from: phone.slice(1),
+                      type: "text",
+                      text: { body },
+                      timestamp: String(at),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+    expect(await inbound("1", signupText, time, "wrong")).toMatchObject({ received: 0 });
+    expect(await inbound("2", signupText, time, "sender", "wrong")).toMatchObject({ received: 0 });
+    await inbound("3", "Hi");
+    await processPendingWebhookEvents();
+    expect(await prisma.whatsAppSubscription.count()).toBe(0);
+    await inbound("4", signupText);
+    expect(await inbound("4", signupText)).toMatchObject({ duplicates: 1 });
+    await processPendingWebhookEvents();
+    expect(await prisma.whatsAppPreference.count()).toBe(0);
+    expect(
+      (
+        await prisma.whatsAppSubscription.findUniqueOrThrow({ where: { phoneE164: phone } })
+      ).decidedAt.getTime()
+    ).toBe(time * 1000);
+    const eligible = (category: "transactional" | "marketing") =>
+      checkEligibility(branchA.id, customerA.id, category);
+    expect((await eligible("transactional")).eligible).toBe(true);
+    expect((await eligible("marketing")).eligible).toBe(false);
+    expect(await prisma.whatsAppConsentAudit.count()).toBe(1);
+    await inbound("5", "STOP");
+    await inbound("6", signupText, time - 1);
+    await inbound("7", signupText, time);
+    await processPendingWebhookEvents();
+    expect(await eligible("transactional")).toMatchObject({ eligible: false, reason: "opted_out" });
+    await inbound("8", signupText, time + 1);
+    await processPendingWebhookEvents();
+    expect((await eligible("transactional")).eligible).toBe(true);
+    expect((await eligible("marketing")).eligible).toBe(false);
+  });
+  it("sends one confirmation for an Ordered purchase without any counter fields", async () => {
+    const branchId = branchA.id,
+      customerId = customerA.id;
+    vi.stubEnv("WHATSAPP_PROVIDER", "mock");
+    vi.stubEnv("WHATSAPP_CONFIG_BRANCH_ID", branchId);
+    vi.stubEnv("WHATSAPP_SEND_ENABLED", "true");
+    resetMockProvider();
+    await prisma.whatsAppSetting.create({ data: { branchId, sendEnabled: true } });
+    const template = await prisma.whatsAppTemplate.create({
+      data: {
+        branchId,
+        category: "utility",
+        eventKey: "ORDER_CONFIRMED",
+        metaTemplateName: "confirmed",
+        languageCode: "en",
+        localStatus: "approved_confirmed",
+        headerType: "none",
+        bodyParamCount: 1,
+        parameterMap: [{ key: "customer_name", source: "customer_name" }],
+      },
+    });
+    await prisma.whatsAppTrigger.create({
+      data: { branchId, eventKey: "ORDER_CONFIRMED", enabled: true, templateId: template.id },
+    });
+    await recordSubscription(phone, "updates", new Date(Date.now() - 3000), "signup");
+    await inBranch(branchId, () => orderService.createOrder({ customerId, status: "Ordered" }));
+    await processOutboxBatch("test", 10, true);
+    await processOutboxBatch("test", 10, true);
+    expect(getMockProviderCalls()).toHaveLength(1);
+    expect(getMockProviderCalls()[0].input).toMatchObject({ to: phone, templateName: "confirmed" });
+    await recordSubscription(phone, "stop", new Date(), "stop");
+    await inBranch(branchId, () => orderService.createOrder({ customerId, status: "Ordered" }));
+    await processOutboxBatch("test", 10, true);
+    expect(getMockProviderCalls()).toHaveLength(1);
+    expect(await prisma.whatsAppOutbox.count({ where: { lastError: "Skipped: opted_out" } })).toBe(
+      1
+    );
+  });
+  it("rejects reminder creation and later activation without an approved payment template", async () => {
+    vi.stubEnv("WHATSAPP_CONFIG_BRANCH_ID", branchA.id);
+    await expect(saveReminderRule(branchA.id, { enabled: true })).rejects.toThrow(
+      /approved template/
+    );
+    const t = await prisma.whatsAppTemplate.create({
+      data: {
+        branchId: branchA.id,
+        eventKey: "PAYMENT_BALANCE_DUE",
+        category: "utility",
+        metaTemplateName: "reminder",
+        localStatus: "configured",
+      },
+    });
+    const rule = await saveReminderRule(branchA.id, { name: "Payment", templateId: t.id });
+    await expect(saveReminderRule(branchA.id, { id: rule.id, enabled: true })).rejects.toThrow(
+      /Verify/
+    );
+    await prisma.whatsAppTemplate.update({
+      where: { id: t.id },
+      data: { localStatus: "approved_confirmed" },
+    });
+    expect(await saveReminderRule(branchA.id, { id: rule.id, enabled: true })).toMatchObject({
+      enabled: true,
+    });
+    await expect(saveReminderRule(branchA.id, { id: rule.id, templateId: null })).rejects.toThrow(
+      /approved template/
+    );
+  });
+  it("respects an opt-out recorded by the owner on the same number in another branch", async () => {
+    await recordSubscription(phone, "updates", new Date(Date.now() - 5000), "signup");
+    const other = await prisma.customer.create({
+      data: { name: "Same customer", mobile: phone.slice(-10), branchId: branchB.id },
+    });
+    await updateConsent(branchA.id, customerA.id, {
+      consentStatus: "opted_out",
+      marketingConsent: false,
+      transactionalConsent: false,
+    });
+    expect(await checkEligibility(branchB.id, other.id, "transactional")).toMatchObject({
+      eligible: false,
+      reason: "opted_out",
+    });
+  });
+  it("schedules and resumes a draft, skips a late STOP and submits once to the mock provider", async () => {
+    vi.stubEnv("WHATSAPP_PROVIDER", "mock");
+    vi.stubEnv("WHATSAPP_CONFIG_BRANCH_ID", branchA.id);
+    vi.stubEnv("WHATSAPP_SEND_ENABLED", "true");
+    vi.stubEnv("WHATSAPP_CAMPAIGN_SEND_ENABLED", "true");
+    const branchId = branchA.id;
+    await prisma.whatsAppSetting.create({
+      data: { branchId, sendEnabled: true, campaignSendEnabled: true },
+    });
+    const template = await prisma.whatsAppTemplate.create({
+      data: {
+        branchId,
+        eventKey: "MARKETING_CAMPAIGN",
+        metaTemplateName: "news",
+        languageCode: "en",
+        category: "marketing",
+        localStatus: "approved_confirmed",
+        headerType: "none",
+        bodyParamCount: 0,
+        parameterMap: [],
+      },
+    });
+    const draft = { name: "News", templateId: template.id, purpose: "marketing" as const };
+    await expect(
+      campaigns.createCampaign(branchId, { ...draft, purpose: "utility" })
+    ).rejects.toThrow(/marketing/);
+    const { id } = await campaigns.createCampaign(branchId, draft);
+    await expect(campaigns.startCampaignNow(branchId, id)).rejects.toThrow(/zero eligible/);
+    const other = await prisma.customer.create({
+      data: { name: "Other", mobile: "9000000003", branchId },
+    });
+    for (const cid of [customerA.id, other.id])
+      await updateConsent(branchId, cid, {
+        consentStatus: "opted_in",
+        marketingConsent: true,
+        transactionalConsent: true,
+      });
+    expect((await campaigns.previewCampaign(branchId, id)).eligible).toBe(2);
+    await campaigns.scheduleCampaign(branchId, id, new Date(Date.now() + 60000).toISOString());
+    await campaigns.pauseCampaign(branchId, id);
+    expect(await campaigns.resumeCampaign(branchId, id)).toMatchObject({ status: "SCHEDULED" });
+    await campaigns.startCampaignNow(branchId, id);
+    await recordSubscription(phone, "stop", new Date(), "stop");
+    await prisma.whatsAppCampaignRecipient.updateMany({
+      where: { campaignId: id, customerId: other.id },
+      data: { status: "queued", updatedAt: new Date(Date.now() - 600000) },
+    });
+    await campaigns.processCampaignRecipients(branchId);
+    await campaigns.processCampaignRecipients(branchId);
+    expect(
+      await prisma.whatsAppCampaignRecipient.findFirst({
+        where: { campaignId: id, customerId: customerA.id },
+      })
+    ).toMatchObject({ status: "skipped", skipReason: "consent_changed" });
+    expect(
+      await prisma.whatsAppMessage.findMany({
+        where: { campaignId: id },
+        select: { customerId: true, status: true },
+      })
+    ).toEqual([{ customerId: other.id, status: "submitted" }]);
+    expect(await prisma.whatsAppCampaign.findUnique({ where: { id } })).toMatchObject({
+      status: "COMPLETED",
+    });
   });
 });

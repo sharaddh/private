@@ -4,6 +4,7 @@ import { ApiService, buildQueryString } from './base';
 import type { ApiResponse } from '../types';
 
 export interface WhatsAppStatusPayload {
+  signupUrl?: string | null;
   provider?: 'mock' | 'meta';
   providerConfigured?: boolean;
   config?: {
@@ -80,7 +81,8 @@ export interface WhatsAppTemplateMapping {
   languageCode: string;
   category: 'utility' | 'marketing';
   localStatus: string;
-  parameterMap: [{ key: string; source: string }];
+  notes?: string | null;
+  parameterMap: Array<{ key: string; source: string }>;
   headerType?: string;
 }
 
@@ -97,6 +99,8 @@ export interface WhatsAppCampaign {
     category: 'utility' | 'marketing';
   } | null;
   audienceFilter?: {
+    hasPending?: boolean;
+    inactiveDays?: number;
     createdFrom?: string;
     createdTo?: string;
     tags?: string[];
@@ -291,8 +295,8 @@ export interface CampaignPreview {
   eligible: number;
   skipped: number;
   skipCounts: Record<string, number>;
-  sample: Array<{ id: string; customerName: string; phoneMasked?: string }>;
-  rendered: [{ key: string; value?: string; template?: string }];
+  sample: Array<{ customerId: string; customerName: string; phoneMasked?: string }>;
+  rendered: Array<{ key: string; value?: string; template?: string }>;
   template?: UniversalTemplateSummary | null;
 }
 
@@ -381,6 +385,13 @@ export class CommunicationsService extends ApiService {
 
   async createCampaign(data: CreateCampaignInput): Promise<ApiResponse<WhatsAppCampaign>> {
     return api.post<WhatsAppCampaign>(`${this.basePath}/campaigns`, data);
+  }
+
+  async updateCampaign(
+    id: string,
+    data: CreateCampaignInput
+  ): Promise<ApiResponse<WhatsAppCampaign>> {
+    return api.patch<WhatsAppCampaign>(`${this.basePath}/campaigns/${id}`, data);
   }
 
   async getCampaign(id: string): Promise<ApiResponse<Record<string, unknown>>> {

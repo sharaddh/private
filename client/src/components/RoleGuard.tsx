@@ -1,15 +1,7 @@
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-const staffPrefixes = [
-  '/',
-  '/customers',
-  '/orders',
-  '/bills',
-  '/pickup',
-  '/communications',
-  '/workspace',
-];
+const staffPrefixes = ['/', '/customers', '/orders', '/bills', '/pickup', '/workspace'];
 
 function isStaffAllowed(path: string): boolean {
   if (path === '/inventory') return true;

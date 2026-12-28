@@ -2,12 +2,18 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { logger } from "../utils/logger";
+import { checkEligibility } from "./consent";
 import { getSendGate } from "./settings";
 import { getConfigBranchId } from "./configBranch";
 import { maskPhone, normalizePhone } from "./phone";
 import { getWhatsAppProvider } from "./provider-factory";
 import { WhatsAppProviderError, toSafeErrorMessage } from "./provider";
-import { getApprovedTemplateForEvent, parseParameterMap, renderTemplatePreview } from "./templates";
+import {
+  getApprovedTemplateForEvent,
+  parseParameterMap,
+  renderTemplatePreview,
+  resolveTemplateParameters,
+} from "./templates";
 import { getWhatsAppConfig } from "./config";
 import { backoffDelayMs } from "./outbox";
 import { requestWhatsAppWorkerTick } from "./wake";
@@ -190,13 +196,14 @@ export async function buildAudience(
   for (const customer of candidates) {
     const pref = customer.preference;
     const normalized = normalizePhone(customer.mobile);
-    const phone = pref?.phoneE164 || normalized.e164;
+    const phone = normalized.e164;
     const validation = pref?.phoneValidationStatus || (normalized.valid ? "valid" : "invalid");
     let skipReason: string | undefined;
 
-    if (!phone || validation !== "valid") skipReason = "invalid_phone";
+    if (!phone || !normalized.valid || validation !== "valid") skipReason = "invalid_phone";
     else if (duplicates.has(phone)) skipReason = "duplicate_phone";
-    else if (!pref || pref.consentStatus === "unknown") skipReason = "unknown_consent";
+    else if (!pref || pref.phoneE164 !== phone || pref.consentStatus === "unknown")
+      skipReason = "unknown_consent";
     else if (pref.consentStatus === "opted_out") skipReason = "opted_out";
     else if (category === "marketing" && !pref.marketingConsent)
       skipReason = "marketing_consent_missing";
@@ -250,6 +257,19 @@ function campaignStatus(status: string) {
   return status;
 }
 
+function isAnnouncement(
+  template: { eventKey: string; category: string; headerType: string; localStatus: string },
+  purpose: string
+) {
+  return (
+    purpose === "marketing" &&
+    template.eventKey === "MARKETING_CAMPAIGN" &&
+    template.category === "marketing" &&
+    template.headerType === "none" &&
+    template.localStatus === "approved_confirmed"
+  );
+}
+
 export async function createCampaign(
   branchId: string,
   input: {
@@ -273,8 +293,11 @@ export async function createCampaign(
   if (template.localStatus !== "approved_confirmed") {
     throw new AppError(400, "Only templates confirmed approved in Meta can be used");
   }
-  if (template.category !== input.purpose) {
-    throw new AppError(400, `Use a ${input.purpose} template for a ${input.purpose} campaign`);
+  if (!isAnnouncement(template, input.purpose)) {
+    throw new AppError(
+      400,
+      "Select an approved marketing announcement template without a media header."
+    );
   }
 
   return prisma.whatsAppCampaign.create({
@@ -302,7 +325,9 @@ export async function previewCampaign(branchId: string, id: string) {
     include: { template: true },
   });
   if (!campaign) throw new AppError(404, "Campaign not found");
-  const category = campaign.purpose === "marketing" ? "marketing" : "utility";
+  if (!isAnnouncement(campaign.template, campaign.purpose))
+    throw new AppError(400, "Choose an approved marketing announcement template.");
+  const category = "marketing";
   const audience = await buildAudience(branchId, category, campaign.audienceFilter);
   const sampleRender = audience.samplesForRender[0];
   const rendered = sampleRender
@@ -312,8 +337,8 @@ export async function previewCampaign(branchId: string, id: string) {
         value: `[${parameter.key}]`,
       }));
 
-  await prisma.whatsAppCampaign.update({
-    where: { id },
+  await prisma.whatsAppCampaign.updateMany({
+    where: { id, status: "DRAFT" },
     data: {
       audienceMatched: audience.matched,
       eligibleCount: audience.eligible,
@@ -331,8 +356,9 @@ export async function previewCampaign(branchId: string, id: string) {
     rendered,
     template: {
       id: campaign.template.id,
-      name: campaign.template.metaTemplateName,
-      language: campaign.template.languageCode,
+      eventKey: campaign.template.eventKey,
+      metaTemplateName: campaign.template.metaTemplateName,
+      languageCode: campaign.template.languageCode,
       category: campaign.template.category,
       localStatus: campaign.template.localStatus,
     },
@@ -366,11 +392,14 @@ export async function updateCampaign(
     throw new AppError(400, "Only templates confirmed approved in Meta can be used");
   }
   const purpose = input.purpose || campaign.purpose;
-  if (template.category !== purpose) {
-    throw new AppError(400, `Use a ${purpose} template for a ${purpose} campaign`);
+  if (!isAnnouncement(template, purpose)) {
+    throw new AppError(
+      400,
+      "Select an approved marketing announcement template without a media header."
+    );
   }
   return prisma.whatsAppCampaign.update({
-    where: { id },
+    where: { id, branchId, status: "DRAFT" },
     data: {
       name: input.name?.trim() || campaign.name,
       description: input.description !== undefined ? input.description : campaign.description,
@@ -411,13 +440,13 @@ export async function scheduleCampaign(branchId: string, id: string, scheduledAt
     throw new AppError(400, `Cannot schedule a ${campaign.status} campaign`);
   }
   const scheduledAt = scheduledAtInput ? new Date(scheduledAtInput) : campaign.scheduledAt;
-  if (!scheduledAt || Number.isNaN(scheduledAt.getTime())) {
-    throw new AppError(400, "A valid schedule date is required");
+  if (!scheduledAt || Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
+    throw new AppError(400, "Choose a future time for this announcement");
   }
   const preview = await previewCampaign(branchId, id);
   if (preview.eligible === 0) throw new AppError(400, "Campaign has zero eligible recipients");
   return prisma.whatsAppCampaign.update({
-    where: { id },
+    where: { id, branchId, status: campaign.status },
     data: { status: "SCHEDULED", scheduledAt },
   });
 }
@@ -432,7 +461,7 @@ export async function startCampaignNow(branchId: string, id: string) {
   const preview = await previewCampaign(branchId, id);
   if (preview.eligible === 0) throw new AppError(400, "Campaign has zero eligible recipients");
   const updated = await prisma.whatsAppCampaign.update({
-    where: { id },
+    where: { id, branchId, status: campaign.status },
     data: { status: "QUEUED", scheduledAt: new Date() },
   });
   await materializeCampaign(updated);
@@ -456,8 +485,16 @@ export async function resumeCampaign(branchId: string, id: string) {
   if (!campaign) throw new AppError(404, "Campaign not found");
   if (campaign.status !== "PAUSED") throw new AppError(400, "Only paused campaigns can resume");
   const resumed = await prisma.whatsAppCampaign.update({
-    where: { id },
-    data: { status: "PROCESSING", pausedAt: null },
+    where: { id, branchId, status: "PAUSED" },
+    data: {
+      status:
+        !campaign.startedAt && campaign.scheduledAt && campaign.scheduledAt > new Date()
+          ? "SCHEDULED"
+          : campaign.startedAt
+            ? "PROCESSING"
+            : "QUEUED",
+      pausedAt: null,
+    },
   });
   requestWhatsAppWorkerTick("wake:campaign");
   return resumed;
@@ -466,7 +503,7 @@ export async function resumeCampaign(branchId: string, id: string) {
 export async function cancelCampaign(branchId: string, id: string) {
   const campaign = await prisma.whatsAppCampaign.findFirst({ where: { id, branchId } });
   if (!campaign) throw new AppError(404, "Campaign not found");
-  if (["COMPLETED", "CANCELLED"].includes(campaign.status)) {
+  if (["COMPLETED", "COMPLETED_WITH_ERRORS", "CANCELLED"].includes(campaign.status)) {
     throw new AppError(400, "Campaign is already finished");
   }
   return prisma.$transaction(async (tx) => {
@@ -475,7 +512,7 @@ export async function cancelCampaign(branchId: string, id: string) {
       data: { status: "skipped", skipReason: "campaign_cancelled", nextAttemptAt: null },
     });
     return tx.whatsAppCampaign.update({
-      where: { id },
+      where: { id, branchId, status: campaign.status },
       data: { status: "CANCELLED", cancelledAt: new Date() },
     });
   });
@@ -642,8 +679,8 @@ export async function materializeCampaign(campaign: {
   expiresAt: Date | null;
 }) {
   if (campaign.expiresAt && campaign.expiresAt.getTime() < Date.now()) {
-    await prisma.whatsAppCampaign.update({
-      where: { id: campaign.id },
+    await prisma.whatsAppCampaign.updateMany({
+      where: { id: campaign.id, status: { in: ["QUEUED", "SCHEDULED"] } },
       data: { status: "CANCELLED", cancelledAt: new Date(), lastError: "Campaign expired" },
     });
     return;
@@ -660,7 +697,7 @@ export async function materializeCampaign(campaign: {
   const existingCount = await prisma.whatsAppCampaignRecipient.count({
     where: { campaignId: campaign.id },
   });
-  if (existingCount === 0) {
+  if (existingCount < audience.recipients.length) {
     const chunkSize = 1000;
     for (let index = 0; index < audience.recipients.length; index += chunkSize) {
       const chunk = audience.recipients.slice(index, index + chunkSize);
@@ -679,8 +716,8 @@ export async function materializeCampaign(campaign: {
     }
   }
 
-  await prisma.whatsAppCampaign.update({
-    where: { id: campaign.id },
+  await prisma.whatsAppCampaign.updateMany({
+    where: { id: campaign.id, status: "QUEUED" },
     data: {
       status: "PROCESSING",
       audienceMatched: audience.matched,
@@ -707,8 +744,8 @@ export async function materializeDueCampaigns(limit = 5) {
         campaignId: campaign.id,
         error: (err as Error).message,
       });
-      await prisma.whatsAppCampaign.update({
-        where: { id: campaign.id },
+      await prisma.whatsAppCampaign.updateMany({
+        where: { id: campaign.id, status: { in: ["QUEUED", "SCHEDULED"] } },
         data: { status: "FAILED", lastError: toSafeErrorMessage(err) },
       });
     }
@@ -741,11 +778,12 @@ async function finalizeCampaign(campaignId: string) {
   const counts = Object.fromEntries(grouped.map((row) => [row.status, row._count]));
   const remaining = (counts.pending || 0) + (counts.queued || 0);
   if (remaining > 0) return;
-  const failed = (counts.failed || 0) + (counts.skipped || 0);
+  const failed = counts.failed || 0;
   await prisma.whatsAppCampaign.updateMany({
     where: { id: campaignId, status: "PROCESSING" },
     data: {
       status: failed > 0 ? "COMPLETED_WITH_ERRORS" : "COMPLETED",
+      skippedCount: counts.skipped || 0,
       completedAt: new Date(),
     },
   });
@@ -767,7 +805,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
       await cancelCampaign(branchId, campaign.id);
       continue;
     }
-    if (campaign.template.localStatus !== "approved_confirmed") {
+    if (!isAnnouncement(campaign.template, campaign.purpose)) {
       await prisma.whatsAppCampaign.update({
         where: { id: campaign.id },
         data: { status: "FAILED", lastError: "Template is not confirmed approved" },
@@ -775,6 +813,16 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
       continue;
     }
 
+    // A restart may strand a claim before submission. Recovered rows go
+    // through the same idempotency and uncertain-acceptance checks below.
+    await prisma.whatsAppCampaignRecipient.updateMany({
+      where: {
+        campaignId: campaign.id,
+        status: "queued",
+        updatedAt: { lt: new Date(Date.now() - 5 * 60000) },
+      },
+      data: { status: "pending" },
+    });
     const recipients = await prisma.whatsAppCampaignRecipient.findMany({
       where: {
         campaignId: campaign.id,
@@ -809,17 +857,15 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
         select: { status: true },
       });
       if (currentCampaign?.status !== "PROCESSING") {
-        await prisma.whatsAppCampaignRecipient.update({
-          where: { id: recipient.id },
+        await prisma.whatsAppCampaignRecipient.updateMany({
+          where: { id: recipient.id, status: "queued" },
           data: { status: "pending" },
         });
         continue;
       }
 
-      const pref = await prisma.whatsAppPreference.findUnique({
-        where: { customerId: recipient.customerId },
-      });
-      if (!pref || pref.consentStatus !== "opted_in" || !pref.marketingConsent || !pref.phoneE164) {
+      const eligibility = await checkEligibility(branchId, recipient.customerId, "marketing");
+      if (!eligibility.eligible || eligibility.phoneE164 !== recipient.phoneE164) {
         await prisma.whatsAppCampaignRecipient.update({
           where: { id: recipient.id },
           data: { status: "skipped", skipReason: "consent_changed" },
@@ -833,7 +879,6 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
         campaign.languageCode,
         campaign.templateId
       );
-      const { resolveTemplateParameters } = await import("./templates");
       let parameters: string[];
       try {
         parameters = resolveTemplateParameters(

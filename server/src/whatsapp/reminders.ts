@@ -1,3 +1,4 @@
+import { AppError } from "../middleware/errorHandler";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { getConfigBranchId } from "./configBranch";
@@ -178,9 +179,24 @@ export async function saveReminderRule(
   actorId?: string
 ) {
   const branchId = await getConfigBranchId();
+  const existing = input.id
+    ? await prisma.whatsAppReminderRule.findFirst({ where: { id: input.id, branchId } })
+    : null;
+  if (input.id && !existing) throw new AppError(404, "Reminder rule not found");
+  const templateId = input.templateId === undefined ? existing?.templateId : input.templateId;
+  const enabled = input.enabled ?? existing?.enabled ?? false;
+  if (templateId) {
+    const template = await prisma.whatsAppTemplate.findFirst({
+      where: { id: templateId, branchId, eventKey: "PAYMENT_BALANCE_DUE", category: "utility" },
+    });
+    if (!template) throw new AppError(400, "Select a payment reminder template");
+    if (enabled && template.localStatus !== "approved_confirmed")
+      throw new AppError(400, "Verify the template in Meta before enabling reminders");
+  } else if (enabled)
+    throw new AppError(400, "Select an approved template before enabling reminders");
   if (input.id) {
     return prisma.whatsAppReminderRule.update({
-      where: { id: input.id },
+      where: { id: input.id, branchId },
       data: {
         name: input.name,
         enabled: input.enabled,

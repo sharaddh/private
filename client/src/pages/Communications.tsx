@@ -9,13 +9,13 @@ import {
   MessageCircle,
   RefreshCw,
   ShieldCheck,
-  UserRoundCheck,
   XCircle,
 } from 'lucide-react';
 import PageSkeleton from '../components/PageSkeleton';
 import CommunicationsTemplates from '../components/communications/CommunicationsTemplates';
 import CommunicationsAutomation from '../components/communications/CommunicationsAutomation';
-import CommunicationsConsent from '../components/communications/CommunicationsConsent';
+import CustomerSignup from '../components/communications/CustomerSignup';
+import { useSearchParams } from 'react-router-dom';
 import CommunicationsCampaigns from '../components/communications/CommunicationsCampaigns';
 import CommunicationsBilling from '../components/communications/CommunicationsBilling';
 import { useAuth } from '../context/AuthContext';
@@ -36,25 +36,27 @@ const missingDescriptions: Record<string, string> = {
   META_WEBHOOK_VERIFY_TOKEN: 'Meta webhook verify token',
 };
 
-type TabKey =
-  'overview' | 'templates' | 'automation' | 'consent' | 'campaigns' | 'logs' | 'billing';
+type TabKey = 'overview' | 'templates' | 'automation' | 'campaigns' | 'logs' | 'billing';
 
 const TABS: Array<{ key: TabKey; label: string; icon: typeof LayoutDashboard }> = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { key: 'templates', label: 'Templates', icon: FileText },
+  { key: 'logs', label: 'Messages', icon: MessageCircle },
+  { key: 'campaigns', label: 'Announcements', icon: BarChart3 },
   { key: 'automation', label: 'Automation', icon: BellRing },
-  { key: 'consent', label: 'Consent', icon: UserRoundCheck },
-  { key: 'campaigns', label: 'Campaigns', icon: BarChart3 },
-  { key: 'logs', label: 'Logs', icon: MessageCircle },
+  { key: 'templates', label: 'Templates', icon: FileText },
   { key: 'billing', label: 'Billing', icon: CreditCard },
 ];
 
 export default function Communications() {
   const { uiT } = useTranslate();
-  const toast = useToast();
+  const { success: showSuccess, error: showError } = useToast();
   const { user } = useAuth();
   const [billingRefresh, setBillingRefresh] = useState(0);
-  const [tab, setTab] = useState<TabKey>('overview');
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.find((item) => item.key === params.get('tab'))?.key ?? 'overview';
+  const setTab = (next: TabKey) =>
+    setParams(next === 'overview' ? {} : { tab: next }, { replace: true });
+
   const [status, setStatus] = useState<{ pending: boolean; done: boolean }>({
     pending: true,
     done: false,
@@ -77,12 +79,12 @@ export default function Communications() {
           throw new Error(res.message || 'Unable to read WhatsApp status');
         } catch {
           if (!silent) {
-            toast.error(uiT('Unable to check WhatsApp status', 'Unable to check WhatsApp status'));
+            showError(uiT('Unable to check WhatsApp status', 'Unable to check WhatsApp status'));
           }
-          setStatus({ pending: false, done: false });
+          setStatus({ pending: false, done: true });
         }
       },
-    [uiT, toast]
+    [uiT, showError]
   );
 
   useEffect(() => {
@@ -110,14 +112,14 @@ export default function Communications() {
     try {
       const res = await communicationsService.patchSettings(next);
       if (res.success) {
-        toast.success(uiT('Settings saved', 'Settings saved'));
+        showSuccess(uiT('Settings saved', 'Settings saved'));
         await loadStatus(true);
       } else {
-        toast.error(res.message || uiT('Unable to save settings', 'Unable to save settings'));
+        showError(res.message || uiT('Unable to save settings', 'Unable to save settings'));
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      toast.error(message || uiT('Unable to save settings', 'Unable to save settings'));
+      showError(message || uiT('Unable to save settings', 'Unable to save settings'));
     } finally {
       setSavingSetting(false);
     }
@@ -130,8 +132,8 @@ export default function Communications() {
     }
     const confirmed = window.confirm(
       uiT(
-        'Enable this branch for WhatsApp transactional notifications?',
-        'Enable this branch for WhatsApp transactional notifications?'
+        'Enable order and payment updates for all branches?',
+        'Enable order and payment updates for all branches?'
       )
     );
     if (!confirmed) return;
@@ -140,27 +142,34 @@ export default function Communications() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="page-title">{uiT('WhatsApp', 'WhatsApp')}</h1>
-          <p className="page-subtitle">
+          <p className="page-subtitle hidden sm:block">
             {isMeta
-              ? 'Meta WhatsApp Cloud API — setup and delivery controls'
+              ? 'Orders, customer updates and messaging costs'
               : 'Mock provider. Automation is safe and disabled until configured.'}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm !gap-2"
-          disabled={status.pending}
-          onClick={() => (tab === 'billing' ? setBillingRefresh((n) => n + 1) : void loadStatus())}
-        >
-          <RefreshCw size={16} className={status.pending ? 'animate-spin' : ''} />
-          {uiT('Refresh', 'Refresh')}
-        </button>
+        {(tab === 'overview' || tab === 'billing' || !data) && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm !gap-2"
+            disabled={status.pending}
+            onClick={() => {
+              if (tab === 'billing' && data) setBillingRefresh((n) => n + 1);
+              else {
+                void loadStatus();
+              }
+            }}
+          >
+            <RefreshCw size={16} className={status.pending ? 'animate-spin' : ''} />
+            {uiT('Refresh', 'Refresh')}
+          </button>
+        )}
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {TABS.map((item) => {
           if (item.key === 'billing' && user?.role !== 'owner') return null;
           const Icon = item.icon;
@@ -169,16 +178,17 @@ export default function Communications() {
             <button
               key={item.key}
               type="button"
-              className={`btn btn-sm !gap-1.5 ${active ? 'btn-primary' : 'btn-ghost'}`}
+              aria-pressed={active}
+              className={`btn btn-sm !gap-1.5 !px-2 !normal-case !tracking-normal !text-sm ${active ? 'btn-primary' : 'btn-ghost'}`}
               onClick={() => setTab(item.key)}
             >
-              <Icon size={16} /> {item.label}
+              <Icon className="hidden min-[370px]:block" size={16} /> {item.label}
             </button>
           );
         })}
       </div>
 
-      {status.pending && <PageSkeleton page="settings" />}
+      {status.pending && !data && <PageSkeleton page="settings" />}
       {status.done && !data && (
         <div className="card mx-auto max-w-4xl p-6">
           <div className="flex items-center gap-3 text-[#e74c3c]">
@@ -192,6 +202,7 @@ export default function Communications() {
 
       {!!data && tab === 'overview' && (
         <>
+          <CustomerSignup key={data.signupUrl} url={data.signupUrl} />
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="card space-y-4 p-6">
               <div className="flex items-center justify-between">
@@ -213,7 +224,7 @@ export default function Communications() {
               </div>
               <p className="text-sm text-th-secondary">
                 {isMeta
-                  ? 'Automatic sends stay off until you enable sending, approve templates, and record customer consent.'
+                  ? 'Subscribers receive the updates you enable in Automation. Settings and templates apply to all branches.'
                   : 'The mock provider never contacts WhatsApp. Useful for testing event logic.'}
               </p>
               {isMeta && !providerReady && (
@@ -230,19 +241,19 @@ export default function Communications() {
                 <div className="rounded-md bg-[#e74c3c]/10 p-3 text-sm text-[#e74c3c]">
                   <span className="inline-flex items-center">
                     <XCircle size={16} />
-                    Kill switch is active. Live sending is stopped.
+                    All automatic messages are paused.
                   </span>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div className="rounded border p-3">
-                  <p className="text-xs text-th-muted">Transactional gate</p>
+                  <p className="text-xs text-th-muted">Order updates</p>
                   <p className="font-medium">
                     {data?.effectiveSendEnabled ? 'Enabled' : 'Disabled'}
                   </p>
                 </div>
                 <div className="rounded border p-3">
-                  <p className="text-xs text-th-muted">Campaign gate</p>
+                  <p className="text-xs text-th-muted">Announcements</p>
                   <p className="font-medium">
                     {data?.effectiveCampaignSendEnabled ? 'Enabled' : 'Disabled'}
                   </p>
@@ -252,7 +263,7 @@ export default function Communications() {
 
             <div className="card space-y-4 p-6">
               <h3 className="text-sm font-semibold">
-                {uiT('Sending controls', 'Sending controls')}
+                {uiT('Sending controls · All branches', 'Sending controls · All branches')}
               </h3>
               <label className="flex items-start justify-between gap-3">
                 <span>
@@ -260,7 +271,7 @@ export default function Communications() {
                     {uiT('Enable transactional sending', 'Enable transactional sending')}
                   </span>
                   <span className="block text-xs text-th-secondary">
-                    Existing bills and orders use approved templates and audited consent.
+                    Send approved order and payment updates to subscribers.
                   </span>
                 </span>
                 <input
@@ -268,7 +279,7 @@ export default function Communications() {
                   aria-label={uiT('Enable transactional sending', 'Enable transactional sending')}
                   type="checkbox"
                   checked={sendEnabled}
-                  disabled={savingSetting}
+                  disabled={savingSetting || killSwitch}
                   onChange={(event) => toggleSend(event.target.checked)}
                   className="toggle h-4 w-8"
                 />
@@ -279,7 +290,9 @@ export default function Communications() {
                     {uiT('Enable marketing campaigns', 'Enable marketing campaigns')}
                   </span>
                   <span className="block text-xs text-th-secondary">
-                    Requires opt-in and Meta-approved marketing templates.
+                    {data.config?.campaignSendEnabled === false
+                      ? 'Campaign sending is disabled on the server.'
+                      : 'Requires separate permission and an approved marketing template.'}
                   </span>
                 </span>
                 <input
@@ -287,7 +300,12 @@ export default function Communications() {
                   aria-label={uiT('Enable marketing campaigns', 'Enable marketing campaigns')}
                   type="checkbox"
                   checked={campaignEnabled}
-                  disabled={savingSetting || !sendEnabled}
+                  disabled={
+                    savingSetting ||
+                    killSwitch ||
+                    !sendEnabled ||
+                    (!campaignEnabled && data.config?.campaignSendEnabled === false)
+                  }
                   onChange={(event) => {
                     if (!event.target.checked) {
                       void saveSettings({ campaignSendEnabled: false });
@@ -295,8 +313,8 @@ export default function Communications() {
                     }
                     const confirmed = window.confirm(
                       uiT(
-                        'Allow marketing campaign sends for this branch?',
-                        'Allow marketing campaign sends for this branch?'
+                        'Allow marketing campaign sends for all branches?',
+                        'Allow marketing campaign sends for all branches?'
                       )
                     );
                     if (confirmed) void saveSettings({ campaignSendEnabled: true });
@@ -307,15 +325,15 @@ export default function Communications() {
               <label className="flex items-start justify-between gap-3">
                 <span>
                   <span className="block text-sm font-medium">
-                    {uiT('Kill switch', 'Kill switch')}
+                    {uiT('Pause all sends', 'Pause all sends')}
                   </span>
                   <span className="block text-xs text-th-secondary">
-                    Immediately stops all outbound WhatsApp traffic.
+                    Stops new messages across all branches. Re-enable each type after unpausing.
                   </span>
                 </span>
                 <input
                   role="switch"
-                  aria-label={uiT('Active kill switch', 'Active kill switch')}
+                  aria-label={uiT('Pause all sends', 'Pause all sends')}
                   type="checkbox"
                   checked={killSwitch}
                   disabled={savingSetting}
@@ -377,7 +395,7 @@ export default function Communications() {
               )}
             </div>
             <div className="card p-5">
-              <p className="text-xs text-th-muted">Messages sent today</p>
+              <p className="text-xs text-th-muted">Submitted today</p>
               <p className="mt-1 text-lg font-semibold">{data?.today?.submitted ?? 0}</p>
             </div>
             <div className="card p-5">
@@ -388,13 +406,8 @@ export default function Communications() {
 
           <div className="card space-y-2 p-5">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
-              <ShieldCheck size={16} /> Worker and compute
+              <ShieldCheck size={16} /> Sending schedule
             </h3>
-            <p className="text-sm text-th-secondary">
-              Inline worker: {worker?.inline ? 'yes' : 'no'} · poll every{' '}
-              {Math.round((worker?.pollMs ?? 0) / 1000)}s · poll interval and send window are
-              controlled by server environment variables.
-            </p>
             <p className="text-sm text-th-secondary">
               {worker?.confirmationsAlwaysOn
                 ? 'Order confirmations run 24/7. Other notifications follow this schedule '
@@ -405,8 +418,8 @@ export default function Communications() {
               {worker?.windowEnabled ? ` · currently ${worker.windowOpen ? 'open' : 'paused'}` : ''}
             </p>
             <p className="text-xs text-th-muted">
-              Only enabled notifications with customer consent can be sent. Disabled events are
-              skipped when the worker checks them.
+              Only subscribers get the updates you enable. Disabled events are skipped when the
+              worker checks them.
             </p>
           </div>
         </>
@@ -425,8 +438,13 @@ export default function Communications() {
         <div className="card p-4 md:p-6">
           {tab === 'templates' && <CommunicationsTemplates />}
           {tab === 'automation' && <CommunicationsAutomation />}
-          {tab === 'consent' && <CommunicationsConsent />}
-          {tab === 'campaigns' && <CommunicationsCampaigns />}
+
+          {tab === 'campaigns' && (
+            <CommunicationsCampaigns
+              enabled={!!data.effectiveCampaignSendEnabled}
+              onTemplates={() => setTab('templates')}
+            />
+          )}
           {tab === 'logs' && <CommunicationsLogs />}
         </div>
       )}

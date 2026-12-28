@@ -98,7 +98,7 @@ export function getOptOutKeywords(): string[] {
     .split(",")
     .map((word) => word.trim().toLowerCase())
     .filter(Boolean);
-  return configured.length > 0 ? configured : DEFAULT_OPT_OUT_KEYWORDS;
+  return configured.length > 0 ? [...new Set(["stop", ...configured])] : DEFAULT_OPT_OUT_KEYWORDS;
 }
 
 export function isOptOutKeyword(text: string | null | undefined): boolean {

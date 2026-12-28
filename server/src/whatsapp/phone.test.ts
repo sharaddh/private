@@ -81,9 +81,9 @@ describe("isOptOutKeyword", () => {
     expect(isOptOutKeyword("")).toBe(false);
   });
 
-  it("honors configured keyword overrides", () => {
+  it("keeps STOP active alongside configured keywords", () => {
     process.env.WHATSAPP_OPT_OUT_KEYWORDS = "halt,no thanks";
     expect(isOptOutKeyword("halt")).toBe(true);
-    expect(isOptOutKeyword("STOP")).toBe(false);
+    expect(isOptOutKeyword("STOP")).toBe(true);
   });
 });
