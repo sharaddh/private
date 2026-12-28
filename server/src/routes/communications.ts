@@ -1,4 +1,5 @@
 import { createRateLimitStore } from "../middleware/rateLimitStore";
+import { getBillingUsage } from "../whatsapp/billing";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { asyncHandler } from "../middleware/asyncHandler";
@@ -65,6 +66,13 @@ router.use(
 );
 
 router.get("/status", asyncHandler(getCommunicationsStatus));
+router.get(
+  "/billing",
+  asyncHandler(async (_req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    res.json({ success: true, data: await getBillingUsage() });
+  })
+);
 router.get("/audit", asyncHandler(getAudit));
 router.get("/settings", asyncHandler(getSettings));
 router.patch("/settings", validate(settingsUpdateSchema), asyncHandler(patchSettings));

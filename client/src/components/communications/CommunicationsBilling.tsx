@@ -1,0 +1,274 @@
+import { useEffect, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
+import { communicationsService } from '../../services/communications.service';
+import {
+  capacity,
+  parseMoney,
+  remaining,
+  snapshot,
+  type BillingUsage,
+  type Snapshot,
+} from '../../utils/whatsappBilling';
+
+const hub = 'https://business.facebook.com/billing_hub/accounts/';
+const count = new Intl.NumberFormat('en-IN');
+const timestamp = (seconds: number) =>
+  new Date(seconds * 1000).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'Asia/Kolkata',
+  }) + ' IST';
+
+function readSnapshot(key: string): Snapshot | null {
+  try {
+    return JSON.parse(localStorage.getItem(key) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: string }) {
+  const [saved, setSaved] = useState(() => readSnapshot(storageKey));
+  const [input, setInput] = useState('');
+  const [custom, setCustom] = useState('');
+  const [category, setCategory] = useState<'utility' | 'marketing' | 'custom'>('utility');
+  const [storageError, setStorageError] = useState(false);
+  const estimate = saved ? remaining(usage, saved) : null;
+  const entered = parseMoney(input);
+  const amount = input ? entered : estimate;
+  const rate =
+    category === 'custom'
+      ? { paid: 1, costMicros: parseMoney(custom, 6) ?? 0 }
+      : usage.india[category];
+  const messages = capacity(amount, rate);
+  const money = (micros: number) =>
+    (micros / 1_000_000).toLocaleString('en-IN', {
+      style: 'currency',
+      currency: usage.currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 6,
+    });
+  function remember(next: Snapshot | null) {
+    try {
+      if (next) localStorage.setItem(storageKey, JSON.stringify(next));
+      else localStorage.removeItem(storageKey);
+      setStorageError(false);
+      setSaved(next);
+      setInput('');
+    } catch {
+      setStorageError(true);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className="space-y-4">
+          <div>
+            <h3 className="font-semibold">Message calculator</h3>
+            <p className="mt-1 text-sm text-th-secondary">
+              Enter the available funds shown by Meta, or try a budget.
+            </p>
+          </div>
+          <label className="block space-y-1 text-sm">
+            <span>Available funds or budget ({usage.currency})</span>
+            <input
+              className="input-field w-full"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="Enter an amount"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              aria-invalid={!!input && entered === null}
+            />
+            {input && entered === null && (
+              <span role="alert" className="block text-xs text-red-500">
+                Enter a positive amount or zero with up to two decimal places.
+              </span>
+            )}
+          </label>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={entered === null}
+                onClick={() => entered !== null && remember(snapshot(usage, entered))}
+              >
+                {saved ? 'Update saved balance' : 'Save balance on this device'}
+              </button>
+              {saved && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => remember(null)}
+                >
+                  Clear saved balance
+                </button>
+              )}
+            </div>
+            {storageError && (
+              <p role="alert" className="text-sm">
+                Could not update browser storage. You can still calculate a budget.
+              </p>
+            )}
+            {saved && estimate === null && (
+              <p role="alert" className="text-sm">
+                This estimate has expired or Meta revised its report. Enter your current balance
+                again.
+              </p>
+            )}
+            {saved && estimate !== null && (
+              <p className="text-xs text-th-secondary">
+                Saved {money(saved.balanceMicros)} on {timestamp(saved.asOf)}. Refresh to subtract
+                newly reported costs. Update after a top-up or within 29 days.
+              </p>
+            )}
+          </div>
+          <label className="block space-y-1 text-sm">
+            <span>Message type</span>
+            <select
+              className="input-field w-full"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as typeof category)}
+            >
+              <option value="utility">India · Utility</option>
+              <option value="marketing">India · Marketing</option>
+              <option value="custom">Enter a rate</option>
+            </select>
+          </label>
+          {category === 'utility' && (
+            <p className="text-xs text-th-secondary">
+              Use Utility for order confirmations and payment updates.
+            </p>
+          )}
+          {category === 'custom' && (
+            <label className="block space-y-1 text-sm">
+              <span>Custom rate ({usage.currency})</span>
+              <input
+                className="input-field w-full"
+                inputMode="decimal"
+                value={custom}
+                onChange={(e) => setCustom(e.target.value)}
+              />
+              {custom && !rate.costMicros && (
+                <span role="alert" className="block text-xs text-red-500">
+                  Enter a rate above zero with up to six decimal places.
+                </span>
+              )}
+            </label>
+          )}
+        </div>
+        <div className="min-w-0 space-y-4 rounded-lg bg-th-elevated p-5">
+          <div aria-live="polite">
+            <p className="text-sm text-th-secondary">
+              {input ? 'Amount entered' : 'Estimated funds remaining'}
+            </p>
+            <p className="break-words text-xl font-semibold tabular-nums">
+              {amount === null ? '—' : money(amount)}
+            </p>
+            <p className="mt-4 text-sm text-th-secondary">Estimated paid messages</p>
+            <p className="break-words text-4xl font-bold tabular-nums text-th-accent">
+              {messages === null ? '—' : count.format(messages)}
+            </p>
+            <p className="mt-2 text-sm">
+              {rate.paid > 0 && rate.costMicros > 0
+                ? money(rate.costMicros / rate.paid) +
+                  ' each' +
+                  (category === 'custom'
+                    ? ''
+                    : ' on average across ' + count.format(rate.paid) + ' paid messages')
+                : category === 'custom'
+                  ? 'Enter a price to calculate capacity.'
+                  : 'No recent paid India messages in this category. Choose “Enter a rate” to estimate.'}
+            </p>
+          </div>
+          <p className="border-t border-th-border pt-3 text-xs leading-relaxed text-th-secondary">
+            Estimates exclude any extra taxes and pending charges. Meta reports can lag. Rates vary
+            by destination and category. Check available funds in Billing Hub before a large send.
+          </p>
+        </div>
+      </div>
+      <div className="border-t border-th-border pt-4">
+        <h3 className="font-semibold">Meta usage · Last 30 days</h3>
+        <p className="mt-1 text-sm text-th-secondary">
+          All branches on this WhatsApp account · Checked {timestamp(usage.asOf)}
+        </p>
+        <dl className="mt-3 grid grid-cols-2 gap-3">
+          <div>
+            <dt className="text-sm text-th-secondary">Reported spend</dt>
+            <dd className="text-lg font-semibold">{money(usage.costMicros)}</dd>
+          </div>
+          <div>
+            <dt className="text-sm text-th-secondary">Message volume</dt>
+            <dd className="text-lg font-semibold">{count.format(usage.volume)}</dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  );
+}
+
+export default function CommunicationsBilling({
+  owner,
+  refresh,
+}: {
+  owner: string;
+  refresh: number;
+}) {
+  const [usage, setUsage] = useState<BillingUsage | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(true);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setBusy(true);
+      setError('');
+      try {
+        const res = await communicationsService.getBillingUsage();
+        if (!active) return;
+        if (res.success && res.data) setUsage(res.data);
+        else setError(res.message || 'Could not load Meta pricing.');
+      } catch {
+        if (active) setError('Could not load Meta pricing. Try Refresh.');
+      } finally {
+        if (active) setBusy(false);
+      }
+    }
+    const timer = setTimeout(() => void load(), 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [refresh]);
+  const key = usage ? `kmj:wa-balance:${owner}:${usage.accountKey}:${usage.currency}` : '';
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-th-border pb-5">
+        <div className="max-w-xl">
+          <h2 className="text-lg font-semibold">WhatsApp billing</h2>
+          <p className="mt-1 text-sm text-th-secondary">
+            For your exact balance and payments, open Meta and select the messaging account. For
+            prepaid accounts, choose Add funds.
+          </p>
+        </div>
+        <a className="btn btn-primary !gap-2" target="_blank" rel="noopener noreferrer" href={hub}>
+          Meta Billing Hub <ExternalLink size={16} aria-hidden="true" />
+        </a>
+      </div>
+      {busy && (
+        <p role="status" className="text-sm">
+          Checking Meta usage…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm">
+          {error} {usage && 'Showing the last successful report.'}
+        </p>
+      )}
+      {usage && <Estimate key={key} usage={usage} storageKey={key} />}
+    </div>
+  );
+}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   BellRing,
+  CreditCard,
   CheckCircle,
   FileText,
   LayoutDashboard,
@@ -16,6 +17,8 @@ import CommunicationsTemplates from '../components/communications/Communications
 import CommunicationsAutomation from '../components/communications/CommunicationsAutomation';
 import CommunicationsConsent from '../components/communications/CommunicationsConsent';
 import CommunicationsCampaigns from '../components/communications/CommunicationsCampaigns';
+import CommunicationsBilling from '../components/communications/CommunicationsBilling';
+import { useAuth } from '../context/AuthContext';
 import CommunicationsLogs from '../components/communications/CommunicationsLogs';
 import { useTranslate } from '../context/TranslateContext';
 import { useToast } from '../context/ToastContext';
@@ -33,7 +36,8 @@ const missingDescriptions: Record<string, string> = {
   META_WEBHOOK_VERIFY_TOKEN: 'Meta webhook verify token',
 };
 
-type TabKey = 'overview' | 'templates' | 'automation' | 'consent' | 'campaigns' | 'logs';
+type TabKey =
+  'overview' | 'templates' | 'automation' | 'consent' | 'campaigns' | 'logs' | 'billing';
 
 const TABS: Array<{ key: TabKey; label: string; icon: typeof LayoutDashboard }> = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -42,11 +46,14 @@ const TABS: Array<{ key: TabKey; label: string; icon: typeof LayoutDashboard }> 
   { key: 'consent', label: 'Consent', icon: UserRoundCheck },
   { key: 'campaigns', label: 'Campaigns', icon: BarChart3 },
   { key: 'logs', label: 'Logs', icon: MessageCircle },
+  { key: 'billing', label: 'Billing', icon: CreditCard },
 ];
 
 export default function Communications() {
   const { uiT } = useTranslate();
   const toast = useToast();
+  const { user } = useAuth();
+  const [billingRefresh, setBillingRefresh] = useState(0);
   const [tab, setTab] = useState<TabKey>('overview');
   const [status, setStatus] = useState<{ pending: boolean; done: boolean }>({
     pending: true,
@@ -144,9 +151,9 @@ export default function Communications() {
         </div>
         <button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="btn btn-ghost btn-sm !gap-2"
           disabled={status.pending}
-          onClick={() => void loadStatus()}
+          onClick={() => (tab === 'billing' ? setBillingRefresh((n) => n + 1) : void loadStatus())}
         >
           <RefreshCw size={16} className={status.pending ? 'animate-spin' : ''} />
           {uiT('Refresh', 'Refresh')}
@@ -155,13 +162,14 @@ export default function Communications() {
 
       <div className="flex flex-wrap gap-2">
         {TABS.map((item) => {
+          if (item.key === 'billing' && user?.role !== 'owner') return null;
           const Icon = item.icon;
           const active = tab === item.key;
           return (
             <button
               key={item.key}
               type="button"
-              className={`btn btn-sm ${active ? 'btn-primary' : 'btn-ghost'}`}
+              className={`btn btn-sm !gap-1.5 ${active ? 'btn-primary' : 'btn-ghost'}`}
               onClick={() => setTab(item.key)}
             >
               <Icon size={16} /> {item.label}
@@ -404,7 +412,16 @@ export default function Communications() {
         </>
       )}
 
-      {!!data && tab !== 'overview' && (
+      {tab === 'billing' && user?.role === 'owner' && (
+        <div className="card p-4 md:p-6">
+          <CommunicationsBilling
+            key={user._id}
+            owner={user._id || user.username}
+            refresh={billingRefresh}
+          />
+        </div>
+      )}
+      {!!data && tab !== 'overview' && tab !== 'billing' && (
         <div className="card p-4 md:p-6">
           {tab === 'templates' && <CommunicationsTemplates />}
           {tab === 'automation' && <CommunicationsAutomation />}

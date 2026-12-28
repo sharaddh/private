@@ -1,3 +1,4 @@
+import type { BillingUsage } from '../utils/whatsappBilling';
 import api from '../api';
 import { ApiService, buildQueryString } from './base';
 import type { ApiResponse } from '../types';
@@ -326,6 +327,10 @@ export class CommunicationsService extends ApiService {
 
   async getStatus(): Promise<ApiResponse<WhatsAppStatusPayload>> {
     return api.get<WhatsAppStatusPayload>(`${this.basePath}/status?ts=${Date.now()}`);
+  }
+
+  async getBillingUsage(): Promise<ApiResponse<BillingUsage>> {
+    return api.get<BillingUsage>(`${this.basePath}/billing`);
   }
 
   async getAudit(): Promise<ApiResponse<Record<string, number>>> {

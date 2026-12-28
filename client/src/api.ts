@@ -4,7 +4,13 @@ import { cacheRevision, getCacheSnapshot, setCache, clearAllCache } from './hook
 const API_URL = import.meta.env.VITE_API_URL || '';
 
 const GET_CACHE_TTL = 60 * 1000;
-const NON_CACHE_PATHS = ['/api/sync', '/api/orders', '/api/communications/logs'];
+const NON_CACHE_PATHS = [
+  '/api/sync',
+  '/api/orders',
+  '/api/communications/logs',
+  '/api/communications/billing',
+  '/api/auth/me',
+];
 const AUTH_PATHS = [
   '/auth/login',
   '/auth/register',
