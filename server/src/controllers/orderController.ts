@@ -1,3 +1,4 @@
+import { invalidateEntities } from "../middleware/cache";
 import { Response } from "express";
 import { BranchRequest } from "../types";
 import * as orderService from "../services/order.service";
@@ -54,6 +55,7 @@ export async function updateStatus(req: BranchRequest, res: Response) {
     ...req.body,
     branchId: req.branchId,
   });
+  await invalidateEntities("order", "delivery");
   sendSuccess(res, data);
 }
 

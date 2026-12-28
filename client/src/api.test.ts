@@ -46,6 +46,16 @@ describe('client API request deduplication', () => {
     vi.unstubAllGlobals();
   });
 
+  it('reads current order stages and counts on consecutive refreshes', async () => {
+    for (const path of ['/api/orders?page=1', '/api/orders/status-counts']) {
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse({ success: true, data: 'Ordered' }))
+        .mockResolvedValueOnce(jsonResponse({ success: true, data: 'Ready' }));
+      expect((await get(path)).data).toBe('Ordered');
+      expect((await get(path)).data).toBe('Ready');
+    }
+  });
+
   it('does not replay a write after losing the response', async () => {
     fetchMock.mockRejectedValue(new TypeError('offline'));
     expect((await post('/orders', {})).success).toBe(false);

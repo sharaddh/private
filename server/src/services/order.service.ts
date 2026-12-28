@@ -74,6 +74,8 @@ interface StatusUpdateData {
   paymentMode?: string;
   splits?: unknown;
   advanceQuantity?: number;
+  expectedStatus?: string;
+  expectedForwardedCount?: number;
 }
 
 interface OrderFilters {
@@ -471,6 +473,15 @@ export async function updateOrderStatus(
     throw new AppError(404, "Order not found");
   }
 
+  const currentForwarded = order.forwardedCount || 0;
+  if (
+    (statusData.expectedStatus !== undefined && statusData.expectedStatus !== order.status) ||
+    (statusData.expectedForwardedCount !== undefined &&
+      statusData.expectedForwardedCount !== currentForwarded)
+  ) {
+    throw new AppError(409, `Order already updated. Current stage is "${order.status}".`);
+  }
+
   const allowed = VALID_TRANSITIONS[order.status] || [];
   if (!allowed.includes(statusData.status)) {
     throw new AppError(
@@ -480,8 +491,11 @@ export async function updateOrderStatus(
   }
 
   const qty = order.quantity || 1;
-  const advQty = statusData.advanceQuantity ?? qty;
-  const currentForwarded = order.forwardedCount || 0;
+  const remaining = qty - currentForwarded;
+  const advQty = statusData.advanceQuantity ?? remaining;
+  if (!Number.isInteger(advQty) || advQty <= 0 || advQty > remaining) {
+    throw new AppError(409, "Order quantity changed. Check the remaining pairs and try again.");
+  }
   const newForwarded = currentForwarded + advQty;
 
   const oldStatus = order.status;
@@ -507,6 +521,7 @@ export async function updateOrderStatus(
         id: orderId,
         branchId,
         status: oldStatus,
+        quantity: order.quantity,
         forwardedCount: order.forwardedCount,
       },
       data: updateData as any,

@@ -8,7 +8,7 @@ import { validate } from "../middleware/validate";
 import { audit } from "../middleware/audit";
 import { asyncHandler } from "../middleware/asyncHandler";
 import { AppError } from "../middleware/errorHandler";
-import { cacheRoute, invalidateCache } from "../middleware/cache";
+import { invalidateCache } from "../middleware/cache";
 import { requireBranchId } from "../utils/scope";
 import { enqueueEventSafely, paymentEventType } from "../whatsapp/events";
 import { cancelRemindersForBill } from "../whatsapp/reminders";
@@ -25,14 +25,10 @@ import * as orderController from "../controllers/orderController";
 
 const router = Router();
 
-router.get("/", authenticate, cacheRoute(30), asyncHandler(orderController.list));
+// These reads determine which stage actions are available. Never serve stale stages.
+router.get("/", authenticate, asyncHandler(orderController.list));
 
-router.get(
-  "/status-counts",
-  authenticate,
-  cacheRoute(30),
-  asyncHandler(orderController.statusCounts)
-);
+router.get("/status-counts", authenticate, asyncHandler(orderController.statusCounts));
 
 router.post(
   "/",

@@ -518,3 +518,34 @@ it("limits inventory reads, stock changes and imports to the current branch", as
   });
   expect(await qty(branchB.id, "SHARED")).toBe(8);
 });
+
+it("advances each order stage once and rejects a stale In Lab action after Ready", async () => {
+  await inBranch(branchA.id, async () => {
+    const order = await orderService.createOrder({ customerId: customerA.id, quantity: 2 });
+    const advance = (
+      expectedStatus: string,
+      status: string,
+      expectedForwardedCount = 0,
+      advanceQuantity = 2
+    ) =>
+      orderService.updateOrderStatus(order.id, {
+        status,
+        expectedStatus,
+        expectedForwardedCount,
+        advanceQuantity,
+      });
+    expect((await advance("Draft", "Ordered")).order.status).toBe("Ordered");
+    const partial = await advance("Ordered", "In Lab", 0, 1);
+    expect(partial.forwardedCount).toBe(1);
+    expect(partial.order.status).toBe("Ordered");
+    await expect(advance("Ordered", "In Lab", 0, 1)).rejects.toThrow("already updated");
+    await expect(advance("Ordered", "In Lab", 1, 2)).rejects.toThrow("quantity changed");
+    expect((await advance("Ordered", "In Lab", 1, 1)).order.status).toBe("In Lab");
+    expect((await advance("In Lab", "Ready")).order.status).toBe("Ready");
+    await expect(advance("Ordered", "In Lab")).rejects.toThrow('Current stage is "Ready"');
+    expect((await orderService.listOrders({})).data[0]?.status).toBe("Ready");
+    expect(await orderService.getOrderStatusCounts({})).toEqual({ Ready: 1 });
+    expect((await advance("Ready", "Delivered")).order.status).toBe("Delivered");
+    await expect(advance("In Lab", "Ready")).rejects.toThrow('Current stage is "Delivered"');
+  });
+});

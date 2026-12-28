@@ -31,12 +31,17 @@ class OrderService extends ApiService {
   async advanceStatus(
     id: string,
     status: OrderStatus,
-    advanceQuantity?: number
-  ): Promise<ApiResponse<Order & { partial?: boolean }>> {
-    return api.patch<Order & { partial?: boolean }>(`${this.basePath}/${id}/status`, {
-      status,
-      advanceQuantity,
-    });
+    advanceQuantity?: number,
+    expected?: { expectedStatus: OrderStatus; expectedForwardedCount: number }
+  ): Promise<ApiResponse<{ order: Order; partial: boolean; forwardedCount: number }>> {
+    return api.patch<{ order: Order; partial: boolean; forwardedCount: number }>(
+      `${this.basePath}/${id}/status`,
+      {
+        status,
+        advanceQuantity,
+        ...expected,
+      }
+    );
   }
 
   async getStockStatus(id: string): Promise<ApiResponse<Order['stockStatus']>> {

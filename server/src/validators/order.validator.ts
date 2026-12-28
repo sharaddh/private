@@ -56,7 +56,9 @@ export const statusUpdateSchema = z.object({
   collectPayment: z.number().min(0).optional(),
   paymentMode: z.enum(VALID_PAYMENT_MODES).optional(),
   splits: splitsSchema.optional(),
-  advanceQuantity: z.number().int().min(0).optional(),
+  advanceQuantity: z.number().int().positive().optional(),
+  expectedStatus: z.string().optional(),
+  expectedForwardedCount: z.number().int().nonnegative().optional(),
 });
 
 export const classifyOrderSchema = z.object({

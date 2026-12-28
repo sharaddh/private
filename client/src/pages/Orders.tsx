@@ -130,7 +130,10 @@ export default function Orders() {
   const { isStaff } = useAuth();
   const { uiT } = useTranslate();
   const [filter, setFilter] = useState<string>('all');
-  const [statusLoading, setStatusLoading] = useState<string | null>(null);
+  const pending = React.useRef(new Set<string>());
+  const [statusLoading, setStatusLoading] = useState(new Set<string>());
+  const listRequest = React.useRef(0);
+  const countsRequest = React.useRef(0);
   const [advanceModal, setAdvanceModal] = useState<{
     order: OrderCard;
     nextStatus: OrderStatus;
@@ -153,7 +156,9 @@ export default function Orders() {
       params.startDate = startDate;
       params.endDate = endDate;
     }
+    const request = ++listRequest.current;
     const res = await orderService.listFiltered(params);
+    if (request !== listRequest.current) return;
     if (res.success && res.data) {
       setList(res.data.data as OrderCard[]);
       setTotal(res.data.total ?? res.data.data.length);
@@ -167,7 +172,9 @@ export default function Orders() {
       params.startDate = startDate;
       params.endDate = endDate;
     }
+    const request = ++countsRequest.current;
     const res = await orderService.statusCounts(params);
+    if (request !== countsRequest.current) return;
     if (res.success && res.data) setCounts(res.data);
   }, [startDate, endDate, showAll]);
 
@@ -176,6 +183,11 @@ export default function Orders() {
     fetchCounts();
   }, [fetchOrders, fetchCounts]);
 
+  const latestRefresh = React.useRef(refresh);
+  useEffect(() => {
+    latestRefresh.current = refresh;
+  }, [refresh]);
+
   useEffect(() => {
     fetchOrders().finally(() => setLoading(false));
   }, [fetchOrders]);
@@ -183,11 +195,6 @@ export default function Orders() {
   useEffect(() => {
     fetchCounts();
   }, [fetchCounts]);
-
-  // Reset to page 1 whenever the filter scope changes.
-  useEffect(() => {
-    setPage(1);
-  }, [filter, showAll, startDate, endDate]);
 
   useVisibilityPolling(refresh, 120000);
 
@@ -203,36 +210,33 @@ export default function Orders() {
     advQty: number
   ): Promise<void> {
     const qty = order.quantity || 1;
-    const remaining = qty - (order.forwardedCount || 0);
-    if (advQty <= 0) return;
-    setStatusLoading(order._id);
-    setList((prev) =>
-      prev.map((o) =>
-        o._id === order._id
-          ? {
-              ...o,
-              forwardedCount: advQty < remaining ? (o.forwardedCount || 0) + advQty : 0,
-              status: advQty < remaining ? o.status : nextStatus,
-            }
-          : o
-      )
-    );
+    if (advQty <= 0 || pending.current.has(order._id)) return;
+    pending.current.add(order._id);
+    setStatusLoading(new Set(pending.current));
     try {
-      const res = await orderService.advanceStatus(order._id, nextStatus, advQty);
-      if (!res.success) {
+      const res = await orderService.advanceStatus(order._id, nextStatus, advQty, {
+        expectedStatus: order.status,
+        expectedForwardedCount: order.forwardedCount || 0,
+      });
+      if (!res.success || !res.data) {
         toast.error(res.message || 'Failed to update status');
-      } else if (res.data?.partial) {
-        toast.success(`${advQty} of ${qty} pair(s) moved to "${nextStatus}"`);
-      } else if (nextStatus === 'Ready') {
-        toast.success('Order ready — pickup notification sent');
-      } else {
-        toast.success(`Order moved to "${nextStatus}"`);
+        return;
       }
+      const { order: saved, partial, forwardedCount } = res.data;
+      setList((prev) =>
+        prev.map((o) => (o._id === order._id ? { ...o, status: saved.status, forwardedCount } : o))
+      );
+      toast.success(
+        partial
+          ? `${advQty} of ${qty} pair(s) moved to "${nextStatus}"`
+          : `Order moved to "${saved.status}"`
+      );
     } catch {
-      toast.error('Failed to update status');
+      toast.error('Could not confirm the change. Check the current stage before trying again.');
     } finally {
-      setStatusLoading(null);
-      refresh();
+      pending.current.delete(order._id);
+      setStatusLoading(new Set(pending.current));
+      latestRefresh.current();
     }
   }
 
@@ -320,7 +324,10 @@ export default function Orders() {
           <button
             key={f.key}
             type="button"
-            onClick={() => setFilter(f.key)}
+            onClick={() => {
+              setPage(1);
+              setFilter(f.key);
+            }}
             aria-pressed={filter === f.key}
             aria-label={`Show ${f.label} orders (${f.count})`}
             className={`px-4 py-2 rounded-lg text-xs font-semibold uppercase tracking-wider whitespace-nowrap transition-all duration-150 inline-flex items-center gap-2 ${
@@ -346,6 +353,7 @@ export default function Orders() {
           startDate={startDate}
           endDate={endDate}
           onChange={(s: string, e: string) => {
+            setPage(1);
             setStartDate(s);
             setEndDate(e);
             setShowAll(false);
@@ -354,7 +362,10 @@ export default function Orders() {
           label="order"
         />
         <button
-          onClick={() => setShowAll(!showAll)}
+          onClick={() => {
+            setPage(1);
+            setShowAll(!showAll);
+          }}
           aria-label={showAll ? 'Show filtered orders by date' : 'Show all orders across dates'}
           className={`px-4 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all duration-150 ${
             showAll
@@ -617,12 +628,12 @@ export default function Orders() {
                     {!isStaff && VALID_NEXT[o.status] ? (
                       <button
                         type="button"
-                        disabled={statusLoading === o._id}
+                        disabled={statusLoading.has(o._id)}
                         onClick={() => openAdvanceModal(o)}
                         aria-label={`Advance order to ${VALID_NEXT[o.status]}`}
                         className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-semibold text-[#1ed760] bg-[#1ed760]/10 hover:bg-[#1ed760]/20 active:scale-95 transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        {statusLoading === o._id ? (
+                        {statusLoading.has(o._id) ? (
                           <Loader2 size={16} className="animate-spin" />
                         ) : (
                           <ArrowUpRight size={16} />
@@ -733,11 +744,11 @@ export default function Orders() {
             <div className="space-y-1.5">
               <button
                 onClick={confirmAdvance}
-                disabled={statusLoading === advanceModal.order._id}
+                disabled={statusLoading.has(advanceModal.order._id)}
                 aria-label={`Confirm advance ${advanceQty} pair(s) to ${advanceModal.nextStatus}`}
                 className="w-full bg-[#1ed760] text-black rounded-lg flex items-center justify-center gap-2 py-2.5 text-sm font-semibold hover:bg-[#1fdf64] disabled:opacity-50 transition-all duration-150"
               >
-                {statusLoading === advanceModal.order._id ? (
+                {statusLoading.has(advanceModal.order._id) ? (
                   <Loader2 size={16} className="animate-spin" />
                 ) : (
                   <Check size={16} />
@@ -750,7 +761,7 @@ export default function Orders() {
               </button>
               <button
                 onClick={() => setAdvanceModal(null)}
-                disabled={statusLoading === advanceModal.order._id}
+                disabled={statusLoading.has(advanceModal.order._id)}
                 aria-label="Cancel advance"
                 className="w-full bg-th-elevated text-th-secondary rounded-lg py-2.5 text-sm font-semibold hover:bg-th-hover transition-all duration-150 disabled:opacity-50"
               >
