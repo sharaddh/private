@@ -20,6 +20,8 @@ import {
   createInventoryWithdrawal,
   listInventoryWithdrawals,
 } from "../src/services/inventoryWithdrawal.service";
+import * as stock from "../src/services/inventoryStock.service";
+import { getVariantBySku } from "../src/services/inventoryProduct.service";
 import * as inventoryService from "../src/services/inventory.service";
 import { createVisit, deleteVisit, updateVisit } from "../src/services/visit.service";
 import { createVisitSchema, updateVisitSchema } from "../src/validators/visit.validator";
@@ -91,6 +93,15 @@ async function cleanTransactional() {
   await prisma.prescription.deleteMany();
   await prisma.visit.deleteMany();
   await prisma.customer.deleteMany();
+  await prisma.inventoryWithdrawalV2ItemLot.deleteMany();
+  await prisma.inventoryWithdrawalV2Item.deleteMany();
+  await prisma.inventoryWithdrawalV2.deleteMany();
+  await prisma.inventoryMovementLot.deleteMany();
+  await prisma.inventoryMovement.deleteMany();
+  await prisma.inventoryLot.deleteMany();
+  await prisma.inventoryVariant.deleteMany();
+  await prisma.inventoryProduct.deleteMany();
+  await prisma.brand.deleteMany();
   await prisma.inventoryWithdrawalItem.deleteMany();
   await prisma.inventoryWithdrawal.deleteMany();
   await prisma.inventoryMovementHistory.deleteMany();
@@ -1096,4 +1107,40 @@ it("rolls back the full withdrawal if a later SKU is unavailable", async () => {
   expect(await qty(branchA.id, "A")).toBe(5);
   expect(await prisma.inventoryMovementHistory.count()).toBe(0);
   expect(await prisma.inventoryWithdrawal.count()).toBe(0);
+});
+
+it("keeps V2 lots and movements in their branch and reverses a withdrawal only once", async () => {
+  const input = {
+    sku: "V2-TEST",
+    model: "Frame",
+    brand: "Example",
+    quantity: 2,
+    sellingPrice: 140,
+  };
+  const a = await inBranch(branchA.id, () => stock.createVariantWithStock(input));
+  const b = await inBranch(branchB.id, () => stock.createVariantWithStock(input));
+  expect(a.variant.productId).not.toEqual(b.variant.productId);
+  expect(a.variant.brandId).not.toEqual(b.variant.brandId);
+  expect((await inBranch(branchA.id, () => getVariantBySku(input.sku))).id).toEqual(a.variant.id);
+  const withdraw = () =>
+    inBranch(branchA.id, () =>
+      stock.withdrawStock({ items: [{ variantId: a.variant.id, quantity: 2 }] })
+    );
+  const attempts = await Promise.allSettled([withdraw(), withdraw()]);
+  expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  const saved = await prisma.inventoryWithdrawalV2.findMany();
+  expect(saved).toMatchObject([{ totalQty: 2, branchId: branchA.id }]);
+  const undo = () => inBranch(branchA.id, () => stock.reverseWithdrawal(saved[0].id));
+  const reversed = await Promise.allSettled([undo(), undo()]);
+  expect(reversed.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  for (const row of [a, b]) {
+    expect(
+      (await prisma.inventoryVariant.findUniqueOrThrow({ where: { id: row.variant.id } }))
+        .stockQuantity
+    ).toBe(2);
+    expect(
+      (await prisma.inventoryLot.findUniqueOrThrow({ where: { id: row.lot.id } })).quantity
+    ).toBe(2);
+  }
+  expect(await prisma.inventoryMovement.count({ where: { branchId: branchA.id } })).toBe(3);
 });
