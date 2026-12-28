@@ -16,6 +16,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, afterEach } 
 import { prisma } from "../src/db/prisma";
 import { ctx } from "../src/utils/requestContext";
 import { istDateKey } from "../src/utils/date";
+import {
+  createInventoryWithdrawal,
+  listInventoryWithdrawals,
+} from "../src/services/inventoryWithdrawal.service";
 import * as inventoryService from "../src/services/inventory.service";
 import { createVisit, deleteVisit, updateVisit } from "../src/services/visit.service";
 import { createVisitSchema, updateVisitSchema } from "../src/validators/visit.validator";
@@ -87,6 +91,9 @@ async function cleanTransactional() {
   await prisma.prescription.deleteMany();
   await prisma.visit.deleteMany();
   await prisma.customer.deleteMany();
+  await prisma.inventoryWithdrawalItem.deleteMany();
+  await prisma.inventoryWithdrawal.deleteMany();
+  await prisma.inventoryMovementHistory.deleteMany();
   await prisma.inventory.deleteMany();
   await prisma.billNumberCounter.deleteMany();
   await prisma.warehouseInventoryMovementHistory.deleteMany();
@@ -1053,4 +1060,40 @@ it("saves date-only visit edits and commits the customer count once per visit", 
     expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await count()).toBe(0);
   });
+});
+
+it("withdraws the last unit once and returns the recorded SKU in history", async () => {
+  await seedInventory(branchA.id, "LAST", 1);
+  await seedInventory(branchB.id, "LAST", 5);
+  const withdraw = () =>
+    inBranch(branchA.id, () =>
+      createInventoryWithdrawal({ items: [{ sku: "LAST", qty: 1, price: 25 }] })
+    );
+  const attempts = await Promise.allSettled([withdraw(), withdraw()]);
+  expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  expect(await qty(branchA.id, "LAST")).toBe(0);
+  expect(await qty(branchB.id, "LAST")).toBe(5);
+  const history = await inBranch(branchA.id, () => listInventoryWithdrawals());
+  expect(history.data).toMatchObject([
+    { totalQty: 1, totalPrice: 25, items: [{ sku: "LAST", qty: 1 }] },
+  ]);
+  expect(await prisma.inventoryMovementHistory.count()).toBe(1);
+});
+
+it("rolls back the full withdrawal if a later SKU is unavailable", async () => {
+  await seedInventory(branchA.id, "A", 5);
+  await seedInventory(branchA.id, "B", 1);
+  await expect(
+    inBranch(branchA.id, () =>
+      createInventoryWithdrawal({
+        items: [
+          { sku: "A", qty: 2 },
+          { sku: "B", qty: 2 },
+        ],
+      })
+    )
+  ).rejects.toThrow("Insufficient stock");
+  expect(await qty(branchA.id, "A")).toBe(5);
+  expect(await prisma.inventoryMovementHistory.count()).toBe(0);
+  expect(await prisma.inventoryWithdrawal.count()).toBe(0);
 });

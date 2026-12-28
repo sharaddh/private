@@ -1,3 +1,4 @@
+import { invalidateEntities } from "../middleware/cache";
 import { Request, Response } from "express";
 import * as withdrawalService from "../services/inventoryWithdrawal.service";
 import { sendSuccess, sendCreated } from "../utils/response";
@@ -20,5 +21,6 @@ export async function getById(req: Request, res: Response) {
 export async function create(req: AuthRequest, res: Response) {
   const by = req.user?.username || "";
   const data = await withdrawalService.createInventoryWithdrawal({ ...req.body, by });
+  await invalidateEntities("inventory");
   sendCreated(res, data);
 }

@@ -3,7 +3,6 @@ import { authenticate } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { audit } from "../middleware/audit";
 import { asyncHandler } from "../middleware/asyncHandler";
-import { invalidateCache } from "../middleware/cache";
 import {
   createWithdrawalSchema,
   listWithdrawalsQuerySchema,
@@ -26,11 +25,6 @@ router.post(
   authenticate,
   audit,
   validate(createWithdrawalSchema, "body"),
-  (req, _res, next) => {
-    void invalidateCache("/api/inventory*");
-    void invalidateCache("*:/api/dashboard*");
-    next();
-  },
   asyncHandler(withdrawalController.create)
 );
 

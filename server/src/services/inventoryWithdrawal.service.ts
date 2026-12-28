@@ -1,4 +1,3 @@
-import { Inventory } from "../models/inventory";
 import { InventoryWithdrawal } from "../models/inventoryWithdrawal";
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
@@ -43,91 +42,62 @@ export async function createInventoryWithdrawal(input: CreateWithdrawalInput) {
   const note = input.note || "";
   const at = new Date();
 
-  const docItems: Array<{
-    sku: string;
-    brand: string;
-    model: string;
-    color: string;
-    category: string;
-    qty: number;
-    price: number;
-  }> = [];
-  for (const it of items) {
-    const item = await Inventory.findFirst({ where: { sku: it.sku } });
-    if (!item) throw new AppError(404, `Inventory item "${it.sku}" not found`);
-    if ((item.quantity || 0) < it.qty) {
-      const name = item.brand || item.model || item.sku;
-      throw new AppError(
-        400,
-        `Insufficient stock for "${name}". Available: ${item.quantity || 0}, required: ${it.qty}`
-      );
-    }
-    docItems.push({
-      sku: item.sku,
-      brand: item.brand || "",
-      model: item.model || "",
-      color: item.color || "",
-      category: item.category || "",
-      qty: it.qty,
-      price: it.price,
-    });
-  }
-
-  for (const it of items) {
-    const inv = await Inventory.findFirst({
-      where: { sku: it.sku, quantity: { gte: it.qty } },
-    });
-    if (!inv) {
-      throw new AppError(
-        400,
-        `Insufficient stock for "${it.sku}". Stock changed while withdrawing; please review and retry.`
-      );
-    }
-    await Inventory.update({
-      where: { id: inv.id },
-      data: { quantity: { decrement: it.qty } },
-    });
-    await prisma.inventoryMovementHistory.create({
-      data: {
-        inventoryId: inv.id,
-        qty: -it.qty,
-        type: "withdraw",
-        note,
-        by,
-        at,
-      },
-    });
-  }
-
-  const totalQty = items.reduce((s, it) => s + it.qty, 0);
-  const totalPrice = items.reduce((s, it) => s + it.qty * it.price, 0);
-
-  return InventoryWithdrawal.create({
-    data: {
-      branchId: requireBranchId(),
-      note,
-      by,
-      totalQty,
-      totalPrice,
-      items: {
-        create: docItems.map((di) => ({
-          sku: di.sku,
-          brand: di.brand,
-          model: di.model,
-          color: di.color,
-          category: di.category,
-          qty: di.qty,
-          price: di.price,
-        })),
-      },
+  const branchId = requireBranchId();
+  // Lock SKUs in a common order so overlapping carts do not deadlock.
+  const skus = [...map.keys()].sort();
+  return prisma.$transaction(
+    async (tx) => {
+      const movements = [];
+      const lines = [];
+      for (const sku of skus) {
+        const { qty, price } = map.get(sku)!;
+        const [row] = await tx.inventory.updateManyAndReturn({
+          where: { branchId, sku, quantity: { gte: qty } },
+          data: { quantity: { decrement: qty } },
+          select: { id: true, brand: true, model: true, color: true, category: true },
+        });
+        if (!row) {
+          const current = await tx.inventory.findUnique({
+            where: { branchId_sku: { branchId, sku } },
+            select: { quantity: true },
+          });
+          if (!current) throw new AppError(404, `Inventory item "${sku}" not found`);
+          throw new AppError(
+            400,
+            `Insufficient stock for "${sku}". Available: ${current.quantity}, required: ${qty}`
+          );
+        }
+        movements.push({ inventoryId: row.id, qty: -qty, type: "withdraw", note, by, at });
+        lines.push({
+          sku,
+          qty,
+          price,
+          brand: row.brand || "",
+          model: row.model || "",
+          color: row.color || "",
+          category: row.category || "",
+        });
+      }
+      await tx.inventoryMovementHistory.createMany({ data: movements });
+      return tx.inventoryWithdrawal.create({
+        data: {
+          branchId,
+          note,
+          by,
+          totalQty: items.reduce((sum, item) => sum + item.qty, 0),
+          totalPrice: items.reduce((sum, item) => sum + item.qty * item.price, 0),
+          items: { createMany: { data: lines } },
+        },
+        include: { items: true },
+      });
     },
-    include: { items: true },
-  });
+    { timeout: 30000 }
+  );
 }
 
 export async function listInventoryWithdrawals(options: PaginationOptions = {}) {
   return paginateFind(
-    (args) => InventoryWithdrawal.findMany({ ...args }),
+    (args) => InventoryWithdrawal.findMany({ ...args, include: { items: true } }),
     (where) => InventoryWithdrawal.count({ where }),
     { page: options.page, limit: options.limit },
     { orderBy: { createdAt: "desc" } }

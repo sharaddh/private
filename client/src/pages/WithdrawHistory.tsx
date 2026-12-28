@@ -25,6 +25,7 @@ export default function WithdrawHistory() {
   const navigate = useNavigate();
 
   const [list, setList] = useState<Withdrawal[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -32,6 +33,7 @@ export default function WithdrawHistory() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setFailed(false);
     try {
       const res = await withdrawalService.listFiltered({ page, limit: PAGE_SIZE });
       if (res.success && res.data) {
@@ -39,9 +41,11 @@ export default function WithdrawHistory() {
         setTotal(res.data.total || 0);
         setPages(res.data.pages || 0);
       } else {
+        setFailed(true);
         setList([]);
       }
     } catch {
+      setFailed(true);
       setList([]);
     } finally {
       setLoading(false);
@@ -95,7 +99,15 @@ export default function WithdrawHistory() {
         </div>
       )}
 
-      {!loading && list.length === 0 && (
+      {failed && (
+        <p role="alert">
+          {uiT(
+            'Could not load withdrawal history. Try Refresh.',
+            'निकासी का इतिहास लोड नहीं हुआ। रीफ़्रेश करें।'
+          )}
+        </p>
+      )}
+      {!loading && !failed && list.length === 0 && (
         <div className="flex flex-col items-center justify-center py-16 text-th-muted">
           <History size={48} className="mb-3 opacity-30" aria-hidden="true" />
           <p className="text-sm">{uiT('No withdrawals yet', 'अभी कोई निकासी नहीं')}</p>
@@ -138,14 +150,19 @@ export default function WithdrawHistory() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-col gap-0.5">
-                      {w.items.slice(0, 3).map((it) => (
+                      {!w.items?.length && (
+                        <span>
+                          {uiT('Item details unavailable', 'आइटम का विवरण उपलब्ध नहीं है')}
+                        </span>
+                      )}
+                      {w.items?.slice(0, 3).map((it) => (
                         <span key={it.sku} className="text-xs text-th-secondary whitespace-nowrap">
                           <span className="font-mono text-th-text">{it.sku}</span> — {it.brand}{' '}
                           {it.model}
                           {it.color ? ` / ${it.color}` : ''} × {it.qty}
                         </span>
                       ))}
-                      {w.items.length > 3 && (
+                      {w.items?.length > 3 && (
                         <span className="text-xs text-th-muted">
                           +{w.items.length - 3} {uiT('more', 'और')}
                         </span>
