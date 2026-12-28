@@ -272,12 +272,12 @@ export default function CommunicationsCampaigns({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{campaign.name}</span>
                   <span
-                    className={`rounded-badge px-2 py-0.5 text-xs ${statusColor(campaign.status)}`}
+                    className={`rounded-sm px-2 py-0.5 text-xs ${statusColor(campaign.status)}`}
                   >
                     {campaign.status.charAt(0) +
                       campaign.status.slice(1).toLowerCase().replace(/_/g, ' ')}
                   </span>
-                  <span className="rounded-badge bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
+                  <span className="rounded-sm bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
                     {campaign.purpose}
                   </span>
                 </div>

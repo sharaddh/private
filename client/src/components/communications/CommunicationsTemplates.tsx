@@ -205,11 +205,11 @@ export default function CommunicationsTemplates() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-semibold">{eventLabel(template.eventKey)}</span>
                   <span
-                    className={`rounded-badge px-2 py-0.5 text-xs ${statusClasses(template.localStatus)}`}
+                    className={`rounded-sm px-2 py-0.5 text-xs ${statusClasses(template.localStatus)}`}
                   >
                     {STATUS_LABELS[template.localStatus] || template.localStatus}
                   </span>
-                  <span className="rounded-badge bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
+                  <span className="rounded-sm bg-th-elevated px-2 py-0.5 text-xs text-th-secondary">
                     {template.category}
                   </span>
                 </div>

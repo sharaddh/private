@@ -72,7 +72,7 @@ function Status({ value }: { value: string }) {
         : 'bg-th-elevated text-th-secondary';
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-badge px-2.5 py-1 text-xs font-semibold ${tone}`}
+      className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-semibold ${tone}`}
     >
       <Icon size={14} aria-hidden />
       {statuses[value] || value.replace(/_/g, ' ')}

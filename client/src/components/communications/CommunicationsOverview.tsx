@@ -99,7 +99,7 @@ function Sender({ data }: { data: WhatsAppStatusPayload }) {
           </span>
         )}
         <span
-          className={`inline-flex shrink-0 items-center gap-2 rounded-badge px-3 py-1 text-sm font-medium ${connected ? 'bg-th-accent/10 text-th-accent' : 'bg-th-warning/10 text-th-warning'}`}
+          className={`inline-flex shrink-0 items-center gap-2 rounded-sm px-3 py-1 text-sm font-medium ${connected ? 'bg-th-accent/10 text-th-accent' : 'bg-th-warning/10 text-th-warning'}`}
         >
           <span className="size-2 rounded-full bg-current" />
           {label}
