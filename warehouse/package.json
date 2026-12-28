@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "vite build && node -e \"require('fs').copyFileSync('static.json','dist/static.json')\"",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

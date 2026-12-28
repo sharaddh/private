@@ -73,6 +73,7 @@ export async function getStats(thresholdStr?: string, location?: string) {
   const locationFilter: Prisma.InventoryWhereInput =
     location && ["shop", "warehouse"].includes(location) ? { location } : {};
 
+  locationFilter.branchId = requireBranchId();
   const [totalItems, lowStock, warehouseItems, recentItems, byCategory, valueItems] =
     await Promise.all([
       prisma.inventory.count({ where: locationFilter }),
@@ -121,7 +122,7 @@ export interface ListInventoryOptions extends PaginationOptions {
 }
 
 export async function listInventory(options: ListInventoryOptions = {}) {
-  const where: Prisma.InventoryWhereInput = {};
+  const where: Prisma.InventoryWhereInput = { branchId: requireBranchId() };
   if (options.search) {
     const s = options.search.trim();
     where.OR = [
@@ -161,13 +162,15 @@ export async function listInventory(options: ListInventoryOptions = {}) {
 }
 
 export async function getInventoryById(id: string) {
-  const item = await prisma.inventory.findUnique({ where: { id } });
+  const item = await prisma.inventory.findUnique({ where: { id, branchId: requireBranchId() } });
   if (!item) throw new AppError(404, "Inventory item not found");
   return item;
 }
 
 export async function getInventoryBySku(code: string) {
-  const item = await prisma.inventory.findFirst({ where: { sku: code } });
+  const item = await prisma.inventory.findFirst({
+    where: { branchId: requireBranchId(), sku: code },
+  });
   if (!item) throw new AppError(404, "Inventory item not found");
   return item;
 }
@@ -176,14 +179,14 @@ export async function skuExists(code?: string) {
   const trimmed = (code || "").trim();
   if (!trimmed) return { exists: false, item: null };
   const item = await prisma.inventory.findFirst({
-    where: { sku: { equals: trimmed, mode: "insensitive" } },
+    where: { branchId: requireBranchId(), sku: { equals: trimmed, mode: "insensitive" } },
   });
   return { exists: !!item, item: item || null };
 }
 
 export async function getQrImage(id: string) {
   const item = await prisma.inventory.findUnique({
-    where: { id },
+    where: { id, branchId: requireBranchId() },
     select: { sku: true },
   });
   if (!item) throw new AppError(404, "Inventory item not found");
@@ -192,7 +195,7 @@ export async function getQrImage(id: string) {
 
 export async function createInventory(data: InventoryData) {
   try {
-    return await prisma.inventory.create({ data: data as any });
+    return await prisma.inventory.create({ data: { ...data, branchId: requireBranchId() } as any });
   } catch (err) {
     if (isDuplicateKeyError(err)) throw new AppError(400, `SKU "${data.sku}" already exists`);
     throw err;
@@ -202,7 +205,7 @@ export async function createInventory(data: InventoryData) {
 export async function adjustStock(id: string, quantity: number) {
   const amount = Math.trunc(Number(quantity));
   if (!Number.isFinite(amount) || amount === 0) {
-    const item = await prisma.inventory.findUnique({ where: { id } });
+    const item = await prisma.inventory.findUnique({ where: { id, branchId: requireBranchId() } });
     if (!item) throw new AppError(404, "Inventory item not found");
     return item;
   }
@@ -213,21 +216,21 @@ export async function adjustStock(id: string, quantity: number) {
   const result =
     amount < 0
       ? await prisma.inventory.updateMany({
-          where: { id, quantity: { gte: -amount } },
+          where: { id, branchId: requireBranchId(), quantity: { gte: -amount } },
           data: { quantity: { increment: amount } },
         })
       : await prisma.inventory.updateMany({
-          where: { id },
+          where: { id, branchId: requireBranchId() },
           data: { quantity: { increment: amount } },
         });
 
   if (result.count === 0) {
-    const item = await prisma.inventory.findUnique({ where: { id } });
+    const item = await prisma.inventory.findUnique({ where: { id, branchId: requireBranchId() } });
     if (!item) throw new AppError(404, "Inventory item not found");
     throw new AppError(400, "Stock cannot go below zero");
   }
 
-  const updated = await prisma.inventory.findUnique({ where: { id } });
+  const updated = await prisma.inventory.findUnique({ where: { id, branchId: requireBranchId() } });
   if (!updated) throw new AppError(404, "Inventory item not found");
   return updated;
 }
@@ -395,9 +398,14 @@ export async function updateInventory(id: string, updates: Record<string, unknow
     }
   }
   try {
-    const existing = await prisma.inventory.findUnique({ where: { id } });
+    const existing = await prisma.inventory.findUnique({
+      where: { id, branchId: requireBranchId() },
+    });
     if (!existing) throw new AppError(404, "Inventory item not found");
-    return prisma.inventory.update({ where: { id }, data: filtered as any });
+    return prisma.inventory.update({
+      where: { id, branchId: requireBranchId() },
+      data: filtered as any,
+    });
   } catch (err) {
     if (isDuplicateKeyError(err)) throw new AppError(400, `SKU already exists`);
     throw err;
@@ -405,11 +413,13 @@ export async function updateInventory(id: string, updates: Record<string, unknow
 }
 
 export async function deleteInventory(id: string) {
-  const existing = await prisma.inventory.findUnique({ where: { id } });
+  const existing = await prisma.inventory.findUnique({
+    where: { id, branchId: requireBranchId() },
+  });
   if (!existing) throw new AppError(404, "Inventory item not found");
   return prisma.$transaction(async (tx) => {
     await tx.inventoryMovementHistory.deleteMany({ where: { inventoryId: id } });
-    return tx.inventory.delete({ where: { id } });
+    return tx.inventory.delete({ where: { id, branchId: requireBranchId() } });
   });
 }
 
@@ -474,16 +484,18 @@ export async function importInventory(rows: unknown[]): Promise<ImportResult> {
       if (row.purchasePrice !== undefined) fields.purchasePrice = row.purchasePrice;
       if (row.sellingPrice !== undefined) fields.sellingPrice = row.sellingPrice;
 
-      const existing = await tx.inventory.findFirst({ where: { sku: row.sku } });
+      const existing = await tx.inventory.findFirst({
+        where: { branchId: requireBranchId(), sku: row.sku },
+      });
       if (existing) {
         await tx.inventory.update({
-          where: { id: existing.id },
+          where: { id: existing.id, branchId: requireBranchId() },
           data: { ...fields, quantity: { increment: qty } },
         });
         updated++;
       } else {
         await tx.inventory.create({
-          data: { sku: row.sku, quantity: qty, ...fields } as any,
+          data: { branchId: requireBranchId(), sku: row.sku, quantity: qty, ...fields } as any,
         });
         created++;
       }

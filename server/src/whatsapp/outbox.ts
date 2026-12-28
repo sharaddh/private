@@ -32,28 +32,28 @@ export async function claimOutboxBatch(workerId: string, limit = 10) {
     },
   });
 
+  const now = new Date();
+  const due = { status: "pending", availableAt: { lte: now } };
   const candidates = await prisma.whatsAppOutbox.findMany({
-    where: { status: "pending", availableAt: { lte: new Date() } },
-    orderBy: { availableAt: "asc" },
+    where: due,
+    select: { id: true },
+    orderBy: [{ availableAt: "asc" }, { id: "asc" }],
     take: limit,
   });
+  if (!candidates.length) return [];
 
-  const claimed = [];
-  for (const candidate of candidates) {
-    const result = await prisma.whatsAppOutbox.updateMany({
-      where: { id: candidate.id, status: "pending" },
-      data: {
-        status: "processing",
-        lockedAt: new Date(),
-        lockedBy: workerId,
-        attempts: { increment: 1 },
-      },
-    });
-    if (result.count === 1) {
-      claimed.push({ ...candidate, attempts: candidate.attempts + 1 });
-    }
-  }
-  return claimed;
+  // Recheck eligibility atomically and process only rows won by this worker.
+  const claimed = await prisma.whatsAppOutbox.updateManyAndReturn({
+    where: { ...due, id: { in: candidates.map(({ id }) => id) } },
+    data: {
+      status: "processing",
+      lockedAt: new Date(),
+      lockedBy: workerId,
+      attempts: { increment: 1 },
+    },
+  });
+  const positions = new Map(candidates.map(({ id }, index) => [id, index]));
+  return claimed.sort((a, b) => positions.get(a.id)! - positions.get(b.id)!);
 }
 
 async function completeOutbox(id: string, reason?: string, errorClass?: string) {
@@ -281,7 +281,7 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
       await prisma.whatsAppMessage.update({
         where: { id: message.id },
         data: {
-          status: canRetry ? "retryable" : err.safeToRetry ? "failed" : "submission_unknown",
+          status: canRetry ? "retryable" : err.submissionUnknown ? "submission_unknown" : "failed",
           errorCode: err.providerCode || err.classification,
           errorMessageSafe: toSafeErrorMessage(err.message),
           failedAt: canRetry ? null : new Date(),
@@ -293,7 +293,7 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
         await failOutbox(
           item.id,
           err.message,
-          err.safeToRetry ? err.classification : "submission_unknown"
+          err.submissionUnknown ? "submission_unknown" : err.classification
         );
       }
       return;
@@ -307,7 +307,7 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
         failedAt: new Date(),
       },
     });
-    await failOutbox(item.id, toSafeErrorMessage(err), "unknown");
+    await failOutbox(item.id, toSafeErrorMessage(err), "submission_unknown");
   }
 }
 

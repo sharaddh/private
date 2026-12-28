@@ -153,7 +153,14 @@ export function setCache<T>(
   void idbSet({ key: scoped, data, timestamp, ttl, etag }).catch(() => {});
 }
 
+// Reads started before invalidation must not repopulate stale snapshots.
+let revision = 0;
+export function cacheRevision(): number {
+  return revision;
+}
+
 export function invalidateCache(key: string): void {
+  revision++;
   const scoped = scopedKey(key);
   store.delete(scoped);
   persist();
@@ -166,6 +173,7 @@ export function invalidateCache(key: string): void {
  * the affected route caches instead of the whole browser cache.
  */
 export function invalidateCacheByPath(prefix: string): number {
+  revision++;
   const owner = cacheOwner();
   const branch = currentBranchId() || 'default';
   const needle = `${owner}:${branch}:${prefix}`;
@@ -179,6 +187,7 @@ export function invalidateCacheByPath(prefix: string): number {
 }
 
 export function clearAllCache(): void {
+  revision++;
   store.clear();
   persist();
   void idbClear().catch(() => {});
@@ -192,9 +201,10 @@ export function clearAllCache(): void {
 export async function hydrateFromIdb(): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
   try {
+    const start = revision;
     await idbDeleteExpired();
     const records = await idbGetAll();
-    if (records.length === 0) return;
+    if (start !== revision || records.length === 0) return;
 
     records.sort((a, b) => a.timestamp - b.timestamp);
     for (const record of records) {

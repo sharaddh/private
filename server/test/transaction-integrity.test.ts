@@ -16,6 +16,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "../src/db/prisma";
 import { ctx } from "../src/utils/requestContext";
 import { istDateKey } from "../src/utils/date";
+import * as inventoryService from "../src/services/inventory.service";
 import * as orderService from "../src/services/order.service";
 import * as billService from "../src/services/bill.service";
 import * as warehouseInventoryService from "../src/services/warehouseInventory.service";
@@ -502,4 +503,18 @@ it("omits legacy camera passwords and ignores password edits", async () => {
   } finally {
     await prisma.camera.delete({ where: { id: row.id } });
   }
+});
+
+it("limits inventory reads, stock changes and imports to the current branch", async () => {
+  const other = await seedInventory(branchB.id, "SHARED", 8);
+  await inBranch(branchA.id, async () => {
+    expect(await inventoryService.listInventory()).toEqual([]);
+    expect((await inventoryService.skuExists("SHARED")).exists).toBe(false);
+    await expect(inventoryService.getInventoryById(other.id)).rejects.toThrow("not found");
+    await expect(inventoryService.adjustStock(other.id, -1)).rejects.toThrow("not found");
+    await expect(inventoryService.deleteInventory(other.id)).rejects.toThrow("not found");
+    await inventoryService.importInventory([{ sku: "SHARED", quantity: 3 }]);
+    expect((await inventoryService.getInventoryBySku("SHARED")).quantity).toBe(3);
+  });
+  expect(await qty(branchB.id, "SHARED")).toBe(8);
 });

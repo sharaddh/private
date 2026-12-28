@@ -34,11 +34,15 @@ function classifyMetaError(
   retryable: boolean;
   safeToRetry: boolean;
 } {
+  if (status >= 500) {
+    // A gateway failure can occur after the message was accepted.
+    return { classification: "provider_5xx", retryable: false, safeToRetry: false };
+  }
   if (status === 429 || code === 130429 || code === 131056) {
     return { classification: "rate_limited", retryable: true, safeToRetry: true };
   }
-  if (status >= 500) {
-    return { classification: "provider_5xx", retryable: true, safeToRetry: true };
+  if (code === 133010) {
+    return { classification: "account_unregistered", retryable: false, safeToRetry: false };
   }
   if (code === 190 || code === 102 || code === 200) {
     return { classification: "invalid_credentials", retryable: false, safeToRetry: false };
@@ -46,7 +50,7 @@ function classifyMetaError(
   if (code === 131031 || code === 131048 || code === 131049 || code === 131050) {
     return { classification: "account_restricted", retryable: false, safeToRetry: false };
   }
-  if (code === 131026 || code === 131027 || code === 131028) {
+  if (code === 131026 || code === 131027 || code === 131028 || code === 131030) {
     return { classification: "recipient_ineligible", retryable: false, safeToRetry: false };
   }
   if (code === 132000 || code === 132001 || code === 132005 || code === 132007 || code === 132012) {
@@ -110,6 +114,7 @@ export class MetaWhatsAppCloudProvider implements WhatsAppProvider {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response: Response;
+    let text: string;
     try {
       response = await fetch(graphUrl(path), {
         ...init,
@@ -119,6 +124,7 @@ export class MetaWhatsAppCloudProvider implements WhatsAppProvider {
         },
         signal: controller.signal,
       });
+      text = await response.text();
     } catch (err) {
       throw new WhatsAppProviderError(
         err instanceof Error && err.name === "AbortError"
@@ -131,7 +137,6 @@ export class MetaWhatsAppCloudProvider implements WhatsAppProvider {
       clearTimeout(timer);
     }
 
-    const text = await response.text();
     let payload: any;
     try {
       payload = text ? JSON.parse(text) : {};
@@ -226,7 +231,18 @@ export class MetaWhatsAppCloudProvider implements WhatsAppProvider {
         input.document.mimeType
       );
     } catch (err) {
-      if (err instanceof WhatsAppProviderError) throw err;
+      // Uploading media alone cannot deliver a message.
+      if (err instanceof WhatsAppProviderError) {
+        const transient = ["transient_network", "provider_5xx", "rate_limited"].includes(
+          err.classification
+        );
+        throw new WhatsAppProviderError(err.message, "media_upload_failed", {
+          retryable: transient,
+          safeToRetry: transient,
+          providerCode: err.providerCode,
+          statusCode: err.statusCode,
+        });
+      }
       throw new WhatsAppProviderError("Media upload failed", "media_upload_failed");
     }
 

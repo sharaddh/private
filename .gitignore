@@ -27,6 +27,7 @@ dist-ssr
 .env.local
 .env.*.local
 **/.env
+server/*.env
 **/.env.local
 **/.env.*.local
 

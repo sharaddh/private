@@ -4,7 +4,6 @@ import type { DemandList } from '../types/demand';
 import { priceForPower } from '../types/lensStock';
 import api from '../api';
 import { useToast } from '../context';
-import { generateDemandPdf } from '../utils/demandPdf';
 import { EmptyState, ConfirmDialog, SkeletonCard } from '../components';
 import {
   demandKey,
@@ -288,11 +287,15 @@ export default function Demands() {
       toast('Select at least one lens to generate demand', 'error');
       return;
     }
-    generateDemandPdf({
-      target: demandTarget,
-      generatedAt: new Date().toISOString(),
-      items: demandRows,
-    });
+    void import('../utils/demandPdf')
+      .then(({ generateDemandPdf }) =>
+        generateDemandPdf({
+          target: demandTarget,
+          generatedAt: new Date().toISOString(),
+          items: demandRows,
+        })
+      )
+      .catch(() => toast('Could not generate PDF. Please try again.', 'error'));
   }, [demandRows, demandTarget, toast]);
 
   // PDF directly from a saved list (no view switch needed).
@@ -314,11 +317,15 @@ export default function Demands() {
         toast('This list has no items', 'error');
         return;
       }
-      generateDemandPdf({
-        target: 10,
-        generatedAt: new Date().toISOString(),
-        items: rows,
-      });
+      void import('../utils/demandPdf')
+        .then(({ generateDemandPdf }) =>
+          generateDemandPdf({
+            target: 10,
+            generatedAt: new Date().toISOString(),
+            items: rows,
+          })
+        )
+        .catch(() => toast('Could not generate PDF. Please try again.', 'error'));
     },
     [lensStock, toast]
   );

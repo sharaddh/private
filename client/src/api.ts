@@ -1,5 +1,5 @@
 import type { ApiResponse } from './types';
-import { getCacheSnapshot, setCache, clearAllCache } from './hooks/cacheStore';
+import { cacheRevision, getCacheSnapshot, setCache, clearAllCache } from './hooks/cacheStore';
 
 const API_URL = import.meta.env.VITE_API_URL || '';
 
@@ -46,7 +46,7 @@ function getBranchId(): string | null {
 
 function getInflightKey(path: string): string | null {
   if (AUTH_PATHS.some((p) => path.includes(p))) return null;
-  return `${getBranchId() || 'default'}:${getToken() || ''}:${path}`;
+  return `${cacheRevision()}:${getBranchId() || 'default'}:${getToken() || ''}:${path}`;
 }
 
 function buildHeaders(isJson = true): Record<string, string> {
@@ -124,12 +124,17 @@ function clearTokens(): void {
   }
 }
 
+const refreshing = new Set<string>();
+
 function refreshInBackground(
   path: string,
   init: RequestInit,
   cacheBranchId: string,
   etag?: string
 ): void {
+  const key = getInflightKey(path);
+  if (!key || refreshing.has(key)) return;
+  refreshing.add(key);
   void (async () => {
     try {
       const headers: Record<string, string> = {
@@ -140,6 +145,7 @@ function refreshInBackground(
       const clean: RequestInit = { ...init, headers, signal: undefined };
       const res = await fetch(`${API_URL}${path}`, clean);
 
+      if (getInflightKey(path) !== key) return;
       if (res.status === 304) {
         const snap = getCacheSnapshot(path);
         if (snap.exists) {
@@ -152,12 +158,14 @@ function refreshInBackground(
       if (!(res.headers.get('content-type') || '').includes('application/json')) return;
       const text = await res.text();
       const payload = text ? JSON.parse(text) : {};
-      if (payload?.success && payload.data !== undefined) {
+      if (getInflightKey(path) === key && payload?.success && payload.data !== undefined) {
         const nextEtag = res.headers.get('etag') || undefined;
         setCache(path, payload.data, GET_CACHE_TTL, cacheBranchId, nextEtag);
       }
     } catch {
       /* background refresh failure is non-fatal */
+    } finally {
+      refreshing.delete(key);
     }
   })();
 }
@@ -166,7 +174,8 @@ async function request<T = unknown>(
   path: string,
   init: RequestOptions = {},
   retries = 2,
-  cacheBranchId = getBranchId() || 'default'
+  cacheBranchId = getBranchId() || 'default',
+  revision = cacheRevision()
 ): Promise<ApiResponse<T>> {
   const isLoginPath = AUTH_PATHS.some((p) => path.includes(p));
   const isGet = !init.method || init.method.toUpperCase() === 'GET';
@@ -191,10 +200,15 @@ async function request<T = unknown>(
   try {
     res = await fetch(`${API_URL}${path}`, init);
   } catch {
-    if (retries > 0 && !init.signal?.aborted) {
+    if (isGet && retries > 0 && !init.signal?.aborted) {
       await new Promise((r) => setTimeout(r, 1000));
-      return request<T>(path, init, retries - 1, cacheBranchId);
+      return request<T>(path, init, retries - 1, cacheBranchId, revision);
     }
+    if (!isGet)
+      return {
+        success: false,
+        message: 'Could not confirm the change. Check the record before trying again.',
+      };
     return { success: false, message: 'Network error. Please check your connection.' };
   }
 
@@ -245,6 +259,9 @@ async function request<T = unknown>(
 
   if (
     canCache &&
+    revision === cacheRevision() &&
+    new Headers(init.headers).get('Authorization') ===
+      (getToken() ? `Bearer ${getToken()}` : null) &&
     (res.headers.get('content-type') || '').includes('application/json') &&
     payload.success &&
     payload.data !== undefined

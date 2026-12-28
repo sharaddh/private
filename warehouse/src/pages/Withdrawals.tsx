@@ -12,7 +12,6 @@ import {
   lensTypeLabel,
   powerTextClass,
 } from '../utils/helpers';
-import { generateWithdrawalPdf } from '../utils/withdrawalPdf';
 import { coatingColor } from '../utils/coatingColors';
 import { Drawer, DrawerContent, DrawerHandle, DrawerTitle } from '../components/ui/drawer';
 import type { LucideIcon } from 'lucide-react';
@@ -185,13 +184,17 @@ export default function Withdrawals() {
   }
 
   function handleSendPdf(rec: WithdrawalRecord) {
-    generateWithdrawalPdf({
-      username: rec.username,
-      withdrawnAt: rec.withdrawnAt,
-      items: rec.items,
-      totalQuantity: rec.totalQuantity,
-      totalPrice: rec.totalPrice,
-    });
+    void import('../utils/withdrawalPdf')
+      .then(({ generateWithdrawalPdf }) =>
+        generateWithdrawalPdf({
+          username: rec.username,
+          withdrawnAt: rec.withdrawnAt,
+          items: rec.items,
+          totalQuantity: rec.totalQuantity,
+          totalPrice: rec.totalPrice,
+        })
+      )
+      .catch(() => toast('Could not generate PDF. Please try again.', 'error'));
     window.open('https://web.whatsapp.com/', '_blank');
   }
 

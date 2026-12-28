@@ -6,6 +6,7 @@ export type ProviderErrorClass =
   | "invalid_phone"
   | "template_unavailable"
   | "recipient_ineligible"
+  | "account_unregistered"
   | "account_restricted"
   | "media_upload_failed"
   | "configuration"
@@ -18,6 +19,20 @@ export class WhatsAppProviderError extends Error {
   readonly statusCode?: number;
   readonly providerCode?: string;
   readonly providerMessageId?: string;
+
+  // A permanent rejection is distinct from a lost response after submission.
+  get submissionUnknown(): boolean {
+    if (this.safeToRetry) return false;
+    if (
+      this.statusCode &&
+      this.statusCode >= 400 &&
+      this.statusCode < 500 &&
+      this.statusCode !== 408
+    ) {
+      return false;
+    }
+    return !["configuration", "media_upload_failed"].includes(this.classification);
+  }
 
   constructor(
     message: string,

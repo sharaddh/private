@@ -46,6 +46,12 @@ describe('client API request deduplication', () => {
     vi.unstubAllGlobals();
   });
 
+  it('does not replay a write after losing the response', async () => {
+    fetchMock.mockRejectedValue(new TypeError('offline'));
+    expect((await post('/orders', {})).success).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('shares one fetch between concurrent GETs with the same branch and path', async () => {
     localStorage.setItem('currentBranchId', 'branch-a');
     let resolveFetch!: (value: Response) => void;
@@ -112,6 +118,26 @@ describe('client API request deduplication', () => {
     expect(firstSignal).not.toBe(secondSignal);
 
     await Promise.all([first.promise, second.promise]);
+  });
+
+  it('keeps fresh data when a pre-save read finishes last', async () => {
+    let finish!: (response: Response) => void;
+    fetchMock
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        })
+      )
+      .mockResolvedValueOnce(jsonResponse({ success: true }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: 'new' }));
+    const old = get('/orders');
+    await post('/orders', {});
+    const fresh = get('/orders');
+    expect(fresh).not.toBe(old);
+    await fresh;
+    finish(jsonResponse({ success: true, data: 'old' }));
+    await old;
+    expect(getCacheSnapshot('/orders').data).toBe('new');
   });
 
   it('does not deduplicate writes', async () => {

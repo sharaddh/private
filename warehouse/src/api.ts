@@ -179,16 +179,19 @@ async function request<T = unknown>(
       }
       return payload;
     } catch (err) {
-      if ((err as Error).name === 'AbortError') {
-        if (retries > 0) {
-          return request<T>(path, { ...init, retries: retries - 1 }, true);
-        }
-        return { success: false, message: 'Request timed out' };
+      if (externalSignal?.aborted) return { success: false, message: 'Request cancelled' };
+      if (method !== 'GET') {
+        return {
+          success: false,
+          message: 'Could not confirm the change. Check the record before trying again.',
+        };
       }
-      if (retries > 0 && !(err instanceof DOMException)) {
-        return request<T>(path, { ...init, retries: retries - 1 });
+      const timedOut = controller.signal.aborted || (err as Error)?.name === 'AbortError';
+      if (retries > 0 && (timedOut || !(err instanceof DOMException))) {
+        // The original promise owns the inflight entry until this retry settles.
+        return request<T>(path, { ...init, retries: retries - 1 }, true);
       }
-      return { success: false, message: 'Network error' };
+      return { success: false, message: timedOut ? 'Request timed out' : 'Network error' };
     } finally {
       clearTimeout(timer);
     }

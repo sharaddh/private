@@ -489,7 +489,7 @@ export async function retryCampaignFailures(branchId: string, id: string) {
       campaignId: id,
       status: "failed",
       providerMessageId: null,
-      lastErrorClass: { in: ["transient_network", "provider_5xx", "rate_limited", "stalled"] },
+      lastErrorClass: { in: ["rate_limited", "media_upload_failed", "stalled"] },
     },
     select: { id: true, customerId: true },
   });
@@ -512,6 +512,7 @@ export async function retryCampaignFailures(branchId: string, id: string) {
       await tx.whatsAppMessage.updateMany({
         where: {
           idempotencyKey: `campaign:${id}:${recipient.customerId}`,
+          status: "failed",
           providerMessageId: null,
         },
         data: { status: "retryable", errorCode: null, errorMessageSafe: null, failedAt: null },
@@ -946,7 +947,11 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
           await prisma.whatsAppMessage.update({
             where: { id: message.id },
             data: {
-              status: canRetry ? "retryable" : err.safeToRetry ? "failed" : "submission_unknown",
+              status: canRetry
+                ? "retryable"
+                : err.submissionUnknown
+                  ? "submission_unknown"
+                  : "failed",
               errorCode: err.providerCode || err.classification,
               errorMessageSafe: toSafeErrorMessage(err),
               failedAt: canRetry ? null : new Date(),
@@ -960,7 +965,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
               nextAttemptAt: canRetry ? new Date(Date.now() + backoffDelayMs(attempts)) : null,
               errorCode: err.providerCode || err.classification,
               errorMessageSafe: toSafeErrorMessage(err),
-              lastErrorClass: err.classification,
+              lastErrorClass: err.submissionUnknown ? "submission_unknown" : err.classification,
               failedAt: canRetry ? null : new Date(),
             },
           });

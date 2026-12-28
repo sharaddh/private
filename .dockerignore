@@ -28,3 +28,5 @@ dash.patch
 inv.patch
 layout.patch
 login.patch
+
+server/*.env

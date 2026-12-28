@@ -3,6 +3,10 @@ import * as inventoryService from "../services/inventory.service";
 import { sendSuccess, sendCreated } from "../utils/response";
 import { AuthRequest } from "../types";
 
+import { shareBranchRead } from "../utils/branchRead";
+
+const listByBranch = shareBranchRead(inventoryService.listInventory);
+
 export async function getStats(req: Request, res: Response) {
   const threshold = req.query.threshold as string | undefined;
   const location = req.query.location as string | undefined;
@@ -12,7 +16,7 @@ export async function getStats(req: Request, res: Response) {
 
 export async function list(req: Request, res: Response) {
   const { search, q, category, location, lowStock, threshold, page, limit } = req.query;
-  const data = await inventoryService.listInventory({
+  const data = await listByBranch({
     search: (search || q) as string | undefined,
     category: category as string | undefined,
     location: location as string | undefined,

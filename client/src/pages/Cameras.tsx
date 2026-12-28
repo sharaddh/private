@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import api from '../api';
 import Modal from '../components/Modal';
 import { useTranslate } from '../context/TranslateContext';
@@ -51,33 +51,43 @@ function HlsPlayer({
 
     let hls: Hls | null = null;
 
-    if (Hls.isSupported()) {
-      hls = new Hls({ enableWorker: true, lowLatencyMode: true, maxBufferLength: 10 });
-      hls.loadSource(src);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        video.play().catch(() => {});
-        onLoaded?.();
-      });
-      hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (data.fatal) onError?.();
-      });
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    let disposed = false;
+    const ready = () => {
+      if (disposed) return;
+      video.play().catch(() => {});
+      onLoaded?.();
+    };
+    const fail = () => {
+      if (!disposed) onError?.();
+    };
+
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.addEventListener('loadedmetadata', ready);
+      video.addEventListener('error', fail);
       video.src = src;
-      video.addEventListener('loadedmetadata', () => {
-        video.play().catch(() => {});
-        onLoaded?.();
-      });
-      video.addEventListener('error', () => onError?.());
     } else {
-      onError?.();
+      void import('hls.js')
+        .then(({ default: Player }) => {
+          if (disposed) return;
+          if (!Player.isSupported()) return fail();
+          hls = new Player({ enableWorker: true, lowLatencyMode: true, maxBufferLength: 10 });
+          hls.on(Player.Events.MANIFEST_PARSED, ready);
+          hls.on(Player.Events.ERROR, (_e, data) => {
+            if (data.fatal) fail();
+          });
+          hls.loadSource(src);
+          hls.attachMedia(video);
+        })
+        .catch(fail);
     }
 
     return () => {
-      if (hls) {
-        hls.destroy();
-        hls = null;
-      }
+      disposed = true;
+      video.removeEventListener('loadedmetadata', ready);
+      video.removeEventListener('error', fail);
+      hls?.destroy();
+      video.removeAttribute('src');
+      video.load();
     };
   }, [src, onLoaded, onError]);
 
@@ -253,7 +263,7 @@ function CameraCard({
           </div>
         )}
 
-        {hlsUrl && cam.status === 'online' && (
+        {hlsUrl && !loadError && cam.status === 'online' && (
           <HlsPlayer
             src={hlsUrl}
             className={`w-full h-full border-0 ${loadError || cam.status !== 'online' ? 'hidden' : ''}`}
