@@ -135,9 +135,7 @@ export async function ensurePreference(branchId: string, customerId: string) {
       consentStatus: "opted_in",
       transactionalConsent: inherited.transactionalConsent,
       marketingConsent: inherited.marketingConsent,
-      consentSource: inherited.consentSource
-        ? `${inherited.consentSource}:inherited`
-        : "inherited",
+      consentSource: inherited.consentSource ? `${inherited.consentSource}:inherited` : "inherited",
       consentCapturedAt: inherited.consentCapturedAt,
       consentEvidence: inherited.consentEvidence,
       lastConsentUpdatedAt: new Date(),

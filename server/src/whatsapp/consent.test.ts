@@ -142,7 +142,9 @@ describe("checkEligibility", () => {
       consentCapturedAt: new Date("2026-01-01T00:00:00Z"),
       consentEvidence: "in-store",
     });
-    mocks.preferenceCreate.mockImplementation(({ data }) => Promise.resolve({ id: "new", ...data }));
+    mocks.preferenceCreate.mockImplementation(({ data }) =>
+      Promise.resolve({ id: "new", ...data })
+    );
     mocks.consentAuditCreate.mockResolvedValue({});
 
     const result = await checkEligibility(branchId, customerId, "transactional");
@@ -169,9 +171,7 @@ describe("checkEligibility", () => {
       consentCapturedAt: new Date("2026-01-01T00:00:00Z"),
       consentEvidence: "in-store",
     });
-    mocks.preferenceUpdate.mockImplementation(({ data }) =>
-      Promise.resolve({ ...stale, ...data })
-    );
+    mocks.preferenceUpdate.mockImplementation(({ data }) => Promise.resolve({ ...stale, ...data }));
     mocks.consentAuditCreate.mockResolvedValue({});
 
     const result = await checkEligibility(branchId, customerId, "transactional");
