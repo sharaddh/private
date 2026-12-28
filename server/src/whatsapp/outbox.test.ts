@@ -19,3 +19,12 @@ it("claims ten candidates in one update and skips rows claimed elsewhere", async
     data: expect.objectContaining({ lockedBy: "worker", attempts: { increment: 1 } }),
   });
 });
+
+it("restricts overnight recovery, selection and claiming to order confirmations", async () => {
+  db.findMany.mockResolvedValue([{ id: "one" }]);
+  db.updateManyAndReturn.mockResolvedValue([]);
+  await claimOutboxBatch("overnight", 5, true);
+  for (const query of [db.updateMany, db.findMany, db.updateManyAndReturn]) {
+    expect(query.mock.lastCall?.[0].where.eventType).toBe("ORDER_CONFIRMED");
+  }
+});

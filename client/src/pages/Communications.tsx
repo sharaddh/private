@@ -352,6 +352,14 @@ export default function Communications() {
             <div className="card p-5">
               <p className="text-xs text-th-muted">Queued events</p>
               <p className="mt-1 text-lg font-semibold">{data?.queue?.pending ?? 0}</p>
+              {(data?.queue?.pending ?? 0) > 0 && worker?.windowEnabled && !worker.windowOpen && (
+                <p className="mt-1 text-xs text-th-secondary">
+                  {worker.confirmationsAlwaysOn &&
+                    'Order confirmations run 24/7. Other events wait until '}
+                  {!worker.confirmationsAlwaysOn && 'Events wait until '}
+                  {String(worker.windowStart).padStart(2, '0')}:00 ({worker.windowTimezone}).
+                </p>
+              )}
             </div>
             <div className="card p-5">
               <p className="text-xs text-th-muted">Failed events</p>
@@ -380,15 +388,17 @@ export default function Communications() {
               controlled by server environment variables.
             </p>
             <p className="text-sm text-th-secondary">
-              Send window:{' '}
+              {worker?.confirmationsAlwaysOn
+                ? 'Order confirmations run 24/7. Other notifications follow this schedule '
+                : 'Send window '}
               {worker?.windowEnabled
                 ? `${worker.windowStart}:00–${worker.windowEnd}:00 (${worker.windowTimezone})`
                 : 'always on'}
               {worker?.windowEnabled ? ` · currently ${worker.windowOpen ? 'open' : 'paused'}` : ''}
             </p>
             <p className="text-xs text-th-muted">
-              On Neon, keep the worker window enabled and scale-to-zero on so idle hours do not
-              consume compute.
+              Only enabled notifications with customer consent can be sent. Disabled events are
+              skipped when the worker checks them.
             </p>
           </div>
         </>

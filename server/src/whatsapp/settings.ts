@@ -86,7 +86,12 @@ export async function getStatus(branchId: string) {
   const [submittedToday, deliveredToday, failedToday, outboxPending, outboxFailed, lastError] =
     await Promise.all([
       prisma.whatsAppMessage.count({
-        where: { branchId, direction: "outbound", createdAt: { gte: startOfDay } },
+        where: {
+          branchId,
+          direction: "outbound",
+          providerMessageId: { not: null },
+          submittedAt: { gte: startOfDay },
+        },
       }),
       prisma.whatsAppMessage.count({
         where: {
@@ -135,6 +140,7 @@ export async function getStatus(branchId: string) {
       verifyTokenSet: Boolean(cfg.webhookVerifyToken),
     },
     worker: {
+      confirmationsAlwaysOn: true,
       inline: cfg.workerInline,
       pollMs: cfg.workerPollMs,
       maxConcurrency: cfg.maxWorkerConcurrency,

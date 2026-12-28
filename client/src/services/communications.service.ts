@@ -48,6 +48,7 @@ export interface WhatsAppStatusPayload {
     pollMs?: number;
     maxConcurrency?: number;
     queueName?: string;
+    confirmationsAlwaysOn?: boolean;
     windowOpen?: boolean;
     windowEnabled?: boolean;
     windowStart?: number;

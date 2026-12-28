@@ -19,10 +19,11 @@ export function backoffDelayMs(attempts: number): number {
   return base + Math.floor(Math.random() * 15_000);
 }
 
-export async function claimOutboxBatch(workerId: string, limit = 10) {
+export async function claimOutboxBatch(workerId: string, limit = 10, confirmationsOnly = false) {
+  const scope = confirmationsOnly ? { eventType: "ORDER_CONFIRMED" } : {};
   const staleBefore = new Date(Date.now() - 5 * 60 * 1000);
   await prisma.whatsAppOutbox.updateMany({
-    where: { status: "processing", lockedAt: { lt: staleBefore } },
+    where: { ...scope, status: "processing", lockedAt: { lt: staleBefore } },
     data: {
       status: "pending",
       lockedAt: null,
@@ -33,7 +34,7 @@ export async function claimOutboxBatch(workerId: string, limit = 10) {
   });
 
   const now = new Date();
-  const due = { status: "pending", availableAt: { lte: now } };
+  const due = { ...scope, status: "pending", availableAt: { lte: now } };
   const candidates = await prisma.whatsAppOutbox.findMany({
     where: due,
     select: { id: true },
@@ -311,8 +312,12 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
   }
 }
 
-export async function processOutboxBatch(workerId: string, limit = 10): Promise<number> {
-  const items = await claimOutboxBatch(workerId, limit);
+export async function processOutboxBatch(
+  workerId: string,
+  limit = 10,
+  confirmationsOnly = false
+): Promise<number> {
+  const items = await claimOutboxBatch(workerId, limit, confirmationsOnly);
   for (const item of items) {
     try {
       await processOutboxItem(item);

@@ -179,6 +179,7 @@ export function startWhatsAppWorker(): () => void {
   let retentionRunning = false;
   let lastRetentionSweepAt = 0;
   let windowState: boolean | null = null;
+  let nextOvernightPoll = 0;
 
   const nextTickId = () => `${workerId}-${++tickSequence}`;
 
@@ -332,7 +333,7 @@ export function startWhatsAppWorker(): () => void {
         logger.info(
           windowOpen
             ? "WhatsApp worker window is open"
-            : "WhatsApp worker is paused outside the configured window",
+            : "WhatsApp worker is processing confirmations and webhooks only",
           {
             workerId,
             windowEnabled: cfg.workerWindowEnabled,
@@ -342,20 +343,23 @@ export function startWhatsAppWorker(): () => void {
           }
         );
       }
-      if (!windowOpen) {
-        emitTickMetric({
-          tickId,
-          reason,
-          phase: "end",
-          windowOpen,
-          durationMs: Date.now() - startedAt,
-          drainCycle: drainCycles,
-        });
-        return;
+      if (windowOpen) {
+        result = await runWhatsAppWorkerOnce();
+      } else if (reason !== "fallback" || now >= nextOvernightPoll) {
+        // Handle opt-outs and delivery receipts before sending confirmations.
+        // Other outbound notifications retain their scheduled hours.
+        const webhooks = await processPendingWebhookEvents(WEBHOOK_BATCH_LIMIT);
+        const limit = cfg.maxWorkerConcurrency * 5;
+        const outbox = await processOutboxBatch(workerId, limit, true);
+        result = {
+          ...EMPTY_COUNTS,
+          webhooks,
+          outbox,
+          moreWork: outbox >= limit || webhooks >= WEBHOOK_BATCH_LIMIT,
+        };
+        nextOvernightPoll = now + cfg.workerPollMs;
       }
-
-      result = await runWhatsAppWorkerOnce();
-      counts = countsFromResult(result);
+      if (result) counts = countsFromResult(result);
       transientFailures = 0;
       backoffUntil = 0;
       const workFound =
@@ -409,7 +413,16 @@ export function startWhatsAppWorker(): () => void {
       scheduleTick(pending, WAKE_DELAY_MS);
       return;
     }
-    if (!result || !windowOpen || !result.moreWork) {
+    if (!windowOpen && !result?.moreWork) {
+      drainCycles = 0;
+      // Check the clock at the next minute boundary without querying Postgres.
+      scheduleTick(
+        "fallback",
+        Math.min(60_000 - (Date.now() % 60_000), Math.max(0, nextOvernightPoll - Date.now()))
+      );
+      return;
+    }
+    if (!result || !result.moreWork) {
       drainCycles = 0;
       scheduleTick("fallback", cfg.workerPollMs);
       return;

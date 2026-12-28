@@ -262,7 +262,7 @@ describe("startWhatsAppWorker scheduler", () => {
     expect(materializeDueCampaigns).toHaveBeenCalledTimes(2);
   });
 
-  it("performs no work while the configured window is closed", async () => {
+  it("restricts overnight work to confirmations and webhooks", async () => {
     process.env.WHATSAPP_WORKER_WINDOW_ENABLED = "true";
     process.env.WHATSAPP_WORKER_WINDOW_START = "0";
     process.env.WHATSAPP_WORKER_WINDOW_END = "1";
@@ -271,10 +271,32 @@ describe("startWhatsAppWorker scheduler", () => {
 
     await advance(0);
     expect(materializeDueCampaigns).not.toHaveBeenCalled();
+    expect(processOutboxBatch).toHaveBeenCalledWith(expect.any(String), 5, true);
+    expect(processPendingWebhookEvents).toHaveBeenCalledOnce();
+    expect(processDueReminders).not.toHaveBeenCalled();
+    expect(processCampaignRecipients).not.toHaveBeenCalled();
     expect(metrics("end", "startup")[0]).toMatchObject({ windowOpen: false, workFound: false });
 
     await advance(30_000);
     expect(materializeDueCampaigns).not.toHaveBeenCalled();
+  });
+
+  it("resumes a paused queue at 09:00 IST without a new order or restart", async () => {
+    process.env.WHATSAPP_WORKER_WINDOW_ENABLED = "true";
+    process.env.WHATSAPP_WORKER_WINDOW_START = "9";
+    process.env.WHATSAPP_WORKER_WINDOW_END = "21";
+    process.env.WHATSAPP_WORKER_TIMEZONE = "Asia/Kolkata";
+    process.env.WHATSAPP_WORKER_POLL_MS = "900000";
+    vi.setSystemTime(new Date("2026-12-29T08:58:45+05:30"));
+    startWorker();
+    await advance(74_999);
+    expect(processOutboxBatch).toHaveBeenCalledTimes(1);
+    expect(materializeDueCampaigns).not.toHaveBeenCalled();
+    await advance(1);
+    expect(materializeDueCampaigns).toHaveBeenCalledOnce();
+    expect(processOutboxBatch).toHaveBeenLastCalledWith(expect.any(String), 5);
+    await advance(900_000);
+    expect(processOutboxBatch).toHaveBeenCalledTimes(3);
   });
 
   it("keeps retention on its own timer and does not let failures block webhook work", async () => {
