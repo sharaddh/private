@@ -14,6 +14,13 @@ function timeout(ms: number): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  if (location.hash.startsWith('#/portal/') || new URLSearchParams(location.search).has('portal')) {
+    const link = location.hash.split('/')[2] || '';
+    history.replaceState(null, '', location.pathname + '?portal=1');
+    const { default: Portal } = await import('./pages/Portal');
+    createRoot(document.getElementById('root')!).render(<Portal link={link} />);
+    return;
+  }
   await Promise.race([hydrateFromIdb(), timeout(HYDRATE_TIMEOUT_MS)]);
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

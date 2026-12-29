@@ -1,3 +1,4 @@
+import { PortalLink } from '../components/PortalAdmin';
 import ListError from '../components/ListError';
 import { readScopedRows } from '../services/pages';
 import React, { useEffect, useState, useMemo } from 'react';
@@ -702,6 +703,7 @@ export default function CustomerDetail() {
             <Edit3 size={13} /> {uiT('Edit', 'संपादित')}
           </button>
         </div>
+        <PortalLink id={customer._id} key={customer._id} />
       </div>
 
       {/* ── Quick Stats ── */}

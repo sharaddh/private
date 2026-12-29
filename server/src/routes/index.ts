@@ -1,3 +1,4 @@
+import portal from "./portal";
 import { REDIS_REQUIRED, REDIS_URL } from "../config";
 import { Router } from "express";
 import { optionalAuth } from "../middleware/auth";
@@ -74,6 +75,7 @@ router.get("/ready", async (_req, res) => {
   }
 });
 
+router.use("/portal", portal);
 router.use(optionalAuth);
 router.use(syncRecorder);
 

@@ -1,3 +1,4 @@
+import { PortalOffer } from '../components/PortalAdmin';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -78,6 +79,7 @@ interface Branch {
 
 const ALL_SECTIONS: Section[] = [
   { id: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle size={15} /> },
+  { id: 'portal', label: 'Customer portal', icon: <MessageCircle size={15} /> },
   { id: 'branches', label: 'Branches', icon: <Building2 size={15} /> },
   { id: 'frames', label: 'Frames', icon: <Eye size={15} /> },
   { id: 'lenses', label: 'Lenses', icon: <Layers size={15} /> },
@@ -523,6 +525,7 @@ export default function Settings() {
               className="space-y-8"
             >
               {/* ──────────────── WHATSAPP ──────────────── */}
+              {activeSection === 'portal' && !isStaff && <PortalOffer key={currentBranch?._id} />}
               {activeSection === 'whatsapp' && !isStaff && (
                 <div className="space-y-4">
                   <SectionCard

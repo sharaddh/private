@@ -47,6 +47,7 @@ model User {
 }
 
 model Branch {
+  portalOffer PortalOffer?
   id        String   @id @default(uuid()) @map("_id")
   name      String
   code      String   @unique
@@ -120,6 +121,7 @@ model Camera {
 // ===========================================================================
 
 model Customer {
+  portalAccess PortalAccess?
   id                 String    @id @default(uuid()) @map("_id")
   branchId           String
   customerId         String?
@@ -1375,4 +1377,26 @@ model WhatsAppSubscription {
   messageId String
 
   @@map("whatsapp_subscriptions")
+}
+
+model PortalAccess {
+  customerId String @id
+  customer Customer @relation(fields: [customerId],references:[id],onDelete:Cascade)
+  branchId String
+  linkHash String @unique
+  identityHash String
+  expiresAt DateTime
+  failures Int @default(0)
+  sessionHash String? @unique
+  sessionEnd DateTime?
+  @@map("portal_access")
+}
+
+model PortalOffer {
+  branchId String @id
+  branch Branch @relation(fields:[branchId],references:[id],onDelete:Cascade)
+  title String
+  message String
+  expiresAt DateTime
+  @@map("portal_offers")
 }

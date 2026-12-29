@@ -1,0 +1,212 @@
+.kmj-portal {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  color-scheme: light;
+  background: #f7f5ef;
+  color: #192e28;
+  font:
+    16px/1.5 Inter,
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.kmj-portal main {
+  width: min(100%, 720px);
+  margin: auto;
+  padding: 0 clamp(14px, 4vw, 32px) 60px;
+}
+.kmj-portal header,
+.kmj-portal .pair {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.kmj-portal header {
+  border-bottom: 1px solid #c8d2c9;
+  padding: 18px 0;
+  margin-bottom: 26px;
+}
+.kmj-portal header div,
+.kmj-portal button,
+.kmj-portal a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.kmj-portal header div {
+  font:
+    bold 23px Georgia,
+    serif;
+}
+.kmj-portal h1,
+.kmj-portal h2,
+.kmj-portal h3 {
+  font:
+    normal clamp(30px, 6vw, 42px)/1.13 Georgia,
+    serif;
+  letter-spacing: -0.025em;
+  margin: 10px 0;
+}
+.kmj-portal h2 {
+  font-size: 27px;
+  margin-top: 24px;
+}
+.kmj-portal h3 {
+  font-size: 22px;
+}
+.kmj-portal p {
+  color: #51625d;
+  font-size: 14px;
+  margin: 8px 0 14px;
+  white-space: pre-line;
+}
+.kmj-portal small {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #51625d;
+}
+.kmj-portal article,
+.kmj-portal form,
+.kmj-portal aside {
+  border: 1px solid #dde1d9;
+  background: white;
+  border-radius: 12px;
+  padding: clamp(14px, 4vw, 26px);
+  margin: 14px 0;
+}
+.kmj-portal .signin {
+  max-width: 445px;
+  margin: 7vh auto;
+  padding: clamp(20px, 5vw, 36px);
+}
+.kmj-portal .signin small {
+  text-transform: uppercase;
+  color: #a14525;
+}
+.kmj-portal label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin-top: 18px;
+}
+.kmj-portal input,
+.kmj-portal textarea {
+  padding: 12px;
+  border: 1px solid #a0afa8;
+  border-radius: 7px;
+  background: white;
+  color: #152923;
+  width: 100%;
+  font: 400 16px/1.4 system-ui;
+  margin-top: 5px;
+}
+.kmj-portal :focus-visible {
+  outline: 3px solid #ba522e;
+  outline-offset: 2px;
+}
+.kmj-portal .pin {
+  position: relative;
+}
+.kmj-portal .pin button {
+  position: absolute;
+  right: 4px;
+  top: 7px;
+  width: 44px;
+}
+.kmj-portal button,
+.kmj-portal a {
+  font-size: 14px;
+  min-height: 44px;
+  font-weight: 600;
+  flex-shrink: 0;
+  color: #205747;
+}
+.kmj-portal button:disabled {
+  opacity: 0.6;
+}
+.kmj-portal button.solid {
+  background: #184838;
+  border-radius: 7px;
+  color: white;
+  padding: 14px;
+  width: 100%;
+  margin: 20px 0 6px;
+  font-size: 16px;
+}
+.kmj-portal [role='alert'] {
+  color: #9f331a;
+  background: #ffe8dc;
+  padding: 12px;
+  border-radius: 6px;
+}
+.kmj-portal nav {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid #c8d2c9;
+  margin: 14px 0;
+}
+.kmj-portal nav button {
+  font-size: clamp(12px, 3.5vw, 15px);
+  border-bottom: 3px solid transparent;
+}
+.kmj-portal nav button[aria-pressed='true'] {
+  border-color: #a14525;
+  color: #953d1f;
+}
+.kmj-portal aside {
+  background: #173e33;
+  color: white;
+}
+.kmj-portal aside small,
+.kmj-portal aside p {
+  color: #e4edde;
+}
+.kmj-portal .tag {
+  font-size: 13px;
+  display: inline-block;
+  color: #205747;
+  background: #e1f2e7;
+  border-radius: 6px;
+  padding: 5px 9px;
+  flex-shrink: 0;
+}
+.kmj-portal ol {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 16px 0;
+}
+.kmj-portal li {
+  display: flex;
+  align-items: center;
+  border-top: 4px solid #e0e4df;
+  padding-top: 6px;
+  font-size: 12px;
+  color: #596461;
+}
+.kmj-portal li.reached {
+  border-color: #247054;
+  color: #205747;
+  font-weight: 600;
+}
+.kmj-portal table {
+  width: 100%;
+  font-size: clamp(11px, 3.35vw, 15px);
+  margin-top: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.kmj-portal th,
+.kmj-portal td {
+  padding: 10px 1px;
+  border-bottom: 1px solid #e0e4df;
+}
+.kmj-portal footer {
+  margin-top: 30px;
+  padding-top: 20px;
+  border-top: 1px solid #c8d2c9;
+}

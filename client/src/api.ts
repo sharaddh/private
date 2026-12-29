@@ -5,6 +5,7 @@ const API_URL = import.meta.env.VITE_API_URL || '';
 
 const GET_CACHE_TTL = 60 * 1000;
 const NON_CACHE_PATHS = [
+  '/api/portal/',
   '/api/reports/',
   '/api/dashboard/stats',
   '/api/sync',

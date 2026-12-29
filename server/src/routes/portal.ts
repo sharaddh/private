@@ -1,0 +1,312 @@
+import { Router, type Request } from "express";
+import { createHash, randomBytes } from "node:crypto";
+import { z } from "zod";
+import { prisma } from "../db/prisma";
+import { authenticate, requireRole } from "../middleware/auth";
+import { branchScope } from "../middleware/branch";
+import { asyncHandler as handle } from "../middleware/asyncHandler";
+import { AppError } from "../middleware/errorHandler";
+import { requireBranchId } from "../utils/scope";
+import { ctx } from "../utils/requestContext";
+import { istEndOfDay } from "../utils/date";
+import { recordChange } from "../services/sync.service";
+import { invalidateEntities } from "../middleware/cache";
+
+const router = Router();
+
+// Older records hold a single reading directly on each eye. Newer visits
+// record distance, near and PC separately. Only expose optical measurements.
+function readings(value: unknown) {
+  const obj = z.record(z.string(), z.unknown()).safeParse(value);
+  if (!obj.success) return {};
+  const result: Record<string, Record<string, string | number>> = {};
+  for (const kind of ["single", "dv", "nv", "pc"]) {
+    const row = kind === "single" ? obj.data : obj.data[kind];
+    if (!row || typeof row !== "object") continue;
+    const fields: Record<string, string | number> = {};
+    for (const field of ["sph", "cyl", "axis", "va", "add"]) {
+      const v = (row as Record<string, unknown>)[field];
+      if (typeof v === "number" || (typeof v === "string" && v.trim())) fields[field] = v;
+    }
+    if (Object.keys(fields).length) result[kind] = fields;
+  }
+  return result;
+}
+
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const secret = () => randomBytes(32).toString("base64url");
+const normalize = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+const identity = (c: { name: string; mobile: string | null }) =>
+  hash(JSON.stringify([c.name, c.mobile]));
+const digits = (mobile: string | null) => (mobile || "").replace(/\D/g, "");
+const denied = () =>
+  new AppError(
+    401,
+    "Check your name and last four digits. If the link has expired or is locked, ask KMJ Optical for a new one."
+  );
+const key = z.string().regex(/^[\w-]{43}$/);
+const contact = z
+  .object({
+    email: z.union([z.email().max(254), z.literal("")]),
+    city: z.string().trim().max(100),
+    address: z.string().trim().max(300),
+  })
+  .strict();
+router.use((_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
+
+// These are opaque customer credentials. Never accept or issue staff JWTs here.
+router.post(
+  "/login",
+  handle(async (req, res) => {
+    const { link, name, pin } = z
+      .object({ link: key, name: z.string().min(1).max(200), pin: z.string().regex(/^\d{4}$/) })
+      .strict()
+      .parse(req.body);
+    const linkHash = hash(link);
+    const active = { linkHash, expiresAt: { gt: new Date() }, failures: { lt: 5 } };
+    const grant = await prisma.portalAccess.findFirst({
+      where: active,
+      include: {
+        customer: {
+          select: {
+            name: true,
+            mobile: true,
+            branchId: true,
+            branch: { select: { isActive: true } },
+          },
+        },
+      },
+    });
+    if (!grant) throw denied();
+    const c = grant.customer;
+    if (
+      !c.branch.isActive ||
+      c.branchId !== grant.branchId ||
+      identity(c) !== grant.identityHash ||
+      normalize(name) !== normalize(c.name) ||
+      digits(c.mobile).slice(-4) !== pin
+    ) {
+      await prisma.portalAccess.updateMany({ where: active, data: { failures: { increment: 1 } } });
+      throw denied();
+    }
+    const session = secret();
+    const sessionEnd = new Date(Math.min(grant.expiresAt.getTime(), Date.now() + 15 * 60_000));
+    const changed = await prisma.portalAccess.updateMany({
+      where: active,
+      data: { sessionHash: hash(session), sessionEnd, failures: 0 },
+    });
+    if (!changed.count) throw denied();
+    res.json({ session, sessionEnd });
+  })
+);
+
+async function current(req: Request) {
+  const token = req.get("authorization")?.match(/^Bearer ([\w-]{43})$/)?.[1];
+  const expired = new AppError(
+    401,
+    "Your session has ended. Open your personal link to sign in again."
+  );
+  if (!token) throw expired;
+  const sessionHash = hash(token);
+  const access = await prisma.portalAccess.findFirst({
+    where: { sessionHash, sessionEnd: { gt: new Date() }, expiresAt: { gt: new Date() } },
+    include: {
+      customer: {
+        select: {
+          name: true,
+          mobile: true,
+          email: true,
+          city: true,
+          address: true,
+          branchId: true,
+          branch: { select: { name: true, phone: true, address: true, isActive: true } },
+        },
+      },
+    },
+  });
+  if (
+    !access ||
+    !access.customer.branch.isActive ||
+    access.branchId !== access.customer.branchId ||
+    access.identityHash !== identity(access.customer)
+  )
+    throw expired;
+  return access;
+}
+
+router.post(
+  "/logout",
+  handle(async (req, res) => {
+    const { sessionHash } = await current(req);
+    await prisma.portalAccess.updateMany({
+      where: { sessionHash },
+      data: { sessionHash: null, sessionEnd: null },
+    });
+    res.json({ success: true });
+  })
+);
+router.get(
+  "/me",
+  handle(async (req, res) => {
+    const { branchId, customerId, customer } = await current(req);
+    const { name, email, city, address, branch } = customer;
+    const where = { branchId, customerId };
+    const orderBy = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+    const [orders, bills, prescriptions, offer] = await Promise.all([
+      prisma.order.findMany({
+        where,
+        orderBy,
+        take: 20,
+        select: {
+          status: true,
+          deliveryDate: true,
+          actualDeliveryDate: true,
+          createdAt: true,
+          frameBrand: true,
+          lensBrand: true,
+          quantity: true,
+        },
+      }),
+      prisma.bill.findMany({
+        where: { ...where, status: "Active" },
+        orderBy,
+        take: 20,
+        select: {
+          billNumber: true,
+          createdAt: true,
+          totalAmount: true,
+          pendingAmount: true,
+          items: { select: { description: true, quantity: true } },
+        },
+      }),
+      prisma.prescription.findMany({
+        where,
+        orderBy,
+        take: 10,
+        select: { createdAt: true, rightEye: true, leftEye: true, pd: true },
+      }),
+      prisma.portalOffer.findFirst({
+        where: { branchId, expiresAt: { gt: new Date() } },
+        select: { title: true, message: true, expiresAt: true },
+      }),
+    ]);
+    res.json({
+      profile: { name, email, city, address },
+      shop: { name: branch.name, phone: branch.phone, address: branch.address },
+      orders,
+      bills,
+      prescriptions: prescriptions.map((rx) => ({
+        ...rx,
+        rightEye: readings(rx.rightEye),
+        leftEye: readings(rx.leftEye),
+      })),
+      offer,
+    });
+  })
+);
+router.put(
+  "/me",
+  handle(async (req, res) => {
+    const { branchId, customerId, customer } = await current(req);
+    const data = contact.parse(req.body);
+    const saved = await prisma.customer.updateMany({
+      where: { id: customerId, branchId, name: customer.name, mobile: customer.mobile },
+      data,
+    });
+    if (!saved.count) throw denied();
+    await ctx.run({ branchId }, () =>
+      Promise.all([
+        invalidateEntities("customer"),
+        recordChange(branchId, "customer", customerId, "upsert"),
+      ])
+    );
+    res.json({ success: true });
+  })
+);
+
+router.use("/admin", authenticate, requireRole("owner"), branchScope, (_req, res, next) => {
+  if (!ctx.getStore()?.branchId) {
+    res.status(400).json({ success: false, message: "Select an active branch." });
+    return;
+  }
+  next();
+});
+router.post(
+  "/admin/link/:id",
+  handle(async (req, res) => {
+    const branchId = requireBranchId();
+    const customerId = req.params.id;
+    const c = await prisma.customer.findFirst({
+      where: { branchId, id: customerId },
+      select: { name: true, mobile: true },
+    });
+    if (!c || !normalize(c.name) || digits(c.mobile).length < 10)
+      throw new AppError(400, "Check the customer name and mobile number before creating a link.");
+    const link = secret();
+    const data = {
+      linkHash: hash(link),
+      branchId,
+      identityHash: identity(c),
+      expiresAt: new Date(Date.now() + 7 * 86400000),
+      failures: 0,
+      sessionHash: null,
+      sessionEnd: null,
+    };
+    await prisma.portalAccess.upsert({
+      where: { customerId },
+      create: { customerId, ...data },
+      update: data,
+    });
+    res.json({ success: true, data: { link } });
+  })
+);
+router.delete(
+  "/admin/link/:id",
+  handle(async (req, res) => {
+    await prisma.portalAccess.deleteMany({
+      where: { customerId: req.params.id, branchId: requireBranchId() },
+    });
+    res.json({ success: true });
+  })
+);
+router.get(
+  "/admin/offer",
+  handle(async (_req, res) => {
+    const data = await prisma.portalOffer.findUnique({ where: { branchId: requireBranchId() } });
+    res.json({ success: true, data });
+  })
+);
+router.put(
+  "/admin/offer",
+  handle(async (req, res) => {
+    const branchId = requireBranchId();
+    const { title, message, end } = z
+      .object({
+        title: z.string().trim().min(1).max(90),
+        message: z.string().trim().min(1).max(500),
+        end: z.iso.date(),
+      })
+      .strict()
+      .parse(req.body);
+    const expiresAt = istEndOfDay(end);
+    if (expiresAt <= new Date()) throw new AppError(400, "Choose today or a future end date.");
+    const data = { title, message, expiresAt };
+    await prisma.portalOffer.upsert({
+      where: { branchId },
+      create: { branchId, ...data },
+      update: data,
+    });
+    res.json({ success: true });
+  })
+);
+router.delete(
+  "/admin/offer",
+  handle(async (_req, res) => {
+    await prisma.portalOffer.deleteMany({ where: { branchId: requireBranchId() } });
+    res.json({ success: true });
+  })
+);
+export default router;

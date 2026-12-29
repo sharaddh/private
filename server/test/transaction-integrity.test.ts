@@ -1488,3 +1488,99 @@ it("deduplicates trimmed suggestions and counts customer visits in the selected 
     expect((await getReportRows("customers", { page: 4, limit: 2 })).rows).toEqual([]);
   });
 });
+
+it("isolates portal access, locks guesses and ends replaced or revoked sessions", async () => {
+  const { default: express } = await import("express");
+  const { default: portal } = await import("../src/routes/portal");
+  const { signAccess } = await import("../src/utils/jwt");
+  const { errorHandler } = await import("../src/middleware/errorHandler");
+  const app = express();
+  app.use(express.json(), portal, errorHandler);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const port = (server.address() as { port: number }).port;
+  const owner = await prisma.user.create({
+    data: {
+      username: "portal" + suffix,
+      passwordHash: "disabled",
+      branches: { connect: { id: branchA.id } },
+      primaryBranchId: branchA.id,
+    },
+  });
+  const auth = signAccess({ sub: owner.id, role: "owner" });
+  const request = (path: string, method: string, token = "", body?: object) =>
+    fetch("http://127.0.0.1:" + port + path, {
+      method,
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: body && JSON.stringify(body),
+    });
+  const path = "/admin/link/" + customerA.id;
+  const issue = async () =>
+    ((await (await request(path, "POST", auth)).json()) as { data: { link: string } }).data.link;
+  const login = (link: string, pin = "0001") =>
+    request("/login", "POST", "", { link, name: " customer  A ", pin });
+  const session = async (link: string) =>
+    ((await (await login(link)).json()) as { session: string }).session;
+  try {
+    expect((await request(path, "POST", signAccess({ sub: owner.id, role: "staff" }))).status).toBe(
+      403
+    );
+    expect((await request("/admin/link/" + customerB.id, "POST", auth)).status).toBe(400);
+    const first = await issue();
+    for (let i = 0; i < 5; i++) expect((await login(first, "3333")).status).toBe(401);
+    expect((await login(first)).status).toBe(401);
+    const second = await issue();
+    const token = await session(second);
+    expect((await request(path, "POST", token)).status).toBe(401);
+    expect((await request("/me", "GET", auth)).status).toBe(401);
+    expect(
+      (await request("/me", "PUT", token, { mobile: "123", city: "X", email: "", address: "" }))
+        .status
+    ).toBe(400);
+    expect(
+      (await request("/me", "PUT", token, { city: "Indore", email: "", address: "" })).status
+    ).toBe(200);
+    await prisma.order.create({
+      data: { customerId: customerB.id, branchId: branchB.id, status: "Ready" },
+    });
+    await request("/admin/offer", "PUT", auth, {
+      title: "Winter",
+      message: "New frames",
+      end: "2099-12-31",
+    });
+    await prisma.prescription.create({
+      data: {
+        customerId: customerA.id,
+        branchId: branchA.id,
+        rightEye: { dv: { sph: 0, cyl: -1 }, nv: { sph: 1 }, pc: { axis: 90 }, secret: "internal" },
+        leftEye: { sph: 2 },
+        notes: "internal",
+      },
+    });
+    const profile = await request("/me", "GET", token);
+    expect(profile.headers.get("cache-control")).toContain("no-store");
+    const snapshot = await profile.json();
+    expect(JSON.stringify(snapshot)).not.toContain("internal");
+    expect(snapshot).toMatchObject({
+      prescriptions: [
+        {
+          rightEye: { dv: { sph: 0, cyl: -1 }, nv: { sph: 1 }, pc: { axis: 90 } },
+          leftEye: { single: { sph: 2 } },
+        },
+      ],
+      orders: [],
+      profile: { city: "Indore", name: "Customer A" },
+      offer: { title: "Winter" },
+    });
+    const third = await issue();
+    expect((await request("/me", "GET", token)).status).toBe(401);
+    expect((await login(second)).status).toBe(401);
+    const next = await session(third);
+    await request(path, "DELETE", auth);
+    expect((await request("/me", "GET", next)).status).toBe(401);
+    expect((await login(third)).status).toBe(401);
+  } finally {
+    server.close();
+    await prisma.user.delete({ where: { id: owner.id } });
+  }
+});
