@@ -38,9 +38,9 @@ export default function StringListEditor({
 
   return (
     <div className="space-y-2">
-      <label className="block text-xs font-semibold uppercase tracking-wider text-th-secondary">
+      <p className="block text-xs font-semibold uppercase tracking-wider text-th-secondary">
         {label}
-      </label>
+      </p>
       {values.length === 0 && (
         <p className="rounded-md border border-dashed border-th-border bg-th-elevated px-3 py-2 text-xs text-th-muted">
           {placeholder}
@@ -49,6 +49,7 @@ export default function StringListEditor({
       {values.map((value, index) => (
         <div key={index} className="flex items-center gap-2">
           <Input
+            aria-label={label + ' ' + (index + 1)}
             value={value}
             onChange={(e) => updateValue(index, e.target.value)}
             placeholder={placeholder}
@@ -66,6 +67,7 @@ export default function StringListEditor({
       ))}
       <div className="flex items-center gap-2">
         <Input
+          aria-label={addLabel + ' ' + label}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {

@@ -3,16 +3,20 @@ import { motion } from 'framer-motion';
 
 interface FormFieldProps {
   label: string;
+  inputId: string;
   icon?: ReactNode;
   error?: string;
   helperText?: string;
   children: ReactNode;
 }
 
-export function FormField({ label, icon, error, helperText, children }: FormFieldProps) {
+export function FormField({ inputId, label, icon, error, helperText, children }: FormFieldProps) {
   return (
     <div className="space-y-1.5">
-      <label className="block text-xs font-semibold uppercase tracking-wider text-th-secondary">
+      <label
+        htmlFor={inputId}
+        className="block text-xs font-semibold uppercase tracking-wider text-th-secondary"
+      >
         {label}
       </label>
       <div className="relative">
@@ -55,7 +59,13 @@ export function Input({ icon, label, error, helperText, className = '', ...props
   );
   if (label)
     return (
-      <FormField label={label} icon={icon} error={error} helperText={helperText}>
+      <FormField
+        inputId={props.id ?? inputId}
+        label={label}
+        icon={icon}
+        error={error}
+        helperText={helperText}
+      >
         {input}
       </FormField>
     );
@@ -98,7 +108,13 @@ export function Textarea({
   );
   if (label)
     return (
-      <FormField label={label} icon={icon} error={error} helperText={helperText}>
+      <FormField
+        inputId={props.id ?? inputId}
+        label={label}
+        icon={icon}
+        error={error}
+        helperText={helperText}
+      >
         {area}
       </FormField>
     );
@@ -133,7 +149,13 @@ export function Select({
   );
   if (label)
     return (
-      <FormField label={label} icon={icon} error={error} helperText={helperText}>
+      <FormField
+        inputId={props.id ?? inputId}
+        label={label}
+        icon={icon}
+        error={error}
+        helperText={helperText}
+      >
         {select}
       </FormField>
     );
