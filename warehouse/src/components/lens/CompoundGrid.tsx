@@ -75,6 +75,7 @@ const SphCell = memo(function SphCell({
       <div className="flex items-center gap-2">
         <button
           type="button"
+          aria-label={`Subtract from stock for ${sph}`}
           onClick={() => onDecrement(sph)}
           className="w-12 h-12 rounded-xl bg-negative/10 text-negative flex items-center justify-center active:scale-90 active:bg-negative/20 transition-all"
         >
@@ -82,6 +83,7 @@ const SphCell = memo(function SphCell({
         </button>
         <button
           type="button"
+          aria-label={`Add to stock for ${sph}`}
           onClick={() => onIncrement(sph)}
           className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center active:scale-90 active:bg-emerald-500/20 transition-all"
         >

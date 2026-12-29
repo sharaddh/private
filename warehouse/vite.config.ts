@@ -24,9 +24,9 @@ if (API_URL) {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [react()],
-  base: process.env.VITE_BASE || (process.env.NODE_ENV === 'production' ? '/warehouse/' : '/'),
+  base: process.env.VITE_BASE || (command === 'build' ? '/warehouse/' : '/'),
   server: {
     port: 5174,
     host: true,
@@ -59,4 +59,4 @@ export default defineConfig({
   optimizeDeps: {
     include: ['react', 'react-dom', 'react-router-dom', 'lucide-react'],
   },
-});
+}));

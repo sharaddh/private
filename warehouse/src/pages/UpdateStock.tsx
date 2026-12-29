@@ -302,12 +302,14 @@ export default function UpdateStock() {
                 placeholder="Coating name..."
               />
               <button
+                aria-label="Add coating"
                 onClick={handleMobileAdd}
                 className="p-2.5 rounded-xl bg-primary-500/20 text-primary-500 hover:bg-primary-500/30 transition-colors"
               >
                 <Check size={20} strokeWidth={2.5} />
               </button>
               <button
+                aria-label="Cancel adding coating"
                 onClick={() => {
                   setMobileAdding(false);
                   setMobileNewName('');
@@ -367,12 +369,14 @@ export default function UpdateStock() {
                 placeholder="Coating name..."
               />
               <button
+                aria-label="Save coating"
                 onClick={handleMobileRename}
                 className="p-2.5 rounded-xl bg-primary-500/20 text-primary-500 hover:bg-primary-500/30 transition-colors"
               >
                 <Check size={20} strokeWidth={2.5} />
               </button>
               <button
+                aria-label="Cancel changes"
                 onClick={cancelMobileRename}
                 className="p-2.5 rounded-xl bg-th-elevated text-th-muted hover:text-th-text transition-colors"
               >
@@ -532,12 +536,14 @@ export default function UpdateStock() {
                       className="w-24 px-2.5 py-1.5 rounded-lg bg-th-input border border-th-border text-small font-bold text-th-text focus:outline-none focus:border-primary-500"
                     />
                     <button
+                      aria-label="Save prices"
                       onClick={savePrice}
                       className="p-2 rounded-md bg-primary-500/20 text-primary-500 hover:bg-primary-500/30 transition-colors"
                     >
                       <Check size={16} strokeWidth={2.5} />
                     </button>
                     <button
+                      aria-label="Cancel price change"
                       onClick={cancelPriceEdit}
                       className="p-2 rounded-md bg-th-elevated text-th-muted hover:text-th-text transition-colors"
                     >

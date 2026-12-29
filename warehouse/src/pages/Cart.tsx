@@ -2,61 +2,36 @@ import { useState, useEffect } from 'react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import api from '../api';
-import type { LensStockItem } from '../types/lensStock';
-import { priceForPower } from '../types/lensStock';
 import type { FogMark } from '../types/fogMark';
 import { formatCurrency, fmtPairs, formatLensPower, powerTextClass } from '../utils/helpers';
 import { ShoppingCart, Trash2, Minus, Plus, PackageMinus, Glasses, Tags } from 'lucide-react';
 import { coatingColor } from '../utils/coatingColors';
 
 export default function Cart() {
-  const { items, count, updateQty, removeItem, clearCart, withdraw, setFogMark } = useCart();
+  const { items, count, loading, updateQty, removeItem, clearCart, withdraw, setFogMark } =
+    useCart();
   const { user } = useAuth();
   const [withdrawing, setWithdrawing] = useState(false);
-  const [stockMap, setStockMap] = useState<Record<string, number>>({});
-  const [priceMap, setPriceMap] = useState<Record<string, LensStockItem>>({});
   const [fogMarks, setFogMarks] = useState<FogMark[]>([]);
   const [savingMark, setSavingMark] = useState<string | null>(null);
 
-  async function loadStock() {
-    const res = await api.get<LensStockItem[]>('/api/warehouse/lens-stock/list');
-    if (res.success && Array.isArray(res.data)) {
-      const map: Record<string, number> = {};
-      const itemsByCoating: Record<string, LensStockItem> = {};
-      for (const item of res.data) {
-        itemsByCoating[item.coating] = item;
-        const q = (item.quantities as Record<string, Record<string, number>>) || {};
-        for (const lensType of Object.keys(q)) {
-          for (const [power, qty] of Object.entries(q[lensType])) {
-            const key = `${item.coating}::${lensType}::${power}`;
-            map[key] = qty;
-          }
-        }
-      }
-      setStockMap(map);
-      setPriceMap(itemsByCoating);
+  const hasItems = items.length > 0;
+  const [changing, setChanging] = useState(false);
+  async function changeQuantity(id: string, quantity: number) {
+    setChanging(true);
+    try {
+      await updateQty(id, quantity);
+    } finally {
+      setChanging(false);
     }
   }
-
   useEffect(() => {
-    loadStock();
-  }, []);
-
-  useEffect(() => {
+    if (!hasItems) return;
     api.get<FogMark[]>('/api/fog-marks').then((res) => {
       if (res.success && Array.isArray(res.data)) setFogMarks(res.data);
     });
-  }, []);
-
-  function getStockQty(coating: string, lensType: string, powerKey: string): number {
-    return stockMap[`${coating}::${lensType}::${powerKey}`] || 0;
-  }
-
-  function getItemPrice(item: { coating: string; powerKey: string; price?: number }) {
-    return priceForPower(priceMap[item.coating], item.powerKey) || item.price || 0;
-  }
-
-  const totalPrice = items.reduce((sum, i) => sum + getItemPrice(i) * (i.quantity / 2), 0);
+  }, [hasItems]);
+  const totalPrice = items.reduce((sum, i) => sum + (i.price ?? 0) * (i.quantity / 2), 0);
 
   async function handleWithdraw() {
     if (!confirm('Withdraw all items? This will reduce lens stock and save to your history.'))
@@ -115,7 +90,9 @@ export default function Cart() {
         </div>
       </div>
 
-      {items.length === 0 ? (
+      {loading ? (
+        <p role="status">Loading cart…</p>
+      ) : items.length === 0 ? (
         <div className="flex-1 flex items-center justify-center">
           <div className="flex flex-col items-center gap-3">
             <div className="w-16 h-16 rounded-full bg-th-elevated flex items-center justify-center">
@@ -131,8 +108,8 @@ export default function Cart() {
             {items.map((item, idx) => {
               const lensLabel =
                 item.lensType === 'compound' ? 'Compound' : item.lensType.toUpperCase();
-              const stock = getStockQty(item.coating, item.lensType, item.powerKey);
-              const atMax = stock > 0 && item.quantity >= stock;
+              const stock = item.available;
+              const atMax = stock !== undefined && item.quantity >= stock;
               const cc = coatingColor(item.coating);
 
               return (
@@ -170,7 +147,8 @@ export default function Cart() {
                       <Tags size={14} className="text-th-muted shrink-0" />
                       <select
                         value={item.fogMark || ''}
-                        disabled={savingMark === item._id}
+                        aria-label={`Fog mark for ${item.coating} ${item.powerKey}`}
+                        disabled={!!savingMark || withdrawing}
                         onChange={(e) => handleFogMark(item._id, e.target.value)}
                         className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-small font-medium border bg-th-base outline-none focus:ring-2 focus:ring-primary-500/40 disabled:opacity-50 ${
                           item.fogMark
@@ -190,11 +168,13 @@ export default function Cart() {
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="flex items-center gap-1 bg-th-elevated rounded-xl p-1">
                         <button
+                          aria-label={`Decrease quantity for ${item.coating} ${item.powerKey}`}
+                          disabled={changing || withdrawing}
                           type="button"
                           onClick={() =>
                             item.quantity <= 1
                               ? removeItem(item._id)
-                              : updateQty(item._id, item.quantity - 1)
+                              : changeQuantity(item._id, item.quantity - 1)
                           }
                           className="w-10 h-10 rounded-lg bg-negative/10 text-negative flex items-center justify-center active:scale-90 transition-all"
                         >
@@ -204,17 +184,20 @@ export default function Cart() {
                           {fmtPairs(item.quantity)}
                         </span>
                         <button
+                          aria-label={`Increase quantity for ${item.coating} ${item.powerKey}`}
                           type="button"
                           onClick={() => {
-                            if (!atMax) updateQty(item._id, item.quantity + 1);
+                            if (!atMax) changeQuantity(item._id, item.quantity + 1);
                           }}
-                          disabled={atMax}
+                          disabled={atMax || changing || withdrawing}
                           className="w-10 h-10 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center active:scale-90 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
                         >
                           <Plus size={18} strokeWidth={2.5} />
                         </button>
                       </div>
                       <button
+                        aria-label={`Remove item for ${item.coating} ${item.powerKey}`}
+                        disabled={changing || withdrawing}
                         type="button"
                         onClick={() => removeItem(item._id)}
                         className="w-10 h-10 rounded-lg bg-negative/10 text-negative flex items-center justify-center active:scale-90 transition-all"
@@ -245,7 +228,7 @@ export default function Cart() {
               <button
                 type="button"
                 onClick={handleWithdraw}
-                disabled={withdrawing}
+                disabled={withdrawing || changing || !!savingMark || loading}
                 className="flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-primary-500 text-surface-950 text-body font-bold active:scale-95 transition-all disabled:opacity-50 shrink-0"
               >
                 <PackageMinus size={20} />

@@ -409,6 +409,7 @@ export default function Demands() {
           </div>
           <button
             type="button"
+            aria-label="New Demand"
             onClick={startNew}
             className="ml-auto flex items-center gap-2 px-4 py-2.5 rounded-pill bg-primary-500 text-surface-950 text-small-bold shadow-sm hover:scale-105 active:scale-95 transition-all"
           >

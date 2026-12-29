@@ -155,7 +155,13 @@ describe("getInventoryReport", () => {
       const text = rawText(query);
       if (text.includes('AS "totalItems"')) {
         return Promise.resolve([
-          { totalItems: 3, totalQuantity: 15, totalValue: 150, totalPriceSum: 60 },
+          {
+            lowStockCount: 1,
+            totalItems: 3,
+            totalQuantity: 15,
+            totalValue: 150,
+            totalPriceSum: 60,
+          },
         ]);
       }
       if (text.includes('GROUP BY "category"')) {
@@ -182,6 +188,7 @@ describe("getInventoryReport", () => {
       "valueByLocation",
     ]);
     expect(result.overview).toEqual({
+      lowStockCount: 1,
       totalItems: 3,
       totalQuantity: 15,
       totalValue: 150,

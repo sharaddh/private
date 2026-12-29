@@ -30,7 +30,7 @@ export default function Table({
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<string>('');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const [page, setPage] = useState(0);
+  const [requestedPage, setPage] = useState(0);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return data;
@@ -54,6 +54,7 @@ export default function Table({
   }, [filtered, sortKey, sortDir]);
 
   const totalPages = Math.ceil(sorted.length / pageSize);
+  const page = Math.min(requestedPage, Math.max(0, totalPages - 1));
   const paged = sorted.slice(page * pageSize, (page + 1) * pageSize);
 
   const handleSort = (key: string) => {
@@ -161,7 +162,8 @@ export default function Table({
           </p>
           <div className="flex items-center gap-1">
             <button
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              aria-label="Previous page"
+              onClick={() => setPage(page - 1)}
               disabled={page === 0}
               className="p-2 rounded-[9999px] hover:bg-th-elevated disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-th-text"
             >
@@ -185,7 +187,8 @@ export default function Table({
               );
             })}
             <button
-              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              aria-label="Next page"
+              onClick={() => setPage(page + 1)}
               disabled={page >= totalPages - 1}
               className="p-2 rounded-[9999px] hover:bg-th-elevated disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-th-text"
             >

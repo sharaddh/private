@@ -561,6 +561,8 @@ export default function NewVisit() {
               return (
                 <button
                   key={s.key}
+                  aria-label={s.label}
+                  aria-current={step === s.key ? 'step' : undefined}
                   onClick={() => setStep(s.key)}
                   className={`flex items-center gap-2 px-3 py-2 rounded-sm text-xs font-medium transition-all ${
                     s.key === step

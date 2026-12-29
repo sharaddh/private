@@ -1,3 +1,4 @@
+import { getCacheSnapshot, invalidateCache } from './cacheStore';
 import { useCallback, useEffect, useState } from 'react';
 import api from '../api';
 
@@ -6,11 +7,7 @@ export interface CustomerSuggestionData {
   cities: string[];
 }
 
-const CACHE_MS = 60 * 1000;
-
-let cache: { data: CustomerSuggestionData; at: number } | null = null;
-let inflight: Promise<CustomerSuggestionData> | null = null;
-
+const path = '/api/customers/suggestions';
 function normalize(value: string) {
   return value.trim().replace(/\s+/g, ' ');
 }
@@ -38,31 +35,16 @@ function cleanSuggestionData(data: Partial<CustomerSuggestionData> | null | unde
 }
 
 async function loadSuggestionData(force = false): Promise<CustomerSuggestionData> {
-  if (!force && cache && Date.now() - cache.at < CACHE_MS) return cache.data;
-  if (inflight) return inflight;
-
-  inflight = (async () => {
-    try {
-      const res = await api.get<CustomerSuggestionData>('/api/customers/suggestions');
-      const data = cleanSuggestionData(res.data);
-      cache = { data, at: Date.now() };
-      return data;
-    } catch {
-      return cache?.data ?? { names: [], cities: [] };
-    } finally {
-      inflight = null;
-    }
-  })();
-
-  return inflight;
+  if (force) invalidateCustomerSuggestions();
+  const res = await api.get<CustomerSuggestionData>(path);
+  return cleanSuggestionData(res.data);
 }
-
 export function invalidateCustomerSuggestions() {
-  cache = null;
+  invalidateCache(path);
 }
-
 function freshCache() {
-  return cache && Date.now() - cache.at < CACHE_MS ? cache : null;
+  const snapshot = getCacheSnapshot<CustomerSuggestionData>(path);
+  return snapshot.exists && !snapshot.expired ? { data: cleanSuggestionData(snapshot.data) } : null;
 }
 
 export function useCustomerFieldSuggestions(field: 'name' | 'city', enabled = true) {

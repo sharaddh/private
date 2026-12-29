@@ -112,6 +112,7 @@ export default function DateRangePicker({
         </button>
         <input
           type="date"
+          aria-label="Start date"
           value={startDate}
           onChange={(e) => {
             onChange(e.target.value, endDate);
@@ -122,6 +123,7 @@ export default function DateRangePicker({
         <span className="text-[17px] font-medium text-th-secondary">—</span>
         <input
           type="date"
+          aria-label="End date"
           value={endDate}
           onChange={(e) => {
             onChange(startDate, e.target.value);

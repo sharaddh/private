@@ -63,13 +63,14 @@ function hydrate(): void {
     if (!raw) return;
     const parsed = JSON.parse(raw) as Record<
       string,
-      { data: unknown; timestamp: number; etag?: string }
+      { data: unknown; timestamp: number; ttl?: number; etag?: string }
     >;
     for (const [key, entry] of Object.entries(parsed)) {
       if (entry && typeof entry.timestamp === 'number') {
         store.set(key, {
           data: entry.data,
           timestamp: entry.timestamp,
+          ttl: entry.ttl,
           etag: entry.etag,
           promise: null,
         });
@@ -84,7 +85,19 @@ function hydrate(): void {
   }
 }
 
+// Keep reads synchronous, but serialize bursts of related responses only once.
+let pendingWrite: ReturnType<typeof setTimeout> | undefined;
+function schedulePersist() {
+  if (pendingWrite === undefined) pendingWrite = setTimeout(persist, 60);
+}
+if (typeof window !== 'undefined')
+  window.addEventListener('pagehide', () => {
+    if (pendingWrite !== undefined) persist();
+  });
 function persist(): void {
+  clearTimeout(pendingWrite);
+  pendingWrite = undefined;
+
   try {
     if (store.size > MAX_ENTRIES) {
       const sorted = [...store.entries()]
@@ -96,25 +109,33 @@ function persist(): void {
       }
     }
 
-    const out: Record<string, { data: unknown; timestamp: number; etag?: string }> = {};
+    const out: Record<string, { data: unknown; timestamp: number; ttl?: number; etag?: string }> =
+      {};
     store.forEach((entry, key) => {
       if (!entry.promise) {
-        out[key] = { data: entry.data, timestamp: entry.timestamp, etag: entry.etag };
+        out[key] = {
+          data: entry.data,
+          timestamp: entry.timestamp,
+          ttl: entry.ttl,
+          etag: entry.etag,
+        };
       }
     });
 
-    let json = JSON.stringify(out);
-    if (json.length > MAX_TOTAL_JSON_SIZE) {
-      const oldest = Object.keys(out).sort((a, b) => out[a]!.timestamp - out[b]!.timestamp);
-      while (json.length > MAX_TOTAL_JSON_SIZE && oldest.length > 0) {
-        const key = oldest.shift();
-        if (!key) break;
+    const keys = Object.keys(out).sort((a, b) => out[b]!.timestamp - out[a]!.timestamp);
+    const chunks: string[] = [];
+    let size = 2;
+    for (const key of keys) {
+      const chunk = JSON.stringify(key) + ':' + JSON.stringify(out[key]);
+      const nextSize = size + chunk.length + (chunks.length ? 1 : 0);
+      if (nextSize > MAX_TOTAL_JSON_SIZE) {
         store.delete(key);
-        delete out[key];
-        json = JSON.stringify(out);
+        continue;
       }
+      size = nextSize;
+      chunks.push(chunk);
     }
-
+    const json = '{' + chunks.join(',') + '}';
     if (json.length === 2) {
       sessionStorage.removeItem(STORAGE_KEY);
       return;
@@ -149,7 +170,7 @@ export function setCache<T>(
   const scoped = scopedKey(key, branchId);
   const timestamp = Date.now();
   store.set(scoped, { data, timestamp, ttl, etag, promise: null });
-  persist();
+  schedulePersist();
   void idbSet({ key: scoped, data, timestamp, ttl, etag }).catch(() => {});
 }
 

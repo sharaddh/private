@@ -204,6 +204,7 @@ export interface Bill {
   customerId: string | { _id: string; name: string; mobile: string; address?: string };
   customer?: { name?: string; mobile?: string };
   visitId?: string;
+  orderId?: string | null;
   billNumber: string;
   status: BillStatus;
   items: BillItem[];

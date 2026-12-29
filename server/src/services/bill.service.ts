@@ -5,8 +5,8 @@ import { istDateKey } from "../utils/date";
 import { requireBranchId } from "../utils/scope";
 import { AppError } from "../middleware/errorHandler";
 import { restoreStockForOrder, decrementStockForOrder } from "./inventory.service";
-import { normalizeSplits, recordPayments, type PaymentSplit } from "./paymentSplits";
-import { enqueueEventSafely, paymentEventType } from "../whatsapp/events";
+import { collectInTransaction, notifyCollection } from "./collection";
+import { enqueueEventSafely } from "../whatsapp/events";
 import { cancelRemindersForBill, scheduleRemindersForBill } from "../whatsapp/reminders";
 import type { PaginatedResult } from "../types";
 
@@ -17,6 +17,7 @@ interface BillItemInput {
 }
 
 interface CreateBillData {
+  orderId?: string;
   customerId: string;
   visitId?: string;
   items?: BillItemInput[];
@@ -156,18 +157,23 @@ export async function createBill(
     throw new AppError(400, "Customer ID is required");
   }
 
+  const branchId = requireBranchId();
   const resolvedVisitId = visitId || data.visitId;
-
-  if (resolvedVisitId) {
-    const existing = await prisma.bill.findFirst({
-      where: { visitId: resolvedVisitId, status: { not: "Cancelled" } },
-      include: billInclude,
+  if (data.orderId) {
+    const linked = await prisma.order.findFirst({
+      where: { id: data.orderId, customerId, branchId },
     });
-    if (existing) {
-      return existing as unknown as BillResult;
-    }
+    if (!linked || (linked.visitId || undefined) !== resolvedVisitId)
+      throw new AppError(409, "Order and visit do not match this customer");
   }
-
+  if (
+    resolvedVisitId &&
+    !(await prisma.visit.findFirst({
+      where: { id: resolvedVisitId, customerId, branchId },
+      select: { id: true },
+    }))
+  )
+    throw new AppError(404, "Visit not found for this customer");
   const items = data.items || [];
   let discount = data.discount || 0;
   // Ayushman Bharat Scheme: 50% off on frame, lens and coating line items
@@ -202,18 +208,35 @@ export async function createBill(
     advancePaid
   );
 
-  const branchId = requireBranchId();
-
   let bill: any = null;
   for (let attempt = 0; attempt < MAX_BILL_NUMBER_ATTEMPTS; attempt++) {
     try {
       bill = await prisma.$transaction(async (tx) => {
+        // Serialize duplicate submissions on the same customer before checking the link.
+        if (resolvedVisitId || data.orderId) {
+          await tx.$queryRaw`SELECT "_id" FROM customers WHERE "_id" = ${customerId} AND "branchId" = ${branchId} FOR UPDATE`;
+          const existing = await tx.bill.findFirst({
+            where: {
+              customerId,
+              branchId,
+              status: "Active",
+              ...(resolvedVisitId ? { visitId: resolvedVisitId } : { orderId: data.orderId }),
+            },
+            include: billInclude,
+          });
+          if (existing) {
+            if (data.orderId && existing.orderId && existing.orderId !== data.orderId)
+              throw new AppError(409, "This visit already has a bill for another order");
+            return { bill: existing, existing: true };
+          }
+        }
         const billNumber = await generateBillNumber(tx);
         const created = await tx.bill.create({
           data: {
             billNumber,
             customerId,
             visitId: resolvedVisitId,
+            orderId: data.orderId,
             branchId,
             items: {
               create: items.map((it) => ({
@@ -252,8 +275,10 @@ export async function createBill(
           },
         });
 
-        return created;
+        return { bill: created, existing: false };
       });
+      if (bill.existing) return bill.bill;
+      bill = bill.bill;
       break;
     } catch (err: any) {
       const isCollision = err && typeof err === "object" && err.code === "P2002";
@@ -401,75 +426,16 @@ export async function collectBillPayment(
   paymentMode: string,
   splits?: unknown
 ): Promise<{ payment: unknown; bill: unknown; payments?: unknown[] }> {
-  const bill = await prisma.bill.findUnique({ where: { id: billId } });
-  if (!bill) {
-    throw new AppError(404, "Bill not found");
-  }
-  if (bill.pendingAmount <= 0) {
-    throw new AppError(400, "No pending amount on this bill");
-  }
-
-  const normalized = normalizeSplits({ amount, paymentMode, splits });
-  let rows: PaymentSplit[];
-  if (normalized.usedSplits) {
-    // A split is rejected rather than truncated, so staff can never believe they
-    // collected more than was recorded.
-    if (normalized.total > bill.pendingAmount) {
-      throw new AppError(
-        400,
-        `Collected ₹${normalized.total} but only ₹${bill.pendingAmount} is pending on this bill`
-      );
-    }
-    rows = normalized.rows;
-  } else {
-    // Unchanged legacy behaviour: the typed `amount` is capped silently.
-    const actualCollect = Math.min(amount, bill.pendingAmount);
-    rows = normalized.rows.map((row) => ({ ...row, amount: actualCollect }));
-  }
-
-  const collected = rows.reduce((sum, row) => sum + row.amount, 0);
-  const newAdvancePaid = (bill.advancePaid || 0) + collected;
-  const newPending = Math.max(0, (bill.totalAmount || 0) - newAdvancePaid);
-
-  const { payments, bill: updatedBill } = await prisma.$transaction(async (tx) => {
-    const written = await recordPayments(tx, {
-      customerId: bill.customerId,
-      billId: bill.id,
-      rows,
-      notes: "Payment collected",
-      branchId: requireBranchId(),
-    });
-    const ub = await tx.bill.update({
-      where: { id: billId },
-      data: { advancePaid: newAdvancePaid, pendingAmount: newPending },
-    });
-    await tx.customer.update({
-      where: { id: bill.customerId },
-      data: { pendingAmount: { decrement: collected } },
-    });
-    return { payments: written.payments, bill: ub };
-  });
-
-  if (newPending <= 0) {
-    await cancelRemindersForBill(bill.id, "bill_settled");
-  }
-  const firstPayment = payments[0] as { id?: string } | undefined;
-  if (firstPayment?.id) {
-    await enqueueEventSafely({
-      eventType: paymentEventType(newPending),
-      entityType: "payment",
-      entityId: firstPayment.id,
-      customerId: bill.customerId,
-      branchId: bill.branchId,
-      payload: {
-        billId: bill.id,
-        paymentId: firstPayment.id,
-        amount: collected,
-      },
-    });
-  }
-
-  return { payment: payments[0], payments, bill: updatedBill };
+  const receipt = await prisma.$transaction((tx) =>
+    collectInTransaction(
+      tx,
+      { billId },
+      { collectPayment: amount, paymentMode, splits },
+      "Payment collected"
+    )
+  );
+  await notifyCollection(receipt);
+  return receipt;
 }
 
 export async function deleteBill(billId: string): Promise<void> {
@@ -545,6 +511,6 @@ export async function listBills(filters: BillFilters): Promise<PaginatedResult<B
     (args) => prisma.bill.findMany({ ...args, include: billInclude }),
     (w) => prisma.bill.count({ where: w }),
     { page: filters.page, limit: filters.limit, cursor: filters.cursor },
-    { where, orderBy: { createdAt: "desc" } }
+    { where, orderBy: [{ createdAt: "desc" }, { id: "desc" }] }
   ) as unknown as Promise<PaginatedResult<BillResult>>;
 }

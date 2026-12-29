@@ -44,6 +44,7 @@ type InventoryOverviewRow = {
   totalItems: number;
   totalQuantity: number;
   totalValue: number;
+  lowStockCount: number;
   totalPriceSum: number;
 };
 type InventoryGroupRow = {
@@ -87,7 +88,7 @@ function monthlyCollectionRows(branchId: string, start: Date, end: Date) {
 
 function inventoryOverviewRows(branchId: string, categoryFilter: Prisma.Sql) {
   return prisma.$queryRaw<InventoryOverviewRow[]>(Prisma.sql`
-    SELECT COUNT(*)::int AS "totalItems",
+    SELECT COUNT(*)::int AS "totalItems", COUNT(*) FILTER (WHERE quantity <= 5)::int AS "lowStockCount",
            COALESCE(SUM("quantity"), 0)::double precision AS "totalQuantity",
            COALESCE(SUM("quantity" * "sellingPrice"), 0)::double precision AS "totalValue",
            COALESCE(SUM("sellingPrice"), 0)::double precision AS "totalPriceSum"
@@ -138,7 +139,7 @@ function deliveryDurationRows(branchId: string) {
 
 export async function getRevenueReport(start?: string, end?: string) {
   const branchId = requireBranchId();
-  const match: Record<string, unknown> = { branchId };
+  const match: Record<string, unknown> = { branchId, status: "Active" };
   const payMatch: Record<string, unknown> = { branchId };
 
   if (start || end) {
@@ -152,7 +153,7 @@ export async function getRevenueReport(start?: string, end?: string) {
   const [billAgg, paymentAgg] = await Promise.all([
     prisma.bill.aggregate({
       where: match,
-      _sum: { totalAmount: true, advancePaid: true, discount: true },
+      _sum: { totalAmount: true, pendingAmount: true, discount: true },
       _count: true,
     }),
     prisma.payment.aggregate({
@@ -164,7 +165,8 @@ export async function getRevenueReport(start?: string, end?: string) {
 
   return {
     totalRevenue: billAgg._sum.totalAmount || 0,
-    totalCollection: paymentAgg._sum.amount || billAgg._sum.advancePaid || 0,
+    totalCollection: paymentAgg._sum.amount ?? 0,
+    outstanding: billAgg._sum.pendingAmount ?? 0,
     billCount: billAgg._count || 0,
     paymentCount: paymentAgg._count || 0,
     totalDiscount: billAgg._sum.discount || 0,
@@ -264,6 +266,7 @@ export async function getInventoryReport(category?: string) {
 
   return {
     overview: {
+      lowStockCount: overview.lowStockCount,
       totalItems: overview.totalItems,
       totalQuantity: overview.totalQuantity,
       totalValue: overview.totalValue,
@@ -319,5 +322,85 @@ export async function getDeliveryReport() {
     statusCounts,
     overdueDeliveries,
     avgDeliveryDays,
+  };
+}
+
+// Grid and export share the same projection, filters and deterministic order.
+export async function getReportRows(
+  kind: "customers" | "pending",
+  options: { page: number; limit: number; startDate?: string; endDate?: string }
+) {
+  const branchId = requireBranchId();
+  const { page, limit, startDate, endDate } = options;
+  const paging = {
+    skip: (page - 1) * limit,
+    take: limit,
+    orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+  };
+  const isolationLevel = Prisma.TransactionIsolationLevel.RepeatableRead;
+  if (kind === "customers") {
+    const select = {
+      id: true,
+      name: true,
+      mobile: true,
+      totalVisits: true,
+      totalSpent: true,
+      pendingAmount: true,
+    };
+    const [rows, total, firstVisit, returning, topCustomers] = await prisma.$transaction(
+      [
+        prisma.customer.findMany({ where: { branchId }, select, ...paging }),
+        prisma.customer.count({ where: { branchId } }),
+        prisma.customer.count({ where: { branchId, totalVisits: 1 } }),
+        prisma.customer.count({ where: { branchId, totalVisits: { gt: 1 } } }),
+        prisma.customer.findMany({
+          where: { branchId },
+          select,
+          take: 10,
+          orderBy: [{ totalSpent: "desc" }, { id: "asc" }],
+        }),
+      ],
+      { isolationLevel }
+    );
+    return { rows, total, firstVisit, returning, topCustomers };
+  }
+  const range = {
+    gte: startDate ? istStartOfDay(startDate) : undefined,
+    lte: endDate ? istEndOfDay(endDate) : undefined,
+  };
+  const where = { branchId, status: "Active", pendingAmount: { gt: 0 }, createdAt: range };
+  const [rows, all, overdue] = await prisma.$transaction(
+    [
+      prisma.bill.findMany({
+        where,
+        select: {
+          id: true,
+          billNumber: true,
+          customer: { select: { name: true } },
+          createdAt: true,
+          totalAmount: true,
+          pendingAmount: true,
+        },
+        ...paging,
+      }),
+      prisma.bill.aggregate({ where, _count: true, _sum: { pendingAmount: true } }),
+      prisma.bill.aggregate({
+        where: {
+          ...where,
+          createdAt: {
+            ...range,
+            lte: new Date(Math.min(range.lte?.getTime() ?? Infinity, Date.now() - 31 * 86400000)),
+          },
+        },
+        _sum: { pendingAmount: true },
+      }),
+    ],
+    { isolationLevel }
+  );
+  return {
+    rows,
+    total: all._count,
+    amount: all._sum.pendingAmount ?? 0,
+    overdue: overdue._sum.pendingAmount ?? 0,
   };
 }

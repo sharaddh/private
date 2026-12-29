@@ -142,6 +142,7 @@ export default function CoatingList({
               placeholder="Coating name..."
             />
             <button
+              aria-label="Add coating"
               type="button"
               onClick={handleAdd}
               className="p-2 rounded-md bg-primary-500/20 text-primary-500 hover:bg-primary-500/30 transition-colors"
@@ -149,6 +150,7 @@ export default function CoatingList({
               <Check size={16} strokeWidth={2.5} />
             </button>
             <button
+              aria-label="Cancel adding coating"
               type="button"
               onClick={() => {
                 setAdding(false);
@@ -227,6 +229,7 @@ export default function CoatingList({
                       className="flex-1 min-w-0 px-2.5 py-1.5 text-small bg-th-input text-th-text border border-th-border rounded-lg focus:outline-none focus:border-primary-500"
                     />
                     <button
+                      aria-label="Save coating"
                       type="button"
                       onClick={() => handleRename(item._id)}
                       className="p-2 text-primary-500 hover:bg-primary-500/10 rounded-lg transition-colors"
@@ -234,6 +237,7 @@ export default function CoatingList({
                       <Check size={16} strokeWidth={2.5} />
                     </button>
                     <button
+                      aria-label="Cancel changes"
                       type="button"
                       onClick={() => setEditingId(null)}
                       className="p-2 text-th-muted hover:bg-th-elevated rounded-lg transition-colors"
@@ -296,6 +300,7 @@ export default function CoatingList({
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
+                      aria-label={`Rename ${item.coating}`}
                       type="button"
                       onClick={() => {
                         setEditingId(item._id);
@@ -308,6 +313,7 @@ export default function CoatingList({
                       <Pencil size={16} />
                     </button>
                     <button
+                      aria-label={`Delete ${item.coating}`}
                       type="button"
                       onClick={() => handleDelete(item._id, item.coating)}
                       className="p-2 text-th-muted hover:text-negative hover:bg-negative/10 rounded-lg transition-colors"

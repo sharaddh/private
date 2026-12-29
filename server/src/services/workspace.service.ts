@@ -222,17 +222,15 @@ export async function executeTransaction(
       const advancePaid = normalized.total;
       const pendingAmount = Math.max(0, totalAmount - advancePaid);
 
-      if (normalized.usedSplits && advancePaid > totalAmount) {
-        throw new AppError(
-          400,
-          `Collected â‚¹${advancePaid} but the bill total is â‚¹${totalAmount}`
-        );
+      if (advancePaid > totalAmount) {
+        throw new AppError(400, `Collected ₹${advancePaid} but the bill total is ₹${totalAmount}`);
       }
 
       const billNumber = await generateBillNumber(tx);
       const bill = await tx.bill.create({
         data: {
           billNumber,
+          orderId: (result.order as { id: string } | undefined)?.id,
           customerId: customer.id,
           visitId: (result.visit as any)?.id,
           branchId: requireBranchId(),

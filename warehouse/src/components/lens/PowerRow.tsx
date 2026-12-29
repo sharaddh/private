@@ -54,6 +54,7 @@ const PowerCell = memo(function PowerCell({
       <div className="flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"
+          aria-label={`Subtract from stock for ${power}`}
           onClick={() => onDecrement(power)}
           className="w-9 h-9 sm:w-12 sm:h-12 rounded-lg sm:rounded-xl bg-negative/10 text-negative flex items-center justify-center active:scale-90 active:bg-negative/20 transition-all"
         >
@@ -62,6 +63,7 @@ const PowerCell = memo(function PowerCell({
         </button>
         <button
           type="button"
+          aria-label={`Add to stock for ${power}`}
           onClick={() => onIncrement(power)}
           className="w-9 h-9 sm:w-12 sm:h-12 rounded-lg sm:rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center active:scale-90 active:bg-emerald-500/20 transition-all"
         >

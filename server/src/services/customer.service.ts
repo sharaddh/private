@@ -170,7 +170,7 @@ export async function listCustomers(
       limit: filters.limit,
       cursor: filters.cursor,
     },
-    { where, orderBy: { createdAt: "desc" } }
+    { where, orderBy: [{ createdAt: "desc" }, { id: "desc" }] }
   ) as Promise<PaginatedResult<CustomerResult>>;
 }
 

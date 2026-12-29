@@ -1,3 +1,4 @@
+import { useAuth } from './AuthContext';
 import {
   createContext,
   useContext,
@@ -19,28 +20,13 @@ export interface CartItemData {
   powerKey: string;
   quantity: number;
   price?: number;
+  available?: number;
   fogMark?: string;
   createdAt?: string;
 }
 
 function itemKey(coating: string, lensType: string, powerKey: string) {
   return `${coating}::${lensType}::${powerKey}`;
-}
-
-function loadLocal(): CartItemData[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    return JSON.parse(raw) as CartItemData[];
-  } catch {
-    return [];
-  }
-}
-
-function saveLocal(items: CartItemData[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-  } catch {}
 }
 
 interface CartContextType {
@@ -78,25 +64,49 @@ export function useCartCount() {
 }
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  return (
+    <AccountCart key={user?._id || 'anonymous'} signedIn={!!user?._id}>
+      {children}
+    </AccountCart>
+  );
+}
+
+function AccountCart({ children, signedIn }: { children: React.ReactNode; signedIn: boolean }) {
   const [items, setItems] = useState<CartItemData[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(signedIn);
   const { toast } = useToast();
   const itemsRef = useRef(items);
   itemsRef.current = items;
-
-  const fetchCart = useCallback(async () => {
-    const res = await api.get<CartItemData[]>('/api/cart');
-    if (res.success && Array.isArray(res.data)) {
-      setItems(res.data);
-      saveLocal(res.data);
-    }
-    setLoading(false);
-  }, []);
-
   useEffect(() => {
-    setItems(loadLocal());
-    fetchCart();
-  }, [fetchCart]);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      /* storage disabled */
+    }
+    if (!signedIn) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const res = await api.get<CartItemData[]>('/api/cart');
+        if (!active) return;
+        if (!res.success || !Array.isArray(res.data)) throw new Error();
+        const loaded = res.data;
+        setItems((existing) => [
+          ...loaded.filter((item) => !existing.some((other) => other._id === item._id)),
+          ...existing,
+        ]);
+      } catch {
+        if (active) toast('Could not load cart. Refresh and try again.', 'error');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [signedIn, toast]);
 
   const count = useMemo(() => items.reduce((sum, item) => sum + item.quantity, 0), [items]);
 
@@ -132,7 +142,6 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           } else {
             next = [...prev, res.data!];
           }
-          saveLocal(next);
           return next;
         });
         return true;
@@ -145,51 +154,38 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const updateQty = useCallback(
     async (itemId: string, quantity: number) => {
+      const previous = itemsRef.current.find((item) => item._id === itemId);
+      if (!previous) return;
       if (quantity < 1) {
-        const item = itemsRef.current.find((i) => i._id === itemId);
-        if (item) {
-          setItems((prev) => {
-            const next = prev.filter((i) => i._id !== itemId);
-            saveLocal(next);
-            return next;
-          });
-          api.del(`/api/cart/${itemId}`).catch(() => {
-            setItems((prev) => [...prev, item]);
-          });
-        }
+        const res = await api.del('/api/cart/' + itemId);
+        if (res.success) setItems((items) => items.filter((item) => item._id !== itemId));
+        else toast(res.message || 'Could not remove item', 'error');
         return;
       }
-      setItems((prev) => {
-        const next = prev.map((i) => (i._id === itemId ? { ...i, quantity } : i));
-        saveLocal(next);
-        return next;
-      });
-      const res = await api.put(`/api/cart/${itemId}`, { quantity });
-      if (!res.success) {
-        setItems((prev) => {
-          const next = prev.map((i) => (i._id === itemId ? { ...i, quantity: i.quantity } : i));
-          saveLocal(next);
-          return next;
-        });
-        toast(res.message || 'Failed to update', 'error');
-      }
+      const res = await api.put<CartItemData>('/api/cart/' + itemId, { quantity });
+      if (res.success && res.data)
+        setItems((items) =>
+          items.map((item) =>
+            item._id === itemId
+              ? { ...item, quantity: res.data!.quantity, available: res.data!.available }
+              : item
+          )
+        );
+      else toast(res.message || 'Could not change quantity', 'error');
     },
     [toast]
   );
-
   const removeItem = useCallback(
     async (itemId: string) => {
       const removed = itemsRef.current.find((i) => i._id === itemId);
       setItems((prev) => {
         const next = prev.filter((i) => i._id !== itemId);
-        saveLocal(next);
         return next;
       });
       const res = await api.del(`/api/cart/${itemId}`);
       if (!res.success && removed) {
         setItems((prev) => {
           const next = [...prev, removed];
-          saveLocal(next);
           return next;
         });
         toast(res.message || 'Failed to remove', 'error');
@@ -206,14 +202,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         const removed = item;
         setItems((prev) => {
           const next = prev.filter((i) => i._id !== item._id);
-          saveLocal(next);
           return next;
         });
         const res = await api.del(`/api/cart/${item._id}`);
         if (!res.success) {
           setItems((prev) => {
             const next = [...prev, removed];
-            saveLocal(next);
             return next;
           });
           toast(res.message || 'Failed to remove', 'error');
@@ -229,14 +223,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (!item) return;
       setItems((prev) => {
         const next = prev.map((i) => (i._id === itemId ? { ...i, fogMark } : i));
-        saveLocal(next);
         return next;
       });
-      const res = await api.put(`/api/cart/${itemId}`, { quantity: item.quantity, fogMark });
+      const res = await api.put(`/api/cart/${itemId}`, { fogMark });
       if (!res.success) {
         setItems((prev) => {
           const next = prev.map((i) => (i._id === itemId ? { ...i, fogMark: item.fogMark } : i));
-          saveLocal(next);
           return next;
         });
         toast(res.message || 'Failed to update fog mark', 'error');
@@ -248,11 +240,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const clearCart = useCallback(async () => {
     const prev = itemsRef.current;
     setItems([]);
-    saveLocal([]);
     const res = await api.del('/api/cart');
     if (!res.success) {
       setItems(prev);
-      saveLocal(prev);
       toast(res.message || 'Failed to clear cart', 'error');
     }
   }, [toast]);
@@ -261,14 +251,24 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     withdrawn: number;
     errors: string[];
   } | null> => {
-    const res = await api.post<{ withdrawn: number; errors: string[] }>('/api/cart/withdraw', {});
+    const res = await api.post<{
+      withdrawn: number;
+      totalQuantity?: number;
+      completed?: string[];
+      errors: string[];
+    }>('/api/cart/withdraw', {});
     if (res.success && res.data) {
-      setItems([]);
-      saveLocal([]);
+      const completed = res.data.completed;
+      if (completed) setItems((prev) => prev.filter((item) => !completed.includes(item._id)));
+      else setItems([]);
+      const amount =
+        res.data.totalQuantity === undefined
+          ? res.data.withdrawn + ' lines'
+          : res.data.totalQuantity / 2 + 'p';
       if (res.data.errors.length > 0) {
-        toast(`${res.data.withdrawn}p withdrawn, ${res.data.errors.length} had errors`, 'error');
+        toast(`${amount} withdrawn, ${res.data.errors[0]}`, 'error');
       } else {
-        toast(`${res.data.withdrawn}p withdrawn`, 'success');
+        toast(`${amount} withdrawn`, 'success');
       }
       return res.data;
     }

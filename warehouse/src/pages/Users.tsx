@@ -320,6 +320,7 @@ export default function Users() {
           </label>
           <input
             type="date"
+            aria-label="Start date"
             className="input-field"
             value={dateFrom}
             max={dateTo || undefined}
@@ -332,6 +333,7 @@ export default function Users() {
           </label>
           <input
             type="date"
+            aria-label="End date"
             className="input-field"
             value={dateTo}
             min={dateFrom || undefined}

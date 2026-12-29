@@ -25,6 +25,7 @@ const PlainGrid = memo(function PlainGrid({ quantities, onIncrement, onDecrement
         <div className="flex items-center gap-2">
           <button
             type="button"
+            aria-label={`Subtract from stock for plain lenses`}
             onClick={() => onDecrement('+0.00')}
             className="w-12 h-12 rounded-xl bg-negative/10 text-negative flex items-center justify-center active:scale-90 active:bg-negative/20 transition-all"
           >
@@ -32,6 +33,7 @@ const PlainGrid = memo(function PlainGrid({ quantities, onIncrement, onDecrement
           </button>
           <button
             type="button"
+            aria-label={`Add to stock for plain lenses`}
             onClick={() => onIncrement('+0.00')}
             className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center active:scale-90 active:bg-emerald-500/20 transition-all"
           >

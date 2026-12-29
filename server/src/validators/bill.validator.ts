@@ -6,6 +6,7 @@ export const createBillSchema = z
   .object({
     customerId: z.string().min(1),
     visitId: z.string().optional(),
+    orderId: z.string().min(1).optional(),
     items: z
       .array(
         z.object({

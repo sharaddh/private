@@ -3,7 +3,7 @@ import type { JwtPayload } from "../types";
 import { Order } from "../models/order";
 import { Customer } from "../models/customer";
 import { Bill } from "../models/bill";
-import { Delivery } from "../models/delivery";
+
 import { Prescription } from "../models/prescription";
 import { prisma } from "../db/prisma";
 import { paginateFind, parseDateRange, prismaDateRange } from "../utils/pagination";
@@ -16,9 +16,8 @@ import {
   type OrderStockRef,
 } from "./inventory.service";
 import { VALID_TRANSITIONS, VALID_CLASSIFICATIONS } from "../types";
-import { enqueueEventSafely, orderStatusEvent, paymentEventType } from "../whatsapp/events";
-import { cancelRemindersForBill } from "../whatsapp/reminders";
-import { normalizeSplits, recordPayments, type PaymentSplit } from "./paymentSplits";
+import { enqueueEventSafely, orderStatusEvent } from "../whatsapp/events";
+import { collectInTransaction, notifyCollection, type Tender } from "./collection";
 import type { PaginatedResult, OrderStatus } from "../types";
 
 interface CreateOrderData {
@@ -413,29 +412,20 @@ export async function listOrders(filters: OrderFilters): Promise<PaginatedResult
       Order.findMany({
         ...args,
         include: { customer: { select: { name: true, mobile: true } } },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       }),
     (w) => Order.count({ where: w }),
     { page: filters.page, limit: filters.limit, cursor: filters.cursor },
-    { where, orderBy: { createdAt: "desc" } }
+    { where, orderBy: [{ createdAt: "desc" }, { id: "desc" }] }
   )) as unknown as PaginatedResult<OrderResult>;
 
-  const orderVisitIds: { orderId: string; visitId: string }[] = result.data
-    .map((o: OrderResult) => {
-      const oId = String(o.id);
-      const vId = o.visitId ? String(o.visitId) : null;
-      return vId ? { orderId: oId, visitId: vId } : null;
-    })
-    .filter(Boolean) as { orderId: string; visitId: string }[];
-
-  if (orderVisitIds.length > 0) {
-    const uniqueVisitIds = [...new Set(orderVisitIds.map((v) => v.visitId))];
-
+  if (result.data.length) {
+    const uniqueVisitIds = [...new Set(result.data.flatMap((o) => (o.visitId ? [o.visitId] : [])))];
     // Batch-fetch prescriptions per visit (avoids N+1). Only the columns the
     // client renders (eye data) are selected to keep response egress low.
     const prescriptions = await Prescription.findMany({
       where: { visitId: { in: uniqueVisitIds } },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: {
         id: true,
         visitId: true,
@@ -445,26 +435,36 @@ export async function listOrders(filters: OrderFilters): Promise<PaginatedResult
         notes: true,
       },
     });
-    const rxByVisit = new Map(prescriptions.map((p: any) => [String(p.visitId), p]));
+    const rxByVisit = new Map(prescriptions.reverse().map((p: any) => [String(p.visitId), p]));
 
     // Batch-fetch bill per order via visitId (avoids N+1). Only the fields the
     // client reads (id/total/pending) are selected.
     const bills = await Bill.findMany({
-      where: { visitId: { in: uniqueVisitIds } },
-      orderBy: { createdAt: "desc" },
+      where: {
+        status: "Active",
+        OR: [
+          { orderId: { in: result.data.map((o) => o.id) } },
+          { orderId: null, visitId: { in: uniqueVisitIds } },
+        ],
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: {
         id: true,
         visitId: true,
+        orderId: true,
+        customerId: true,
         totalAmount: true,
         pendingAmount: true,
         status: true,
       },
     });
-    const billByVisit = new Map(bills.map((b: any) => [String(b.visitId), b]));
-
+    bills.reverse();
+    const billByVisit = new Map(bills.filter((b) => !b.orderId).map((b) => [b.visitId, b]));
+    const billByOrder = new Map(bills.filter((b) => b.orderId).map((b) => [b.orderId, b]));
     result.data = result.data.map((o: OrderResult) => {
-      const vId = o.visitId ? String(o.visitId) : null;
-      const billInfo = vId ? billByVisit.get(vId) || null : null;
+      const vId = o.visitId;
+      const match = billByOrder.get(o.id) ?? (vId ? billByVisit.get(vId) : null);
+      const billInfo = match?.customerId === o.customerId ? match : null;
       const prescription = vId ? rxByVisit.get(vId) || null : null;
       return { ...o, billInfo, prescription } as unknown as OrderResult;
     });
@@ -528,7 +528,7 @@ export async function updateOrderStatus(
   // means two simultaneous requests (double-tap cancel, cancel vs. deliver)
   // cannot both win: only the request that actually flips the row may touch
   // stock. The loser gets a 409 instead of double-restoring inventory.
-  const updatedOrder = await prisma.$transaction(async (tx) => {
+  const { updatedOrder, delivery, receipt } = await prisma.$transaction(async (tx) => {
     const claim = await tx.order.updateMany({
       where: {
         id: orderId,
@@ -556,9 +556,33 @@ export async function updateOrderStatus(
       include: { stockItems: true },
     });
     if (!fresh) throw new AppError(404, "Order not found");
-    return fresh;
+    let delivery;
+    if (fullTransition && ["Ready", "Delivered", "Cancelled"].includes(statusData.status)) {
+      const existing = await tx.delivery.findFirst({ where: { branchId, orderId } });
+      if (existing)
+        delivery = await tx.delivery.update({
+          where: { id: existing.id },
+          data: {
+            status: statusData.status,
+            ...(statusData.status === "Delivered"
+              ? { actualDeliveryDate: fresh.actualDeliveryDate }
+              : {}),
+          },
+        });
+    }
+    let receipt;
+    if (statusData.collectPayment || statusData.splits) {
+      if (!fullTransition || statusData.status !== "Delivered")
+        throw new AppError(400, "Collect payment only at final delivery");
+      receipt = await collectInTransaction(
+        tx,
+        { order: fresh },
+        statusData,
+        `Collected on delivery (order ${order.id})`
+      );
+    }
+    return { updatedOrder: fresh, delivery, receipt };
   });
-
   if (fullTransition && updatedOrder.status !== oldStatus) {
     const eventType = orderStatusEvent(updatedOrder.status);
     if (eventType) {
@@ -579,117 +603,23 @@ export async function updateOrderStatus(
     forwardedCount: fullTransition ? 0 : newForwarded,
   };
 
-  // Auto-update delivery (only on full transition)
-  if (fullTransition) {
-    const delivery = await Delivery.findFirst({ where: { orderId: order.id } });
-    if (delivery) {
-      const deliveryUpdate: Record<string, unknown> = {};
-      if (statusData.status === "Ready") {
-        deliveryUpdate.status = "Ready";
-      } else if (statusData.status === "Delivered") {
-        deliveryUpdate.status = "Delivered";
-        deliveryUpdate.actualDeliveryDate = new Date();
-      } else if (statusData.status === "Cancelled") {
-        deliveryUpdate.status = "Cancelled";
-      }
-      const updatedDelivery = await Delivery.update({
-        where: { id: delivery.id },
-        data: deliveryUpdate,
-      });
-      result.delivery = updatedDelivery;
-    }
+  if (delivery) result.delivery = delivery;
+  if (receipt) {
+    await notifyCollection(receipt);
+    Object.assign(result, receipt);
   }
-
-  // Handle due collection on delivery (full transition only)
-  if (
-    statusData.status === "Delivered" &&
-    fullTransition &&
-    statusData.collectPayment &&
-    statusData.collectPayment > 0
-  ) {
-    let bill = await Bill.findFirst({
-      where: { branchId, visitId: order.visitId || order.id },
-    });
-    if (!bill) {
-      bill = await Bill.findFirst({
-        where: { branchId, customerId: order.customerId },
-        orderBy: { createdAt: "desc" },
-      });
-    }
-    if (bill && bill.pendingAmount > 0) {
-      const targetBill = bill;
-      const normalized = normalizeSplits({
-        amount: statusData.collectPayment,
-        paymentMode: statusData.paymentMode,
-        splits: statusData.splits,
-      });
-      let rows: PaymentSplit[];
-      if (normalized.usedSplits) {
-        if (normalized.total > targetBill.pendingAmount) {
-          throw new AppError(
-            400,
-            `Collected ₹${normalized.total} but only ₹${targetBill.pendingAmount} is pending on this bill`
-          );
-        }
-        rows = normalized.rows;
-      } else {
-        const actualCollect = Math.min(statusData.collectPayment, targetBill.pendingAmount);
-        rows = normalized.rows.map((row) => ({ ...row, amount: actualCollect }));
-      }
-
-      const collected = rows.reduce((sum, row) => sum + row.amount, 0);
-      const newAdvancePaid = (targetBill.advancePaid || 0) + collected;
-      const newPendingAmount = Math.max(0, (targetBill.totalAmount || 0) - newAdvancePaid);
-
-      const { payments } = await prisma.$transaction(async (tx) => {
-        const written = await recordPayments(tx, {
-          customerId: order.customerId,
-          billId: targetBill.id,
-          rows,
-          notes: `Collected on delivery (order ${order.id})`,
-          branchId,
-        });
-        await tx.bill.update({
-          where: { id: targetBill.id },
-          data: { advancePaid: newAdvancePaid, pendingAmount: newPendingAmount },
-        });
-        await tx.customer.update({
-          where: { id: order.customerId },
-          data: { pendingAmount: { decrement: collected } },
-        });
-        return written;
-      });
-
-      result.payment = payments[0];
-      result.payments = payments;
-      result.bill = {
-        ...targetBill,
-        advancePaid: newAdvancePaid,
-        pendingAmount: newPendingAmount,
-      };
-
-      if (newPendingAmount <= 0) {
-        await cancelRemindersForBill(targetBill.id, "bill_settled");
-      }
-      const statusPayment = payments[0] as { id?: string } | undefined;
-      if (statusPayment?.id) {
-        await enqueueEventSafely({
-          eventType: paymentEventType(newPendingAmount),
-          entityType: "payment",
-          entityId: statusPayment.id,
-          customerId: order.customerId,
-          branchId: order.branchId,
-          payload: {
-            billId: targetBill.id,
-            paymentId: statusPayment.id,
-            amount: collected,
-          },
-        });
-      }
-    }
-  }
-
   return result;
+}
+
+export async function collectOrderPayment(orderId: string, tender: Tender) {
+  const branchId = requireBranchId();
+  const receipt = await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findFirst({ where: { id: orderId, branchId } });
+    if (!order) throw new AppError(404, "Order not found");
+    return collectInTransaction(tx, { order }, tender, `Collected for order ${orderId}`);
+  });
+  await notifyCollection(receipt);
+  return receipt;
 }
 
 export async function setClassification(

@@ -33,3 +33,11 @@ export async function delivery(_req: Request, res: Response) {
   const data = await reportService.getDeliveryReport();
   sendSuccess(res, data);
 }
+
+export async function rows(
+  kind: "customers" | "pending",
+  options: Parameters<typeof reportService.getReportRows>[1],
+  res: Response
+) {
+  sendSuccess(res, await reportService.getReportRows(kind, options));
+}

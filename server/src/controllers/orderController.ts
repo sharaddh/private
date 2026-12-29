@@ -55,7 +55,7 @@ export async function updateStatus(req: BranchRequest, res: Response) {
     ...req.body,
     branchId: req.branchId,
   });
-  await invalidateEntities("order", "delivery");
+  await invalidateEntities("order", "delivery", "payment", "customer");
   sendSuccess(res, data);
 }
 

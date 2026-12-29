@@ -1,6 +1,7 @@
+import ListError from '../components/ListError';
+import { useScopedList } from '../hooks/useScopedList';
 import React, { useState } from 'react';
-import { paymentService } from '../services';
-import { useCachedData } from '../hooks/useCachedData';
+
 import Table from '../components/Table';
 import PageSkeleton from '../components/PageSkeleton';
 import DateRangePicker from '../components/DateRangePicker';
@@ -8,21 +9,16 @@ import ShineCard from '../components/ShineCard';
 import { IndianRupee, Receipt, TrendingUp } from 'lucide-react';
 import { todayStr } from '../utils/date';
 import { useTranslate } from '../context/TranslateContext';
-import type { Payment, PaymentMode, PaginatedResponse } from '../types';
+import type { Payment, PaymentMode } from '../types';
 
 export default function Payments() {
   const { uiT } = useTranslate();
   const [startDate, setStartDate] = useState<string>(todayStr());
   const [endDate, setEndDate] = useState<string>(todayStr());
-  const params = new URLSearchParams({ startDate, endDate });
-  const cacheKey = `/api/payments?${params.toString()}`;
-  const { data: rawList, loading } = useCachedData<PaginatedResponse<Payment>>(
-    cacheKey,
-    () => paymentService.listFiltered({ startDate, endDate }),
-    [startDate, endDate]
-  );
-  const list: Payment[] = rawList?.data ?? [];
-
+  const { list, loading, failed, retry } = useScopedList<Payment>('/api/payments', {
+    startDate,
+    endDate,
+  });
   function customerName(p: Payment): string {
     if (typeof p.customer === 'object' && p.customer?.name) return p.customer.name;
     if (typeof p.customerId === 'object' && p.customerId?.name) return p.customerId.name;
@@ -50,6 +46,7 @@ export default function Payments() {
     return acc;
   }, {});
 
+  if (failed) return <ListError retry={retry} />;
   if (loading) return <PageSkeleton page="payments" />;
 
   return (

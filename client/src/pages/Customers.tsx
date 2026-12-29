@@ -1,3 +1,4 @@
+import ListError from '../components/ListError';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
@@ -187,9 +188,12 @@ export default function Customers(): React.JSX.Element {
     }
   }
 
+  const generation = useRef(0);
+  const [failed, setFailed] = useState(false);
   const firstLoad = useRef<boolean>(true);
 
   const fetchCustomers = useCallback(async (): Promise<void> => {
+    const current = ++generation.current;
     if (firstLoad.current) setLoading(true);
     try {
       const params: PaginationParams = { page, limit: PAGE_SIZE };
@@ -198,6 +202,9 @@ export default function Customers(): React.JSX.Element {
       if (ayushmanFilter === 'abha') params.isAyushman = true;
 
       const res = await customerService.list<PaginatedResponse<Customer>>(params);
+      if (generation.current !== current) return;
+      if (!res.success || !res.data) throw new Error();
+      setFailed(false);
       const data = res.data as unknown;
       if (Array.isArray(data)) {
         setList(data as Customer[]);
@@ -211,12 +218,16 @@ export default function Customers(): React.JSX.Element {
         setPages(page_?.pages ?? 1);
       }
     } catch {
+      if (current !== generation.current) return;
+      setFailed(true);
       setList([]);
       setTotal(0);
       setPages(1);
     } finally {
-      firstLoad.current = false;
-      setLoading(false);
+      if (current === generation.current) {
+        firstLoad.current = false;
+        setLoading(false);
+      }
     }
   }, [page, debouncedSearch, ayushmanFilter]);
 
@@ -235,6 +246,9 @@ export default function Customers(): React.JSX.Element {
 
   useEffect(() => {
     fetchCustomers();
+    return () => {
+      generation.current++;
+    };
   }, [fetchCustomers]);
 
   useEffect(() => {
@@ -449,7 +463,9 @@ export default function Customers(): React.JSX.Element {
         </button>
       </div>
 
-      {list.length === 0 ? (
+      {failed ? (
+        <ListError retry={fetchCustomers} />
+      ) : list.length === 0 ? (
         <div className="bg-th-surface rounded-lg text-center py-16 mt-6">
           <div className="w-16 h-16 bg-th-hover rounded-full flex items-center justify-center mx-auto mb-4">
             <Users size={28} className="text-[#535353]" />

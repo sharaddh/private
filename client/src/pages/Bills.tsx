@@ -1,3 +1,5 @@
+import ListError from '../components/ListError';
+import { useScopedList } from '../hooks/useScopedList';
 import { printText } from '../utils/printText';
 import { useState, useCallback, useEffect } from 'react';
 import Table from '../components/Table';
@@ -6,7 +8,7 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { useTranslate } from '../context/TranslateContext';
 import { Printer, FileText as PdfIcon, Trash2 } from 'lucide-react';
-import { downloadBillPdf, generateBillPdf, generateThermalReceipt } from '../utils/pdf';
+import { downloadBillPdf, generateThermalReceipt } from '../utils/pdf';
 import DateRangePicker from '../components/DateRangePicker';
 import { todayStr } from '../utils/date';
 import { billService, settingsService } from '../services';
@@ -15,25 +17,17 @@ import type { Bill, ShopSettings } from '../types';
 type ResolvedCustomer = { name?: string; mobile?: string; address?: string } | null;
 
 export default function Bills() {
-  const [list, setList] = useState<Bill[]>([]);
   const [settings, setSettings] = useState<ShopSettings | null>(null);
-  const [loading, setLoading] = useState(true);
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
   const toast = useToast();
   const { isStaff } = useAuth();
-  const { t, uiT } = useTranslate();
+  const { uiT } = useTranslate();
 
-  const fetchBills = useCallback(() => {
-    setLoading(true);
-    billService
-      .listFiltered({ startDate, endDate })
-      .then((d) => {
-        if (d.success) setList(d.data?.data || []);
-      })
-      .finally(() => setLoading(false));
-  }, [startDate, endDate]);
-
+  const { list, setList, loading, failed, retry } = useScopedList<Bill>('/api/bills', {
+    startDate,
+    endDate,
+  });
   const fetchSettings = useCallback(() => {
     settingsService.get().then((d) => {
       if (d.success) setSettings(d.data || null);
@@ -41,9 +35,8 @@ export default function Bills() {
   }, []);
 
   useEffect(() => {
-    fetchBills();
     fetchSettings();
-  }, [fetchBills, fetchSettings]);
+  }, [fetchSettings]);
 
   function resolveCustomer(bill: Bill): ResolvedCustomer {
     return (
@@ -87,6 +80,7 @@ export default function Bills() {
     }
   }
 
+  if (failed) return <ListError retry={retry} />;
   if (loading) return <PageSkeleton page="bills" />;
 
   return (

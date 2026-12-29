@@ -1,3 +1,4 @@
+import { warmPage } from '../routes';
 import { useState, useRef, useCallback, useEffect, memo, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { get, post } from '../api';
@@ -67,7 +68,7 @@ const allDesktopMenu = [
   { path: '/orders', label: 'Orders', icon: ShoppingCart, staff: true },
   { path: '/bills', label: 'Bills', icon: FileText, staff: true },
   { path: '/inventory', label: 'Inventory', icon: Package, staff: true },
-  { path: '/inventory-v2', label: 'Inventory v2', icon: Boxes, staff: true },
+  { path: '/inventory-v2', label: 'Inventory v2', icon: Boxes, staff: false },
   { path: '/delivery', label: 'Delivery', icon: Truck, staff: false },
   { path: '/pickup', label: 'Pickup', icon: Hand, staff: true },
   { path: '/payments', label: 'Payments', icon: CreditCard, staff: false },
@@ -428,6 +429,10 @@ export default function Layout({ children }: { children: ReactNode }) {
               <Link
                 key={item.path}
                 to={item.path}
+                onFocus={() => warmPage(item.path)}
+                onPointerDown={() => warmPage(item.path)}
+                onMouseEnter={() => warmPage(item.path)}
+                aria-current={isActive(item.path) ? 'page' : undefined}
                 onClick={() => setMobileOpen(false)}
                 className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-all duration-150 ${
                   active
@@ -518,6 +523,10 @@ export default function Layout({ children }: { children: ReactNode }) {
               <Link
                 key={item.path}
                 to={item.path}
+                onFocus={() => warmPage(item.path)}
+                onPointerDown={() => warmPage(item.path)}
+                onMouseEnter={() => warmPage(item.path)}
+                aria-current={isActive(item.path) ? 'page' : undefined}
                 onClick={() => setMobileOpen(false)}
                 className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-all duration-150 ${
                   active
@@ -713,7 +722,15 @@ export default function Layout({ children }: { children: ReactNode }) {
               const Icon = item.icon;
               const active = isActive(item.path);
               return (
-                <Link key={item.path} to={item.path} className="nav-link flex-1 max-w-[72px] py-1">
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  onFocus={() => warmPage(item.path)}
+                  onPointerDown={() => warmPage(item.path)}
+                  onMouseEnter={() => warmPage(item.path)}
+                  aria-current={isActive(item.path) ? 'page' : undefined}
+                  className="nav-link flex-1 max-w-[72px] py-1"
+                >
                   <div
                     className={`nav-link-icon ${active ? 'text-th-accent' : 'text-th-secondary'}`}
                   >

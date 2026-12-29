@@ -30,7 +30,7 @@ export async function listPrescriptions(customerId?: string, page: ListPageParam
   const { take, skip } = boundedListArgs(page);
   return Prescription.findMany({
     where,
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take,
     skip,
   });

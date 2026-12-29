@@ -1,3 +1,5 @@
+import ListError from '../components/ListError';
+import { useScopedList } from '../hooks/useScopedList';
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -16,8 +18,7 @@ import PageSkeleton from '../components/PageSkeleton';
 import ShineCard from '../components/ShineCard';
 import DateRangePicker from '../components/DateRangePicker';
 import { orderService } from '../services';
-import { useCachedData } from '../hooks/useCachedData';
-import { invalidateCache } from '../hooks/useCache';
+
 import { useTranslate } from '../context/TranslateContext';
 import { useToast } from '../context/ToastContext';
 import { todayStr, toDateKey, formatDate } from '../utils/date';
@@ -67,58 +68,20 @@ export default function Delivery() {
   const [confirmOrder, setConfirmOrder] = useState<AnyOrder | null>(null);
   const [delivering, setDelivering] = useState(false);
 
-  // Today's ready orders only — the Ready view never shows other dates, so
-  // filter server-side instead of pulling every ready order ever.
-  const today = todayStr();
-  const readyKey = `/api/orders?status=Ready&dateField=deliveryDate&startDate=${today}&endDate=${today}&limit=1000`;
-  const {
-    data: readyData,
-    loading: readyLoading,
-    refetch: refetchReady,
-  } = useCachedData<AnyOrder[]>(readyKey, async () => {
-    const res = await orderService.listFiltered({
-      status: 'Ready',
-      dateField: 'deliveryDate',
-      startDate: today,
-      endDate: today,
-      limit: 1000,
-    });
-    return { success: res.success, data: res.data?.data ?? [] };
-  }, []);
-
-  const allKey = `/api/orders?status=${encodeURIComponent(NON_DELIVERED_STATUSES.join(','))}&limit=10000`;
-  const {
-    data: allData,
-    loading: allLoading,
-    refetch: refetchAll,
-  } = useCachedData<AnyOrder[]>(allKey, async () => {
-    const res = await orderService.listFiltered({
-      status: NON_DELIVERED_STATUSES.join(','),
-      limit: 10000,
-    });
-    return { success: res.success, data: res.data?.data ?? [] };
-  }, []);
-
-  const deliveredKey = `/api/orders?status=Delivered&dateField=actualDeliveryDate&startDate=${startDate}&endDate=${endDate}&limit=10000`;
-  const {
-    data: deliveredData,
-    loading: deliveredLoading,
-    refetch: refetchDelivered,
-  } = useCachedData<AnyOrder[]>(deliveredKey, async () => {
-    const res = await orderService.listFiltered({
-      status: 'Delivered',
-      dateField: 'actualDeliveryDate',
-      startDate,
-      endDate,
-      limit: 10000,
-    });
-    return { success: res.success, data: res.data?.data ?? [] };
-  }, [startDate, endDate]);
-
-  const readyOrders = readyData ?? [];
-  const allOrders = allData ?? [];
-  const deliveredOrders = deliveredData ?? [];
-
+  const active = useScopedList<AnyOrder>(
+    '/api/orders',
+    { status: NON_DELIVERED_STATUSES.join(',') },
+    view !== 'delivered'
+  );
+  const history = useScopedList<AnyOrder>(
+    '/api/orders',
+    { status: 'Delivered', dateField: 'actualDeliveryDate', startDate, endDate },
+    view === 'delivered'
+  );
+  const { loading, failed, retry } = view === 'delivered' ? history : active;
+  const allOrders = active.list;
+  const deliveredOrders = history.list;
+  const readyOrders = useMemo(() => allOrders.filter((o) => o.status === 'Ready'), [allOrders]);
   // Auto-open delivery confirmation when arriving from the dashboard (?order=<id>)
   useEffect(() => {
     const targetId = searchParams.get('order');
@@ -246,17 +209,12 @@ export default function Delivery() {
       setConfirmOrder(null);
       if (res.success) {
         toast.success(uiT('Order delivered!', 'ऑर्डर डिलीवर हो गया!'));
-        invalidateCache(readyKey);
-        invalidateCache(allKey);
-        invalidateCache(deliveredKey);
-        refetchReady();
-        refetchAll();
-        refetchDelivered();
+        retry();
       } else {
         toast.error(res.message || 'Failed');
       }
     },
-    [readyKey, allKey, deliveredKey, refetchReady, refetchAll, refetchDelivered, toast, uiT]
+    [retry, toast, uiT]
   );
 
   const openDeliver = (o: AnyOrder) => {
@@ -267,7 +225,7 @@ export default function Delivery() {
     }
   };
 
-  const loading = view === 'ready' ? readyLoading : view === 'all' ? allLoading : deliveredLoading;
+  if (failed) return <ListError retry={retry} />;
   if (loading) return <PageSkeleton page="delivery" />;
 
   const renderOrderCard = (o: AnyOrder) => (

@@ -40,7 +40,7 @@ export default defineConfig({
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
           'vendor-ui': ['lucide-react'],
-          'vendor-pdf': ['jspdf', 'jspdf-autotable'],
+          // Let Rollup split jsPDF. Forcing a chunk pulls its shared preload helper into login.
           'vendor-qr': ['html5-qrcode', 'jsqr', 'qrcode'],
           'vendor-html2canvas': ['html2canvas'],
         },

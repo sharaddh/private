@@ -40,6 +40,9 @@ import { checkEligibility, updateConsent } from "../src/whatsapp/consent";
 import { logPage, unsentLogs } from "../src/whatsapp/messageLogs";
 import * as orderService from "../src/services/order.service";
 import * as billService from "../src/services/bill.service";
+import * as cartService from "../src/services/cart.service";
+import * as paymentService from "../src/services/payment.service";
+import { getReportRows } from "../src/services/report.service";
 import * as warehouseInventoryService from "../src/services/warehouseInventory.service";
 import { decrementStockForOrder, restoreStockForOrder } from "../src/services/inventory.service";
 
@@ -1164,5 +1167,168 @@ it("saves and clears prescription problems separately from notes during a visit"
       const edited = await updatePrescription(rx.id, updatePrescriptionSchema.parse({ problems }));
       expect(edited).toMatchObject({ problems, notes: "Review", pd: "62" });
     }
+  });
+});
+
+it("keeps failed lens lines in the cart and withdraws the last pair just once", async () => {
+  const coating = "race-" + suffix;
+  const users = await Promise.all(
+    [1, 2].map((i) => prisma.user.create({ data: { username: coating + i, passwordHash: "test" } }))
+  );
+  const userId = { in: users.map((u) => u.id) };
+  try {
+    await prisma.warehouseLensStock.create({
+      data: { coating, pricePos: 120, quantities: { plain: { "0": 2, "1": 2 } } },
+    });
+    for (const u of users) await cartService.addToCart(u.id, coating, "plain", "0", 2);
+    const results = await Promise.all(users.map((u) => cartService.withdrawCart(u.id, u.username)));
+    expect(results.map((r) => r.totalQuantity).sort()).toEqual([0, 2]);
+    const loser = users[results.findIndex((r) => !r.withdrawn)];
+    const winner = users[results.findIndex((r) => r.withdrawn)];
+    expect(await cartService.getCartItems(loser.id)).toMatchObject([{ quantity: 2, available: 0 }]);
+    const second = await cartService.addToCart(loser.id, coating, "plain", "1", 2);
+    const part = await cartService.withdrawCart(loser.id, loser.username);
+    expect(part.completed).toEqual([second.id]);
+    expect(part.errors).toHaveLength(1);
+    expect(await cartService.getCartItems(loser.id)).toMatchObject([{ powerKey: "0" }]);
+    const history = await cartService.getWithdrawals(winner.id);
+    expect(history).toMatchObject([{ totalPrice: 120, items: [{ quantity: 2 }] }]);
+    await cartService.deleteWithdrawal(winner.id, history[0].id);
+    expect(await cartService.getCartItems(loser.id)).toMatchObject([{ available: 2 }]);
+  } finally {
+    await prisma.cartItem.deleteMany({ where: { userId } });
+    await prisma.withdrawalItem.deleteMany({ where: { coating } });
+    await prisma.withdrawal.deleteMany({ where: { userId } });
+    await prisma.warehouseLensStock.deleteMany({ where: { coating } });
+    await prisma.user.deleteMany({ where: { id: userId } });
+  }
+});
+
+it("counts active bills across pages for only the requested branch and dates", async () => {
+  await prisma.bill.createMany({
+    data: Array.from({ length: 53 }, (_, i) => ({
+      branchId: i === 52 ? branchB.id : branchA.id,
+      customerId: i === 52 ? customerB.id : customerA.id,
+      billNumber: "bill-" + i,
+      status: i === 51 ? "Cancelled" : "Active",
+      totalAmount: 100,
+      pendingAmount: 100,
+      createdAt: new Date("2026-01-31T18:30:00Z"),
+    })),
+  });
+  await inBranch(branchA.id, async () => {
+    const read = (page: number, day: string) =>
+      getReportRows("pending", { page, limit: 50, startDate: day, endDate: day });
+    const first = await read(1, "2026-02-01");
+    const second = await read(2, "2026-02-01");
+    expect(first).toMatchObject({ total: 51, amount: 5100 });
+    expect(second.rows).toHaveLength(1);
+    expect(new Set([...first.rows, ...second.rows].map((r) => r.id)).size).toBe(51);
+    expect(await read(1, "2026-01-31")).toMatchObject({ total: 0, amount: 0 });
+  });
+});
+
+it("rolls back delivery without a matching bill, then settles only its own bill once", async () => {
+  await inBranch(branchA.id, async () => {
+    const customerId = customerA.id;
+    const order = await orderService.createOrder({ customerId, status: "Ready" });
+    const delivery = await prisma.delivery.create({
+      data: { branchId: branchA.id, orderId: order.id, customerId, status: "Ready" },
+    });
+    const items = [{ description: "Frame", quantity: 1, unitPrice: 100 }];
+    const unrelated = await billService.createBill({ customerId, items }, customerId);
+    const deliver = (amount: number) =>
+      orderService.updateOrderStatus(order.id, {
+        status: "Delivered",
+        collectPayment: amount,
+        paymentMode: "Cash",
+      });
+    await expect(deliver(100)).rejects.toThrow("matching active bill");
+    const create = () =>
+      billService.createBill({ customerId, items, orderId: order.id }, customerId);
+    const [a, b] = await Promise.all([create(), create()]);
+    expect(a.id).toBe(b.id);
+    await expect(deliver(101)).rejects.toThrow("pending");
+    expect((await prisma.delivery.findUniqueOrThrow({ where: { id: delivery.id } })).status).toBe(
+      "Ready"
+    );
+    expect((await orderService.listOrders({})).data[0]).toMatchObject({
+      status: "Ready",
+      billInfo: { pendingAmount: 100 },
+    });
+    await deliver(50);
+    const results = await Promise.allSettled([
+      orderService.collectOrderPayment(order.id, { collectPayment: 50, paymentMode: "Cash" }),
+      billService.collectBillPayment(a.id, 50, "Cash"),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(await prisma.payment.count({ where: { billId: a.id } })).toBe(2);
+    expect((await prisma.bill.findUniqueOrThrow({ where: { id: a.id } })).pendingAmount).toBe(0);
+    expect(
+      (await prisma.bill.findUniqueOrThrow({ where: { id: unrelated.id } })).pendingAmount
+    ).toBe(100);
+    expect(
+      (await prisma.customer.findUniqueOrThrow({ where: { id: customerId } })).pendingAmount
+    ).toBe(100);
+  });
+});
+
+it("keeps the bill, payment and customer in sync on changes and rejects a mismatched branch", async () => {
+  await inBranch(branchA.id, async () => {
+    const customerId = customerA.id;
+    const bill = await billService.createBill(
+      { customerId, items: [{ description: "test", quantity: 1, unitPrice: 90 }] },
+      customerId
+    );
+    const check = async (amount: number) => {
+      expect((await prisma.bill.findUniqueOrThrow({ where: { id: bill.id } })).pendingAmount).toBe(
+        amount
+      );
+      expect(
+        (await prisma.customer.findUniqueOrThrow({ where: { id: customerId } })).pendingAmount
+      ).toBe(amount);
+    };
+    await expect(
+      paymentService.createPayment({ customerId: customerB.id, billId: bill.id, amount: 20 })
+    ).rejects.toThrow();
+    const payment = await paymentService.createPayment({ customerId, billId: bill.id, amount: 40 });
+    await check(50);
+    await expect(paymentService.updatePayment(payment.id, { amount: 91 })).rejects.toThrow();
+    await check(50);
+    expect((await paymentService.updatePayment(payment.id, { amount: 65 })).amount).toBe(65);
+    await check(25);
+    await inBranch(branchB.id, async () => {
+      await expect(paymentService.deletePayment(payment.id)).rejects.toThrow();
+    });
+    await paymentService.deletePayment(payment.id);
+    await check(90);
+    expect(await prisma.payment.count()).toBe(0);
+  });
+});
+
+it("links checkout bills to orders even without a visit and rolls back excessive advances", async () => {
+  await inBranch(branchA.id, async () => {
+    const checkout = (amount: number) =>
+      executeTransaction({
+        customerId: customerA.id,
+        order: { status: "Ready" },
+        bill: { items: [{ description: "Test", quantity: 1, unitPrice: 100 }] },
+        payment: { amount, mode: "Cash" },
+      });
+    await expect(checkout(101)).rejects.toThrow("bill total");
+    expect(await prisma.order.count()).toBe(0);
+    const sale = await checkout(30);
+    const orderId = (sale.order as { id: string }).id;
+    expect(sale.bill).toMatchObject({ orderId, pendingAmount: 70 });
+    const result = await orderService.updateOrderStatus(orderId, {
+      status: "Delivered",
+      collectPayment: 70,
+      splits: [
+        { mode: "Cash", amount: 30 },
+        { mode: "UPI", amount: 40 },
+      ],
+    });
+    expect(result.payments).toHaveLength(2);
+    expect(result.bill?.pendingAmount).toBe(0);
   });
 });

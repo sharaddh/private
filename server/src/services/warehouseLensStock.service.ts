@@ -1,3 +1,4 @@
+import { warehouseTransaction } from "./warehouseTransaction";
 import { Prisma, prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { boundedListArgs, type ListPageParams } from "./listBounds";
@@ -87,23 +88,28 @@ export async function updateQuantity(
   powerKey: string,
   quantity: number
 ) {
-  const item = await LensStock.findUnique({ where: { id } });
-  if (!item) throw new AppError(404, "Lens stock not found");
+  return warehouseTransaction(async (tx) => {
+    const item = await tx.warehouseLensStock.findUnique({ where: { id } });
+    if (!item) throw new AppError(404, "Lens stock not found");
 
-  const q: Record<string, Record<string, number>> = (item.quantities as Record<
-    string,
-    Record<string, number>
-  >) || {};
-  if (!q[lensType]) q[lensType] = {};
-  q[lensType][powerKey] = Math.max(0, Math.floor(quantity));
+    const q: Record<string, Record<string, number>> = (item.quantities as Record<
+      string,
+      Record<string, number>
+    >) || {};
+    if (!q[lensType]) q[lensType] = {};
+    q[lensType][powerKey] = Math.max(0, Math.floor(quantity));
 
-  try {
-    const updated = await LensStock.update({ where: { id }, data: { quantities: q } });
-    return toMongoDoc(updated);
-  } catch (err) {
-    if (isNotFound(err)) throw new AppError(404, "Lens stock not found");
-    throw err;
-  }
+    try {
+      const updated = await tx.warehouseLensStock.update({
+        where: { id },
+        data: { quantities: q },
+      });
+      return toMongoDoc(updated);
+    } catch (err) {
+      if (isNotFound(err)) throw new AppError(404, "Lens stock not found");
+      throw err;
+    }
+  });
 }
 
 export async function bulkUpdateQuantities(
@@ -111,24 +117,29 @@ export async function bulkUpdateQuantities(
   lensType: "sph" | "cyl" | "compound",
   updates: Record<string, number>
 ) {
-  const item = await LensStock.findUnique({ where: { id } });
-  if (!item) throw new AppError(404, "Lens stock not found");
+  return warehouseTransaction(async (tx) => {
+    const item = await tx.warehouseLensStock.findUnique({ where: { id } });
+    if (!item) throw new AppError(404, "Lens stock not found");
 
-  const q: Record<string, Record<string, number>> = (item.quantities as Record<
-    string,
-    Record<string, number>
-  >) || {};
-  if (!q[lensType]) q[lensType] = {};
+    const q: Record<string, Record<string, number>> = (item.quantities as Record<
+      string,
+      Record<string, number>
+    >) || {};
+    if (!q[lensType]) q[lensType] = {};
 
-  for (const [key, qty] of Object.entries(updates)) {
-    q[lensType][key] = Math.max(0, Math.floor(qty));
-  }
+    for (const [key, qty] of Object.entries(updates)) {
+      q[lensType][key] = Math.max(0, Math.floor(qty));
+    }
 
-  try {
-    const updated = await LensStock.update({ where: { id }, data: { quantities: q } });
-    return toMongoDoc(updated);
-  } catch (err) {
-    if (isNotFound(err)) throw new AppError(404, "Lens stock not found");
-    throw err;
-  }
+    try {
+      const updated = await tx.warehouseLensStock.update({
+        where: { id },
+        data: { quantities: q },
+      });
+      return toMongoDoc(updated);
+    } catch (err) {
+      if (isNotFound(err)) throw new AppError(404, "Lens stock not found");
+      throw err;
+    }
+  });
 }

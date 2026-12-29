@@ -1,3 +1,5 @@
+import ListError from '../components/ListError';
+import { readScopedRows } from '../services/pages';
 import React, { useEffect, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
@@ -190,27 +192,35 @@ export default function CustomerDetail() {
     return bills.find((b: any) => b.visitId === selectedVisit._id) || null;
   }, [selectedVisit, bills]);
 
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!id) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setFailed(false);
+    setCustomer(null);
     Promise.all([
-      api.get<any>(`/api/customers/${id}`),
-      api.get<any[]>(`/api/visits?customerId=${id}`),
-      api.get<any[]>(`/api/prescriptions?customerId=${id}`),
-      api.get<any[]>(`/api/bills?customerId=${id}`),
-      api.get<any[]>(`/api/orders?customerId=${id}`),
-    ]).then(([c, v, p, b, o]) => {
-      if (c.success) {
+      api.get<any>('/api/customers/' + encodeURIComponent(id)),
+      ...['visits', 'prescriptions', 'bills', 'orders'].map((resource) =>
+        readScopedRows<any>('/api/' + resource, { customerId: id }, signal)
+      ),
+    ])
+      .then(([c, v, p, b, o]) => {
+        if (signal.aborted) return;
+        if (!c.success || !c.data) throw new Error();
         setCustomer(c.data);
         setEditForm(c.data);
-      }
-      if (v.success) setVisits(v.data || []);
-      if (p.success) setPrescriptions(p.data || []);
-      if (b.success)
-        setBills((b.data as any)?.data || ((Array.isArray(b.data) ? b.data : []) as any[]));
-      if (o.success)
-        setOrders((o.data as any)?.data || ((Array.isArray(o.data) ? o.data : []) as any[]));
-    });
-  }, [id]);
+        setVisits(v);
+        setPrescriptions(p);
+        setBills(b);
+        setOrders(o);
+      })
+      .catch(() => {
+        if (!signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [id, attempt]);
 
   useEffect(() => {
     const visitId = searchParams.get('visitId');
@@ -223,6 +233,7 @@ export default function CustomerDetail() {
     }
   }, [searchParams, visits]);
 
+  if (failed) return <ListError retry={() => setAttempt((n) => n + 1)} />;
   if (!customer) return <PageSkeleton page="customerdetail" />;
 
   function openEdit() {

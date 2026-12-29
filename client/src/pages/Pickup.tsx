@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api';
-import { orderService, billService } from '../services';
+import { readScopedRows } from '../services/pages';
+import { billService } from '../services';
 import ShineCard from '../components/ShineCard';
 import { useToast } from '../context/ToastContext';
 import { useTranslate } from '../context/TranslateContext';
@@ -76,9 +77,9 @@ export default function Pickup() {
   );
   const [billDiscount, setBillDiscount] = useState<number>(0);
   const [showConfirmDeliver, setShowConfirmDeliver] = useState<boolean>(false);
-  const [loadedFromUrl, setLoadedFromUrl] = useState<boolean>(false);
-  const [loadedCustomerFromUrl, setLoadedCustomerFromUrl] = useState<boolean>(false);
-
+  const request = useRef(0);
+  const [readyLoading, setReadyLoading] = useState(true);
+  const readyRequest = useRef(0);
   const billSubtotal = billItems.reduce((s, i) => s + i.qty * i.price, 0);
   const billTotal = Math.max(0, billSubtotal - billDiscount);
 
@@ -93,185 +94,140 @@ export default function Pickup() {
 
   useEffect(() => {
     fetchReadyOrders();
+    return () => {
+      readyRequest.current++;
+      request.current++;
+    };
   }, []);
-
   useEffect(() => {
-    if (orderIdFromUrl && !selectedOrder && !loadedFromUrl) {
-      setLoadedFromUrl(true);
-      const match = readyOrders.find((o) => o._id === orderIdFromUrl);
-      if (match) {
-        pickReadyOrder(match);
-      } else {
-        loadOrderById(orderIdFromUrl);
-      }
-    }
-  }, [readyOrders, orderIdFromUrl]);
-
-  useEffect(() => {
-    if (customerIdFromUrl && !selectedCustomer && !loadedCustomerFromUrl) {
-      setLoadedCustomerFromUrl(true);
-      loadCustomerById(customerIdFromUrl);
-    }
-  }, [customerIdFromUrl]);
-
-  async function loadCustomerById(customerId: string) {
-    setIsLoading(true);
-    try {
-      const res = await api.get<Customer>('/api/customers/' + customerId);
-      if (res.success && res.data) {
-        const c = res.data;
-        setPhone(c.mobile || '');
-        await selectCustomer(c);
-      } else {
-        setMessage(uiT('No customer found', 'कोई ग्राहक नहीं मिला'));
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }
+    if (orderIdFromUrl) loadOrderById(orderIdFromUrl);
+    else if (customerIdFromUrl) loadSelection(customerIdFromUrl);
+  }, [orderIdFromUrl, customerIdFromUrl]);
 
   async function fetchReadyOrders() {
-    setIsLoading(true);
+    const version = ++readyRequest.current;
+    setReadyLoading(true);
     try {
-      const res = await orderService.list<Order[]>();
-      if (res.success) {
-        setReadyOrders(
-          ((res.data as any)?.data || ((Array.isArray(res.data) ? res.data : []) as any[])).filter(
-            (o: any) => o.status === 'Ready'
+      const rows = await readScopedRows<Order>('/api/orders', { status: 'Ready' });
+      if (readyRequest.current === version) setReadyOrders(rows);
+    } catch {
+      if (readyRequest.current === version) {
+        setReadyOrders([]);
+        setMessage(
+          uiT(
+            'Could not load ready orders. Refresh to retry.',
+            'तैयार ऑर्डर लोड नहीं हुए। फिर प्रयास करें।'
           )
         );
       }
     } finally {
-      setIsLoading(false);
+      if (readyRequest.current === version) setReadyLoading(false);
     }
   }
 
-  async function loadOrderById(orderId: string) {
-    setIsLoading(true);
-    try {
-      const res = await api.get<Order>('/api/orders/' + orderId);
-      if (res.success && res.data) {
-        const o = res.data as any;
-        const custRes = await api.get<Customer>(
-          '/api/customers/' + (typeof o.customerId === 'object' ? o.customerId._id : o.customerId)
-        );
-        if (custRes.success && custRes.data) {
-          const c = custRes.data;
-          setSelectedCustomer(c);
-          setPhone(c.mobile || '');
-          const [ordersRes, billsRes] = await Promise.all([
-            api.get<Order[]>('/api/orders?customerId=' + c._id),
-            billService.list<Bill[]>(),
-          ]);
-          if (ordersRes.success)
-            setOrders(
-              (
-                (ordersRes.data as any)?.data ||
-                ((Array.isArray(ordersRes.data) ? ordersRes.data : []) as any[])
-              ).filter((o2: any) => o2.status === 'Ready')
-            );
-          let custBills: Bill[] = [];
-          if (billsRes.success) {
-            custBills = (
-              (billsRes.data as any)?.data ||
-              ((Array.isArray(billsRes.data) ? billsRes.data : []) as Bill[])
-            ).filter((b: Bill) => {
-              const cid = typeof b.customerId === 'object' ? b.customerId?._id : b.customerId;
-              return cid === c._id;
-            });
-            setBills(custBills);
-          }
-          setSelectedOrder(o);
-          await syncBillForOrder(o, custBills);
-        }
-      }
-    } finally {
-      setIsLoading(false);
-    }
+  function resetSelection() {
+    request.current++;
+    setSelectedCustomer(null);
+    setSelectedOrder(null);
+    setCustomers([]);
+    setOrders([]);
+    setBills([]);
+    setBill(null);
+    setMessage('');
+    setShowCreateBill(false);
+    setShowConfirmDeliver(false);
+    setIsLoading(false);
   }
 
   async function searchCustomer() {
     const num = phone.replace(/\D/g, '');
     if (num.length < 3) return;
+    resetSelection();
+    const version = request.current;
     setIsLoading(true);
     try {
-      const res = await api.get<Customer[]>('/api/customers?phone=' + encodeURIComponent(num));
-      const custList = ((res.data as any)?.data || res.data || []) as Customer[];
-      if (res.success && custList.length > 0) {
-        setCustomers(custList);
-        setMessage('');
-      } else {
-        setCustomers([]);
+      const res = await api.get<{ data: Customer[] }>(
+        '/api/customers?phone=' + encodeURIComponent(num)
+      );
+      if (version !== request.current) return;
+      if (!res.success || !res.data) throw new Error();
+      setCustomers(res.data.data);
+      if (!res.data.data.length)
         setMessage(uiT('No customer found with this number', 'इस नंबर से कोई ग्राहक नहीं मिला'));
-      }
+    } catch {
+      if (version === request.current)
+        setMessage(uiT('Search failed. Try again.', 'खोज विफल। फिर प्रयास करें।'));
     } finally {
-      setIsLoading(false);
-      setSelectedCustomer(null);
-      setOrders([]);
-      setSelectedOrder(null);
-      setBill(null);
+      if (version === request.current) setIsLoading(false);
     }
   }
 
-  async function pickReadyOrder(o: Order) {
-    const mobile =
-      o.customer?.mobile || (typeof o.customerId === 'object' ? o.customerId?.mobile : '');
-    if (!mobile) return;
-    setPhone(mobile);
+  function loadOrderById(id: string) {
+    return loadSelection(undefined, id);
+  }
+  function pickReadyOrder(order: Order) {
+    return loadOrderById(order._id);
+  }
+  function selectCustomer(customer: Customer) {
+    return loadSelection(customer._id);
+  }
+
+  async function loadSelection(customerId?: string, orderId?: string) {
+    resetSelection();
+    const version = request.current;
     setIsLoading(true);
     try {
-      const res = await api.get<Customer[]>('/api/customers?phone=' + encodeURIComponent(mobile));
-      const custList = ((res.data as any)?.data || res.data || []) as Customer[];
-      if (res.success && custList.length > 0) {
-        setCustomers(custList);
-        // A mobile number can be shared by several customers. Never assume the
-        // first match: use the order's own customerId so the person who placed
-        // this exact order (and their bills) is selected.
-        const orderCustId =
-          typeof o.customerId === 'object'
-            ? (o.customerId as { _id?: string })?._id
-            : (o.customerId as string | undefined);
-        const c = custList.find((x) => x._id === orderCustId) || custList[0];
-        setSelectedCustomer(c);
-        const [ordersRes, billsRes] = await Promise.all([
-          api.get<Order[]>('/api/orders?customerId=' + c._id),
-          billService.list<Bill[]>(),
-        ]);
-        if (ordersRes.success)
-          setOrders(
-            (
-              (ordersRes.data as any)?.data ||
-              ((Array.isArray(ordersRes.data) ? ordersRes.data : []) as any[])
-            ).filter((o2: any) => o2.status === 'Ready')
-          );
-        let custBills: Bill[] = [];
-        if (billsRes.success) {
-          custBills = (
-            (billsRes.data as any)?.data ||
-            ((Array.isArray(billsRes.data) ? billsRes.data : []) as Bill[])
-          ).filter((b: Bill) => {
-            const cid = typeof b.customerId === 'object' ? b.customerId?._id : b.customerId;
-            return cid === c._id;
-          });
-          setBills(custBills);
-        }
-        setSelectedOrder(o);
-        await syncBillForOrder(o, custBills);
+      let order: Order | undefined;
+      if (orderId) {
+        const res = await api.get<Order>('/api/orders/' + encodeURIComponent(orderId));
+        if (!res.success || !res.data || !['Ready', 'Delivered'].includes(res.data.status))
+          throw new Error();
+        order = res.data;
+        customerId =
+          typeof order.customerId === 'object' ? order.customerId?._id : order.customerId;
       }
+      if (!customerId || version !== request.current) throw new Error();
+      const [customer, ready, rows] = await Promise.all([
+        api.get<Customer>('/api/customers/' + encodeURIComponent(customerId)),
+        readScopedRows<Order>('/api/orders', { customerId, status: 'Ready' }),
+        readScopedRows<Bill>('/api/bills', { customerId }),
+      ]);
+      if (version !== request.current) return;
+      if (!customer.success || !customer.data || customer.data._id !== customerId)
+        throw new Error();
+      const active = rows.filter(
+        (b) =>
+          b.status === 'Active' &&
+          (typeof b.customerId === 'object' ? b.customerId?._id : b.customerId) === customerId
+      );
+      setSelectedCustomer(customer.data);
+      setPhone(customer.data.mobile || '');
+      setOrders(ready);
+      setBills(active);
+      if (order) selectOrder(order, active);
+      else if (!ready.length)
+        setMessage(uiT('No orders ready for pickup', 'पिकअप के लिए कोई ऑर्डर तैयार नहीं'));
+    } catch {
+      if (version === request.current)
+        setMessage(
+          uiT(
+            'Could not load this pickup. Check the order and try again.',
+            'पिकअप लोड नहीं हुआ। ऑर्डर जाँच कर फिर प्रयास करें।'
+          )
+        );
     } finally {
-      setIsLoading(false);
+      if (version === request.current) setIsLoading(false);
     }
   }
 
-  async function syncBillForOrder(o: Order, custBills?: Bill[]): Promise<Bill | null> {
-    const targetId = o.visitId || o._id;
-    const pool = custBills || bills;
+  function selectOrder(o: Order, pool = bills) {
+    setSelectedOrder(o);
+    setMessage('');
+    setShowCreateBill(false);
+    setSplits(singleRow());
     const b =
-      pool.find((b) => b.visitId === targetId) ||
-      pool.find((b) => b.visitId === o._id) ||
-      // The order list embeds the matching bill as `billInfo`; trust that id
-      // even if the visitId linkage drifted.
-      ((o as any).billInfo?._id ? pool.find((b) => b._id === (o as any).billInfo._id) : null) ||
+      pool.find((b) => b.orderId === o._id) ??
+      pool.find((b) => !b.orderId && b.visitId === (o.visitId || o._id)) ??
       null;
     setBill(b);
     if (!b) {
@@ -303,84 +259,7 @@ export default function Pickup() {
     } else {
       setSplits(singleRow('Cash', b.pendingAmount > 0 ? b.pendingAmount : 0));
     }
-    return b;
   }
-
-  async function selectCustomer(c: Customer) {
-    setSelectedCustomer(c);
-    setShowCreateBill(false);
-    setIsLoading(true);
-    try {
-      const [ordersRes, billsRes] = await Promise.all([
-        api.get<Order[]>('/api/orders?customerId=' + c._id),
-        billService.list<Bill[]>(),
-      ]);
-      if (ordersRes.success) {
-        const pending = (
-          (ordersRes.data as any)?.data ||
-          ((Array.isArray(ordersRes.data) ? ordersRes.data : []) as any[])
-        ).filter((o: any) => o.status === 'Ready');
-        setOrders(pending);
-        if (pending.length === 0)
-          setMessage(uiT('No orders ready for pickup', 'पिकअप के लिए कोई ऑर्डर तैयार नहीं'));
-      }
-      if (billsRes.success) {
-        const custBills = (
-          (billsRes.data as any)?.data ||
-          ((Array.isArray(billsRes.data) ? billsRes.data : []) as Bill[])
-        )
-          .filter((b: Bill) => {
-            const cid = typeof b.customerId === 'object' ? b.customerId?._id : b.customerId;
-            return cid === c._id;
-          })
-          .sort(
-            (a: Bill, b: Bill) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          );
-        setBills(custBills);
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  async function selectOrder(o: Order) {
-    setSelectedOrder(o);
-    setMessage('');
-    setShowCreateBill(false);
-    const b = await syncBillForOrder(o);
-    if (b) {
-      setSplits(singleRow('Cash', b.pendingAmount > 0 ? b.pendingAmount : 0));
-      setBill(b);
-    } else {
-      setBill(null);
-      const items: { description: string; qty: number; price: number }[] = [];
-      if ((o as any).frame)
-        items.push({
-          description: (o as any).frameBrand
-            ? `${(o as any).frame} (${o.frameBrand})`
-            : (o as any).frame,
-          qty: 1,
-          price: (o as any).framePrice || 0,
-        });
-      if (o.lensBrand)
-        items.push({
-          description: o.lensBrand ? `${o.lensBrand} ${o.lensType || ''}` : o.lensBrand,
-          qty: 1,
-          price: (o as any).lensPrice || 0,
-        });
-      if (o.coating)
-        items.push({ description: o.coating, qty: 1, price: (o as any).coatingPrice || 0 });
-      if ((o as any).accessories?.length) {
-        (o as any).accessories.forEach((a: string) =>
-          items.push({ description: a, qty: 1, price: 0 })
-        );
-      }
-      if (items.length === 0) items.push({ description: '', qty: 1, price: 0 });
-      setBillItems(items);
-      setBillDiscount(0);
-    }
-  }
-
   function addBillItem() {
     setBillItems([...billItems, { description: '', qty: 1, price: 0 }]);
   }
@@ -407,7 +286,8 @@ export default function Pickup() {
     }
     const res = await billService.createWithItems({
       customerId: selectedCustomer._id,
-      visitId: selectedOrder.visitId || selectedOrder._id,
+      visitId: selectedOrder.visitId,
+      orderId: selectedOrder._id,
       items: items.map((i) => ({
         description: i.description,
         quantity: i.qty,
@@ -422,17 +302,7 @@ export default function Pickup() {
       setSplits(singleRow('Cash', res.data!.pendingAmount || 0));
       setShowCreateBill(false);
       setMessage(`✓ ${uiT('Bill created', 'बिल बनाया गया')} ${uiT('successfully', 'सफलतापूर्वक')}`);
-      const billsRes = await billService.list<Bill[]>();
-      if (billsRes.success)
-        setBills(
-          (
-            (billsRes.data as any)?.data ||
-            ((Array.isArray(billsRes.data) ? billsRes.data : []) as Bill[])
-          ).filter((b: Bill) => {
-            const cid = typeof b.customerId === 'object' ? b.customerId?._id : b.customerId;
-            return cid === selectedCustomer._id;
-          })
-        );
+      setBills((prev) => [res.data!, ...prev.filter((b) => b._id !== res.data!._id)]);
       globalToast.success(uiT('Bill created', 'बिल बनाया गया'));
     } else {
       setMessage(res.message || uiT('Failed to create bill', 'बिल बनाने में विफल'));
@@ -494,9 +364,7 @@ export default function Pickup() {
       const res = await api.patch(`/api/orders/${selectedOrder._id}/status`, payload);
       if (res.success) {
         setMessage(`✓ ${uiT('Order delivered successfully!', 'ऑर्डर सफलतापूर्वक डिलीवर हुआ!')}`);
-        globalToast.success(
-          uiT('Order delivered — notification sent', 'ऑर्डर डिलीवर हुआ — सूचना भेजी गई')
-        );
+        globalToast.success(uiT('Order delivered', 'ऑर्डर डिलीवर हुआ'));
         fetchReadyOrders();
         selectCustomer(selectedCustomer!);
         setSelectedOrder(null);
@@ -625,6 +493,7 @@ export default function Pickup() {
                     aria-label={uiT('Search by mobile number', 'मोबाइल नंबर से खोजें')}
                     value={phone}
                     onChange={(e) => {
+                      resetSelection();
                       setPhone(e.target.value);
                       setMessage('');
                     }}
@@ -662,7 +531,7 @@ export default function Pickup() {
                   </p>
                 </div>
                 <div className="space-y-2 max-h-[55vh] overflow-y-auto scrollbar-none pr-1">
-                  {isLoading && readyOrders.length === 0 ? (
+                  {readyLoading && readyOrders.length === 0 ? (
                     <ListLoading />
                   ) : readyOrders.length > 0 ? (
                     readyOrders.map(renderReadyCard)
@@ -703,11 +572,7 @@ export default function Pickup() {
                     </div>
                     <button
                       onClick={() => {
-                        setSelectedCustomer(null);
-                        setCustomers([]);
-                        setOrders([]);
-                        setSelectedOrder(null);
-                        setBill(null);
+                        resetSelection();
                       }}
                       aria-label={uiT('Change customer', 'ग्राहक बदलें')}
                       className="text-sm text-th-secondary hover:text-th-text flex-shrink-0"

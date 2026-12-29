@@ -1,11 +1,11 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { useApi, useDashboard } from '../hooks';
 import PageSkeleton from '../components/PageSkeleton';
 import ShineCard from '../components/ShineCard';
 import AnimatedCounter from '../components/AnimatedCounter';
-import CameraScanner from '../components/CameraScanner';
+
 import {
   SalesTrendChart,
   OrderStatusDonut,
@@ -459,6 +459,7 @@ function AutoGrowTextarea({
   );
 }
 
+const CameraScanner = lazy(() => import('../components/CameraScanner'));
 export default function Dashboard() {
   const { dashboard, loading, refetch } = useDashboard();
   const { data: todosData, refetch: refetchTodos } = useApi<Todo[]>(
@@ -2191,13 +2192,21 @@ export default function Dashboard() {
             >
               <X className="w-4 h-4" />
             </button>
-            <CameraScanner
-              onScan={(code) => {
-                setShowScanner(false);
-                navigate(`/inventory/scan/${encodeURIComponent(code)}`);
-              }}
-              onClose={() => setShowScanner(false)}
-            />
+            <Suspense
+              fallback={
+                <div className="p-5 text-center text-white" role="status">
+                  {uiT('Loading scanner…', 'स्कैनर लोड हो रहा है…')}
+                </div>
+              }
+            >
+              <CameraScanner
+                onScan={(code) => {
+                  setShowScanner(false);
+                  navigate(`/inventory/scan/${encodeURIComponent(code)}`);
+                }}
+                onClose={() => setShowScanner(false)}
+              />
+            </Suspense>
           </div>
         </div>
       )}

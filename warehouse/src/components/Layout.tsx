@@ -86,7 +86,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Sidebar */}
       <aside
-        className={`${sidebarOpen ? 'w-60' : 'w-[72px]'} bg-th-surface border-r border-th-border flex flex-col transition-all duration-300 fixed lg:relative z-30 h-full ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+        className={`${sidebarOpen ? 'w-60' : 'w-[72px]'} bg-th-surface border-r border-th-border flex flex-col transition-all duration-300 fixed lg:relative z-30 h-full lg:visible ${mobileOpen ? 'translate-x-0' : 'invisible -translate-x-full lg:translate-x-0'}`}
       >
         {/* Logo */}
         <div className="h-16 flex items-center justify-between px-4 border-b border-th-border">
@@ -104,6 +104,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             )}
           </div>
           <button
+            aria-label="Collapse menu"
             onClick={() => {
               setSidebarOpen(false);
               setMobileOpen(false);
@@ -113,14 +114,16 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <ChevronLeft size={16} />
           </button>
           <button
+            aria-label="Expand menu"
             onClick={() => setSidebarOpen(true)}
             className={`p-1.5 hover:bg-th-hover rounded-lg text-th-muted ${sidebarOpen ? 'hidden' : 'hidden lg:block'}`}
           >
             <Menu size={16} />
           </button>
           <button
+            aria-label="Close menu"
             onClick={() => setMobileOpen(false)}
-            className="p-1.5 hover:bg-th-hover rounded-lg text-th-muted lg:hidden"
+            className="p-3.5 hover:bg-th-hover rounded-lg text-th-muted lg:hidden"
           >
             <X size={16} />
           </button>
@@ -135,6 +138,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.path}
                 to={item.path}
+                aria-label={item.label}
+                aria-current={isActive(item.path) ? 'page' : undefined}
                 onClick={() => setMobileOpen(false)}
                 className={`flex items-center gap-3 px-3 py-2.5 rounded-pill transition-all duration-200 group text-nav ${
                   active
@@ -187,6 +192,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             </div>
           )}
           <button
+            aria-label={dark ? 'Light Mode' : 'Dark Mode'}
             onClick={toggle}
             className="flex items-center gap-3 px-3 py-2.5 rounded-pill text-th-secondary hover:text-th-text hover:bg-th-hover w-full transition-all text-nav"
           >
@@ -194,6 +200,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             {sidebarOpen && <span>{dark ? 'Light Mode' : 'Dark Mode'}</span>}
           </button>
           <button
+            aria-label="Logout"
             onClick={handleLogout}
             className="flex items-center gap-3 px-3 py-2.5 rounded-pill text-th-secondary hover:text-negative hover:bg-negative/10 w-full transition-all text-nav"
           >
@@ -212,12 +219,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         >
           <div className="flex items-center gap-3">
             <button
+              aria-label="Open menu"
+              aria-expanded={mobileOpen}
               onClick={() => setMobileOpen(true)}
-              className="p-2 hover:bg-th-hover rounded-lg lg:hidden"
+              className="p-3 hover:bg-th-hover rounded-lg lg:hidden"
             >
               <Menu size={20} className="text-th-text" />
             </button>
             <button
+              aria-label="Expand menu"
               onClick={() => setSidebarOpen(true)}
               className="p-2 hover:bg-th-hover rounded-lg hidden lg:flex"
             >
@@ -255,7 +265,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             const Icon = item.icon;
             const active = isActive(item.path);
             return (
-              <Link key={item.path} to={item.path} className={`nav-link ${active ? 'active' : ''}`}>
+              <Link
+                key={item.path}
+                to={item.path}
+                aria-label={item.label}
+                aria-current={isActive(item.path) ? 'page' : undefined}
+                className={`nav-link ${active ? 'active' : ''}`}
+              >
                 <div
                   className="nav-link-icon relative"
                   {...(item.path === '/cart' ? { 'data-cart-icon': '' } : {})}

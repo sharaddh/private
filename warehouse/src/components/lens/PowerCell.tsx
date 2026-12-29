@@ -19,6 +19,7 @@ export default function PowerCell({ power, quantity, onIncrement, onDecrement }:
       <div className="flex gap-1">
         <button
           type="button"
+          aria-label={`Subtract from stock for ${power}`}
           onClick={() => onDecrement(power)}
           className="w-6 h-6 rounded-full bg-negative/20 text-negative flex items-center justify-center text-small-bold hover:bg-negative/30 transition-colors"
         >
@@ -26,6 +27,7 @@ export default function PowerCell({ power, quantity, onIncrement, onDecrement }:
         </button>
         <button
           type="button"
+          aria-label={`Add to stock for ${power}`}
           onClick={() => onIncrement(power)}
           className="w-6 h-6 rounded-full bg-primary-500/20 text-primary-500 flex items-center justify-center text-small-bold hover:bg-primary-500/30 transition-colors"
         >

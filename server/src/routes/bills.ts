@@ -3,7 +3,7 @@ import { authenticate } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { audit } from "../middleware/audit";
 import { asyncHandler } from "../middleware/asyncHandler";
-import { cacheRoute, invalidateCache } from "../middleware/cache";
+import { invalidateCache } from "../middleware/cache";
 import {
   createBillSchema,
   updateBillSchema,
@@ -13,7 +13,7 @@ import * as billController from "../controllers/billController";
 
 const router = Router();
 
-router.get("/", authenticate, cacheRoute(30), asyncHandler(billController.list));
+router.get("/", authenticate, asyncHandler(billController.list));
 
 router.post(
   "/",
