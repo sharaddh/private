@@ -34,7 +34,7 @@ import { useAuth } from '../context/AuthContext';
 
 interface WithdrawalRecord {
   _id: string;
-  user: string;
+  itemCount?: number;
   username: string;
   items: { coating: string; lensType: string; powerKey: string; quantity: number }[];
   totalQuantity: number;
@@ -64,7 +64,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     api
-      .get<Stats>('/api/warehouse/inventory/stats')
+      .get<Stats>('/api/warehouse/inventory/stats?view=summary')
       .then((res) => {
         if (res.success && res.data) {
           const d = res.data;
@@ -88,6 +88,18 @@ export default function Dashboard() {
     );
   }
 
+  if (!stats)
+    return (
+      <div role="alert" className="p-6 text-center">
+        <p>Could not load warehouse totals.</p>
+        <button
+          className="mt-3 rounded-lg px-4 py-2 bg-th-elevated"
+          onClick={() => window.location.reload()}
+        >
+          Retry
+        </button>
+      </div>
+    );
   const recent = stats?.recentWithdrawals || [];
   const lowStockCount = stats?.lowStock || 0;
   const firstName = (user?.name || user?.username || 'User').split(' ')[0];
@@ -114,7 +126,7 @@ export default function Dashboard() {
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="px-3 py-1.5 rounded-pill bg-th-elevated text-small font-bold text-th-secondary hidden sm:inline-flex">
+          <span className="px-3 py-1.5 rounded-md bg-th-elevated text-small font-bold text-th-secondary hidden sm:inline-flex">
             <span className="inline-flex items-center gap-1.5">
               <TrendingUp size={14} className="text-emerald-500" />{' '}
               {fmtPairs(stats?.totalLensStock || 0)} in stock
@@ -223,6 +235,8 @@ export default function Dashboard() {
           />
           <div className="space-y-1">
             {recent.map((rec, idx) => {
+              const items = rec.items ?? [];
+              const itemCount = rec.itemCount ?? items.length;
               const isDue = rec.paid === false;
               return (
                 <div
@@ -254,18 +268,18 @@ export default function Dashboard() {
                         {formatCurrency(rec.totalPrice ?? 0)}
                       </p>
                       {isDue ? (
-                        <span className="px-1.5 py-0.5 rounded-pill bg-amber-500/15 text-amber-500 text-micro font-bold inline-block mt-0.5">
+                        <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-500 text-micro font-bold inline-block mt-0.5">
                           Due
                         </span>
                       ) : (
-                        <span className="px-1.5 py-0.5 rounded-pill bg-emerald-500/15 text-emerald-500 text-micro font-bold inline-block mt-0.5">
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500 text-micro font-bold inline-block mt-0.5">
                           Paid
                         </span>
                       )}
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1 mt-2 pl-12">
-                    {rec.items.slice(0, 4).map((it, idx) => (
+                    {items.slice(0, 4).map((it, idx) => (
                       <span
                         key={idx}
                         className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-micro font-medium ${powerChipClass(it.powerKey)}`}
@@ -277,8 +291,8 @@ export default function Dashboard() {
                         {fmtPairs(it.quantity)}
                       </span>
                     ))}
-                    {rec.items.length > 4 && (
-                      <span className="text-micro text-th-muted">+{rec.items.length - 4} more</span>
+                    {itemCount > 4 && (
+                      <span className="text-micro text-th-muted">+{itemCount - 4} more</span>
                     )}
                   </div>
                 </div>

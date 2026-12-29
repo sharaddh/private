@@ -8,7 +8,7 @@ class DashboardService extends ApiService {
   }
 
   async getData(): Promise<ApiResponse<DashboardData>> {
-    return api.get<DashboardData>(`${this.basePath}/stats`);
+    return api.get<DashboardData>(`${this.basePath}/stats?view=summary`);
   }
 }
 

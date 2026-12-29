@@ -3,7 +3,6 @@ import { authenticate } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { audit } from "../middleware/audit";
 import { asyncHandler } from "../middleware/asyncHandler";
-import { invalidateCache } from "../middleware/cache";
 import {
   createBillSchema,
   updateBillSchema,
@@ -20,11 +19,7 @@ router.post(
   authenticate,
   audit,
   validate(createBillSchema, "body"),
-  asyncHandler(async (req, res) => {
-    await billController.create(req, res);
-    await invalidateCache("/api/bills");
-    await invalidateCache("/api/dashboard");
-  })
+  asyncHandler(billController.create)
 );
 
 router.get("/:id", authenticate, asyncHandler(billController.getById));
@@ -34,11 +29,7 @@ router.post(
   authenticate,
   audit,
   validate(collectPaymentSchema, "body"),
-  asyncHandler(async (req, res) => {
-    await billController.collectPayment(req, res);
-    await invalidateCache("/api/bills");
-    await invalidateCache("/api/dashboard");
-  })
+  asyncHandler(billController.collectPayment)
 );
 
 router.put(
@@ -46,22 +37,9 @@ router.put(
   authenticate,
   audit,
   validate(updateBillSchema, "body"),
-  asyncHandler(async (req, res) => {
-    await billController.update(req, res);
-    await invalidateCache("/api/bills");
-    await invalidateCache("/api/dashboard");
-  })
+  asyncHandler(billController.update)
 );
 
-router.delete(
-  "/:id",
-  authenticate,
-  audit,
-  asyncHandler(async (req, res) => {
-    await billController.remove(req, res);
-    await invalidateCache("/api/bills");
-    await invalidateCache("/api/dashboard");
-  })
-);
+router.delete("/:id", authenticate, audit, asyncHandler(billController.remove));
 
 export default router;

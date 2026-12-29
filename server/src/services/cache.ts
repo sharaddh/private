@@ -231,6 +231,37 @@ export async function cacheGetOrSet<T>(
   }
 }
 
+// A single mutation may touch many lists. Scan once, deleting only the affected
+// branch's route keys in small batches instead of scanning all Redis keys per list.
+export async function evictBranchResponses(branchId: string, paths: readonly string[]) {
+  if (!isConnected() || !paths.length) return;
+  const redis = client!;
+  const marker = ":" + branchId + ":";
+  const match = /^[a-zA-Z0-9_-]+$/.test(branchId)
+    ? prefixed("*" + marker + "/api/*")
+    : prefixed("*:/api/*");
+  let cursor = "0";
+  try {
+    do {
+      const [next, keys] = await redis.scan(cursor, "MATCH", match, "COUNT", SCAN_COUNT);
+      cursor = next;
+      const selected = keys.filter((key) => {
+        const pos = key.indexOf(":/api/");
+        if (pos < 0 || !key.slice(0, pos + 1).endsWith(marker)) return false;
+        const path = key.slice(pos + 1);
+        return paths.some((prefix) => path.startsWith(prefix));
+      });
+      if (selected.length) {
+        const pipeline = redis.pipeline();
+        for (const key of selected) pipeline.del(key);
+        await pipeline.exec();
+      }
+    } while (cursor !== "0");
+  } catch {
+    recordCacheMetric("ERROR", "del");
+  }
+}
+
 export async function cacheDel(pattern: string): Promise<void> {
   if (!isConnected()) return;
   try {

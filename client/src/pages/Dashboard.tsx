@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, useCallback, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { useApi, useDashboard } from '../hooks';
+import ListError from '../components/ListError';
 import PageSkeleton from '../components/PageSkeleton';
 import ShineCard from '../components/ShineCard';
 import AnimatedCounter from '../components/AnimatedCounter';
@@ -663,7 +664,7 @@ export default function Dashboard() {
   }, [showScanner]);
 
   if (loading && !hasDataOnce) return <PageSkeleton page="dashboard" />;
-  if (!dashboard) return null;
+  if (!dashboard) return <ListError retry={refetch} />;
 
   const hour = now.getHours();
   const greeting =
@@ -687,6 +688,15 @@ export default function Dashboard() {
   const activeTodos = todos.filter((t) => !t.done);
   const doneTodos = todos.filter((t) => t.done);
 
+  const pendingCount = d.pendingPayments ?? d.pendingBills.length;
+  const dueToday = d.dueToday ?? d.todayDeliveries.length;
+  const draftCount =
+    d.orderStatusCounts?.find((o) => o.status === 'Draft')?.count ?? d.incompleteOrders.length;
+  const pendingOrderCount =
+    d.orderStatusCounts
+      ?.filter((o) => o.status !== 'Delivered' && o.status !== 'Cancelled')
+      .reduce((n, o) => n + o.count, 0) ?? d.pendingDeliveries.length;
+  const outstanding = d.pendingAmount?.toLocaleString('en-IN') ?? '—';
   const draftOrders = d.incompleteOrders.filter((o) => o.status === 'Draft');
 
   const totalStock = (ss: { shop?: number; warehouse?: number } | null | undefined) =>
@@ -799,7 +809,7 @@ export default function Dashboard() {
       {
         key: 'pending',
         label: uiT('Pending', 'बाकी'),
-        value: (d.pendingPayments || 0).toLocaleString(),
+        value: outstanding,
         icon: Receipt,
         accent: '#ef4444',
         from: 'from-[#f87171]',
@@ -807,7 +817,7 @@ export default function Dashboard() {
         glow: 'shadow-[#ef4444]/20',
         onClick: () => navigate('/bills'),
         aria: 'Pending payments',
-        hint: `${d.pendingBills.length || 0} ${uiT('bills to collect', 'बिल वसूलने हैं')}`,
+        hint: `${pendingCount} ${uiT('bills to collect', 'बिल वसूलने हैं')}`,
       },
     ];
 
@@ -845,7 +855,7 @@ export default function Dashboard() {
               ? 'NEW'
               : `${trendNum >= 0 ? '+' : ''}${Number.isInteger(trendNum) ? trendNum : trendNum.toFixed(1)}%`}
             <span className="opacity-60 font-semibold hidden sm:inline">
-              {uiT('vs last week', 'पिछले सप्ताह')}
+              {uiT('vs last month', 'पिछले महीने से')}
             </span>
           </span>
         </div>
@@ -1009,11 +1019,11 @@ export default function Dashboard() {
           subtitle={d.weekOrders ? `${d.weekOrders} ${uiT('this week', 'इस सप्ताह')}` : undefined}
         />
         <MetricCard
-          label={uiT('Pending Bill Amount', 'लंबित बिल राशि')}
-          value={d.pendingBills.length}
+          label={uiT('Pending Bills', 'लंबित बिल')}
+          value={pendingCount}
           icon={Receipt}
           color="#ef4444"
-          subtitle={`₹${(d.pendingPayments || 0).toLocaleString()} due`}
+          subtitle={`₹${outstanding} due`}
         />
         <MetricCard
           label={uiT('Ready for Pickup', 'पिकअप के लिए तैयार')}
@@ -1149,11 +1159,11 @@ export default function Dashboard() {
       onClick?: () => void;
     }
     const items: AlertItem[] = [];
-    if (d.pendingBills.length > 0)
+    if (pendingCount > 0)
       items.push({
         icon: AlertCircle,
-        label: uiT('Pending Bill Amount', 'लंबित बिल राशि'),
-        value: d.pendingBills.length,
+        label: uiT('Pending Bills', 'लंबित बिल'),
+        value: pendingCount,
         color: 'red',
         action: () => navigate('/bills'),
         actionLabel: uiT('Collect', 'वसूलें'),
@@ -1173,16 +1183,16 @@ export default function Dashboard() {
       items.push({
         icon: FileText,
         label: uiT('Draft Orders', 'ड्राफ्ट ऑर्डर'),
-        value: draftOrders.length,
+        value: draftCount,
         color: 'yellow',
         action: undefined,
         onClick: undefined,
       });
-    if (d.todayDeliveries.length > 0)
+    if (dueToday > 0)
       items.push({
         icon: Truck,
         label: uiT("Today's Deliveries", 'आज की डिलीवरी'),
-        value: d.todayDeliveries.length,
+        value: dueToday,
         color: 'blue',
         action: () => navigate('/delivery'),
         actionLabel: 'Deliver',
@@ -1580,8 +1590,8 @@ export default function Dashboard() {
     <div className="bg-th-surface rounded-xl overflow-hidden shadow-lg flex flex-col h-full">
       <div className="px-3 sm:px-5 py-3 sm:py-4 border-b border-th-card">
         <SectionHeader
-          title={uiT('Pending Bill Amount', 'लंबित बिल राशि')}
-          count={d.pendingBills.length}
+          title={uiT('Pending Bills', 'लंबित बिल')}
+          count={pendingCount}
           action={() => navigate('/bills')}
           actionLabel={uiT('View all', 'सभी देखें')}
         />
@@ -1704,7 +1714,7 @@ export default function Dashboard() {
             </div>
             <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
               <span className="text-[14px] sm:text-[17px] font-bold text-th-text whitespace-nowrap">
-                ₹{(o.billInfo?.totalAmount ?? 0).toLocaleString()}
+                {o.billInfo ? '₹' + o.billInfo.totalAmount.toLocaleString('en-IN') : ''}
               </span>
               <StatusBadge status="Delivered" />
             </div>
@@ -1742,25 +1752,27 @@ export default function Dashboard() {
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
             <StatusBadge status={item.status || '—'} />
-            <button
-              onClick={() => navigate(`/delivery?order=${item._id}`)}
-              aria-label={uiT('Deliver', 'डिलीवर')}
-              className="p-1.5 sm:p-2 rounded-lg text-[14px] sm:text-[16px] font-bold bg-[#1ed760]/10 text-[#1ed760] hover:bg-[#1ed760]/20 transition-all duration-200 active:scale-95"
-            >
-              <PackageCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </button>
+            {item.status === 'Ready' && (
+              <button
+                onClick={() => navigate(`/delivery?order=${item._id}`)}
+                aria-label={uiT('Deliver', 'डिलीवर')}
+                className="p-1.5 sm:p-2 rounded-lg text-[14px] sm:text-[16px] font-bold bg-[#1ed760]/10 text-[#1ed760] hover:bg-[#1ed760]/20 transition-all duration-200 active:scale-95"
+              >
+                <PackageCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </button>
+            )}
           </div>
         </div>
       );
     };
 
     const tabs = [
-      { label: uiT('Pending', 'बाकी'), value: 'pending' as const, count: pendingList.length },
-      { label: uiT('Today', 'आज'), value: 'today' as const, count: todayList.length },
+      { label: uiT('Pending', 'बाकी'), value: 'pending' as const, count: pendingOrderCount },
+      { label: uiT('Today', 'आज'), value: 'today' as const, count: dueToday },
       {
         label: uiT('Delivered', 'डिलीवर'),
         value: 'delivered' as const,
-        count: deliveredList.length,
+        count: d.deliveredToday ?? deliveredList.length,
       },
     ];
 
@@ -2069,7 +2081,7 @@ export default function Dashboard() {
       },
       {
         label: uiT('Pending Payments', 'बाकी भुगतान'),
-        value: `₹${(d.pendingPayments || 0).toLocaleString()}`,
+        value: `₹${outstanding}`,
         color: '#fbbf24',
       },
       { label: uiT('Today Orders', 'आज के ऑर्डर'), value: d.todayOrders, color: '#a78bfa' },
@@ -2089,15 +2101,15 @@ export default function Dashboard() {
         color: '#60a5fa',
       },
       { label: uiT('Low Stock Items', 'कम स्टॉक आइटम'), value: d.lowStock ?? 0, color: '#f87171' },
-      { label: uiT('Draft Orders', 'ड्राफ्ट ऑर्डर'), value: draftOrders.length, color: '#fb923c' },
+      { label: uiT('Draft Orders', 'ड्राफ्ट ऑर्डर'), value: draftCount, color: '#fb923c' },
       {
-        label: uiT('Pending Bill Amount', 'लंबित बिल राशि'),
-        value: d.pendingBills.length,
+        label: uiT('Pending Bills', 'लंबित बिल'),
+        value: pendingCount,
         color: '#f87171',
       },
       {
         label: uiT('Today Deliveries', 'आज की डिलीवरी'),
-        value: d.todayDeliveries.length,
+        value: dueToday,
         color: '#2dd4bf',
       },
     ];

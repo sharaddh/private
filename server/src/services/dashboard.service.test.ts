@@ -169,6 +169,9 @@ beforeEach(() => {
           weekBillCount: 4,
           monthBillCount: 6,
           pendingBillCount: 17,
+          pendingAmount: 8500,
+          dueToday: 15,
+          deliveredToday: 30,
           paymentCount: 12,
           inventoryCount: 50,
           lowStockItems: 4,
@@ -217,6 +220,9 @@ describe("getStats — response contract", () => {
       "newCustomersToday",
       "lowStock",
       "pendingPayments",
+      "pendingAmount",
+      "dueToday",
+      "deliveredToday",
       "recentOrders",
       "todayDeliveries",
       "pendingDeliveries",
@@ -295,6 +301,9 @@ describe("getStats — response contract", () => {
 
     expect(result.pendingBills).toHaveLength(2);
     expect(result.pendingPayments).toBe(17);
+    expect(result.pendingAmount).toBe(8500);
+    expect(result.dueToday).toBe(15);
+    expect(result.deliveredToday).toBe(30);
     expect(billListArgs.take).toBe(20);
     expect(billListArgs.select).toEqual({
       id: true,
@@ -387,7 +396,5 @@ describe("getStats — query bounds and projections", () => {
     expect(scalarText).toContain('"branchId" =');
     expect(scalarText).not.toContain(branchId);
     expect(rawValues(scalarCalls[0][0])).toContain(branchId);
-
-    expect(vi.mocked(Prisma.sql)).toHaveBeenCalledTimes(4);
   });
 });

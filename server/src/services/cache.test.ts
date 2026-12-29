@@ -58,6 +58,7 @@ import {
   cacheGet,
   cacheSet,
   cacheDel,
+  evictBranchResponses,
   recordCacheMetric,
   getCacheMetrics,
 } from "./cache";
@@ -125,4 +126,32 @@ describe("cache metrics", () => {
     await destroyCache();
     expect(isConnected()).toBe(false);
   });
+});
+
+it("evicts changed route families in one scan of the selected branch", async () => {
+  const redis = initCache("redis://unused");
+  (redis as unknown as FakeRedisLike).emit("connect");
+  const scan = vi
+    .spyOn(redis, "scan")
+    .mockResolvedValueOnce([
+      "4",
+      [
+        "route:user:owner:a:/api/customers?page=1",
+        "route:user:owner:b:/api/customers",
+        "route:user:owner:a:/api/inventory",
+      ],
+    ])
+    .mockResolvedValueOnce(["0", ["route:staff:staff:a:/api/dashboard/stats?view=summary"]]);
+  const del = vi.fn();
+  vi.spyOn(redis, "pipeline").mockReturnValue({ del, exec: async () => [] } as never);
+  try {
+    await evictBranchResponses("a", ["/api/customers", "/api/dashboard"]);
+    expect(scan).toHaveBeenCalledTimes(2);
+    expect(del.mock.calls.flat()).toEqual([
+      "route:user:owner:a:/api/customers?page=1",
+      "route:staff:staff:a:/api/dashboard/stats?view=summary",
+    ]);
+  } finally {
+    await destroyCache();
+  }
 });

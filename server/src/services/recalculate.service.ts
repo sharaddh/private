@@ -1,51 +1,36 @@
 import { prisma } from "../db/prisma";
+import { requireBranchId } from "../utils/scope";
 
+// The remaining amount on an active bill already includes all payments against it.
+// Apply only unallocated customer payments separately. Never rewrite unchanged rows.
 export async function recalculateCustomerTotals() {
-  const customers = await prisma.customer.findMany({ select: { id: true } });
-  if (customers.length === 0) return { total: 0, updated: 0 };
-
-  const customerIds = customers.map((c) => c.id);
-
-  const [visitCounts, billAggs, paymentAggs] = await Promise.all([
-    prisma.visit.groupBy({
-      by: ["customerId"],
-      where: { customerId: { in: customerIds } },
-      _count: true,
-    }),
-    prisma.bill.groupBy({
-      by: ["customerId"],
-      where: { customerId: { in: customerIds }, status: "Active" },
-      _sum: { totalAmount: true, pendingAmount: true },
-    }),
-    prisma.payment.groupBy({
-      by: ["customerId"],
-      where: { customerId: { in: customerIds } },
-      _sum: { amount: true },
-    }),
-  ]);
-
-  const visitMap = new Map(visitCounts.map((v) => [v.customerId, v._count]));
-  const billMap = new Map(billAggs.map((b) => [b.customerId, b]));
-  const paymentMap = new Map(paymentAggs.map((p) => [p.customerId, p._sum.amount || 0]));
-
-  const updates = customers.map((customer) => {
-    const cid = customer.id;
-    const visitCount = visitMap.get(cid) || 0;
-    const billAgg = billMap.get(cid);
-    const totalSpent = billAgg?._sum.totalAmount || 0;
-    const billedPending = billAgg?._sum.pendingAmount || 0;
-    const totalPaid = paymentMap.get(cid) || 0;
-    const pendingAmount = Math.max(0, billedPending - totalPaid);
-
-    return {
-      id: cid,
-      data: { totalVisits: visitCount, totalSpent, pendingAmount },
-    };
-  });
-
-  const result = await Promise.all(
-    updates.map(({ id, data }) => prisma.customer.update({ where: { id }, data }))
-  );
-
-  return { total: customers.length, updated: result.length };
+  const branchId = requireBranchId();
+  const [counts] = await prisma.$queryRaw<{ total: number; updated: number }[]>`
+ WITH visits_by_customer AS (
+   SELECT "customerId", COUNT(*)::int AS visits FROM visits
+   WHERE "branchId"=${branchId} GROUP BY "customerId"
+ ), billed AS (
+   SELECT "customerId", SUM("totalAmount") AS spent,SUM("pendingAmount") AS due FROM bills
+   WHERE "branchId"=${branchId} AND status='Active' GROUP BY "customerId"
+ ), unallocated AS (
+   SELECT "customerId", SUM(amount) AS paid FROM payments
+   WHERE "branchId"=${branchId} AND "billId" IS NULL GROUP BY "customerId"
+ ), totals AS (
+   SELECT c._id,c.updated_at,COALESCE(v.visits,0) AS visits,COALESCE(b.spent,0) AS spent,
+     GREATEST(0,COALESCE(b.due,0)-COALESCE(p.paid,0)) AS due
+   FROM customers c
+   LEFT JOIN visits_by_customer v ON v."customerId"=c._id
+   LEFT JOIN billed b ON b."customerId"=c._id
+   LEFT JOIN unallocated p ON p."customerId"=c._id
+   WHERE c."branchId"=${branchId}
+ ), changed AS (
+   UPDATE customers c SET "totalVisits"=t.visits,"totalSpent"=t.spent,"pendingAmount"=t.due,
+     updated_at=timezone('UTC',statement_timestamp())
+   FROM totals t WHERE c._id=t._id AND c."branchId"=${branchId}
+     AND c.updated_at=t.updated_at
+     AND (c."totalVisits",c."totalSpent",c."pendingAmount") IS DISTINCT FROM (t.visits,t.spent,t.due)
+   RETURNING c._id
+ )
+ SELECT (SELECT COUNT(*)::int FROM totals) AS total, COUNT(*)::int AS updated FROM changed`;
+  return counts;
 }

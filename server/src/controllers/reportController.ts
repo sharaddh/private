@@ -1,6 +1,11 @@
+import { shareBranchRead } from "../utils/branchRead";
 import { Request, Response } from "express";
 import * as reportService from "../services/report.service";
 import { sendSuccess } from "../utils/response";
+
+const gridByBranch = shareBranchRead((args: Parameters<typeof reportService.getReportRows>) =>
+  reportService.getReportRows(...args)
+);
 
 export async function revenue(req: Request, res: Response) {
   const { startDate, endDate } = req.query;
@@ -39,5 +44,5 @@ export async function rows(
   options: Parameters<typeof reportService.getReportRows>[1],
   res: Response
 ) {
-  sendSuccess(res, await reportService.getReportRows(kind, options));
+  sendSuccess(res, await gridByBranch([kind, options]));
 }

@@ -180,30 +180,14 @@ export interface CustomerSuggestionData {
 }
 
 export async function getCustomerSuggestions(): Promise<CustomerSuggestionData> {
-  const [nameRows, cityRows] = await Promise.all([
-    Customer.findMany({
-      distinct: ["name"],
-      select: { name: true },
-      where: { name: { not: "" } },
-      orderBy: { name: "asc" },
-      take: 5000,
-    }),
-    Customer.findMany({
-      distinct: ["city"],
-      select: { city: true },
-      where: { city: { not: null } },
-      orderBy: { city: "asc" },
-      take: 2000,
-    }),
-  ]);
-
-  return {
-    names: nameRows.map((row) => row.name.trim()).filter(Boolean),
-    cities: cityRows
-      .map((row) => (row.city || "").trim())
-      .filter(Boolean)
-      .filter((city, index, list) => list.indexOf(city) === index),
-  };
+  const branchId = requireBranchId();
+  // Prisma distinct may deduplicate after retrieval. Return only the actual suggestions.
+  const [suggestions] = await prisma.$queryRaw<CustomerSuggestionData[]>`
+ SELECT ARRAY(SELECT DISTINCT btrim(name) AS n FROM customers
+   WHERE "branchId"=${branchId} AND btrim(name)<>'' ORDER BY n LIMIT 5000) AS names,
+ ARRAY(SELECT DISTINCT btrim(city) AS c FROM customers
+   WHERE "branchId"=${branchId} AND btrim(city)<>'' ORDER BY c LIMIT 2000) AS cities`;
+  return suggestions;
 }
 
 export async function getCustomerById(id: string): Promise<CustomerResult> {

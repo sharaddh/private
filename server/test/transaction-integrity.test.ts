@@ -27,7 +27,10 @@ import { createVisit, deleteVisit, updateVisit } from "../src/services/visit.ser
 import { createVisitSchema, updateVisitSchema } from "../src/validators/visit.validator";
 import { updatePrescription } from "../src/services/prescription.service";
 import { updatePrescriptionSchema } from "../src/validators/prescription.validator";
-import { createCustomer } from "../src/services/customer.service";
+import { createCustomer, getCustomerSuggestions } from "../src/services/customer.service";
+import { getStats as dashboard } from "../src/services/dashboard.service";
+import { getAllBranchStats } from "../src/services/warehouseAggregate.service";
+import { recalculateCustomerTotals } from "../src/services/recalculate.service";
 import { executeTransaction } from "../src/services/workspace.service";
 import { enqueueEventSafely } from "../src/whatsapp/events";
 import { processOutboxBatch } from "../src/whatsapp/outbox";
@@ -1193,6 +1196,14 @@ it("keeps failed lens lines in the cart and withdraws the last pair just once", 
     expect(await cartService.getCartItems(loser.id)).toMatchObject([{ powerKey: "0" }]);
     const history = await cartService.getWithdrawals(winner.id);
     expect(history).toMatchObject([{ totalPrice: 120, items: [{ quantity: 2 }] }]);
+    const dashboard = await getAllBranchStats(true);
+    expect(dashboard.recentWithdrawals).toContainEqual(
+      expect.objectContaining({
+        _id: history[0].id,
+        itemCount: 1,
+        items: [expect.objectContaining({ coating, quantity: 2 })],
+      })
+    );
     await cartService.deleteWithdrawal(winner.id, history[0].id);
     expect(await cartService.getCartItems(loser.id)).toMatchObject([{ available: 2 }]);
   } finally {
@@ -1330,5 +1341,150 @@ it("links checkout bills to orders even without a visit and rolls back excessive
     });
     expect(result.payments).toHaveLength(2);
     expect(result.bill?.pendingAmount).toBe(0);
+  });
+});
+
+it("corrects only the selected branch without subtracting invoice payments twice", async () => {
+  const customerId = customerA.id;
+  const branchId = branchA.id;
+  await prisma.customer.update({ where: { id: customerB.id }, data: { pendingAmount: 999 } });
+  await inBranch(branchId, async () => {
+    await executeTransaction({
+      customerId,
+      visit: {},
+      bill: { items: [{ description: "Frame", quantity: 1, unitPrice: 500 }] },
+      payment: { amount: 150, mode: "Cash" },
+    });
+    await prisma.bill.create({
+      data: {
+        branchId,
+        customerId,
+        billNumber: "cancel",
+        totalAmount: 999,
+        pendingAmount: 999,
+        status: "Cancelled",
+      },
+    });
+    await paymentService.createPayment({ customerId, amount: 30, paymentMode: "Cash" });
+    await prisma.customer.update({
+      where: { id: customerId },
+      data: { pendingAmount: 1, totalVisits: 10, totalSpent: 0 },
+    });
+    expect(await recalculateCustomerTotals()).toEqual({ total: 1, updated: 1 });
+    expect(await prisma.customer.findUniqueOrThrow({ where: { id: customerId } })).toMatchObject({
+      totalVisits: 1,
+      totalSpent: 500,
+      pendingAmount: 320,
+    });
+    expect(await recalculateCustomerTotals()).toEqual({ total: 1, updated: 0 });
+  });
+  expect(
+    (await prisma.customer.findUniqueOrThrow({ where: { id: customerB.id } })).pendingAmount
+  ).toBe(999);
+  await expect(recalculateCustomerTotals()).rejects.toThrow("branch scope");
+});
+
+it("separates dashboard money from counts, uses the previous calendar month and limits previews", async () => {
+  const branchId = branchA.id,
+    customerId = customerA.id;
+  const now = new Date();
+  const [year, month] = istDateKey(now).split("-").map(Number);
+  const lastMonth = new Date(Date.UTC(year, month - 1, 0, 12));
+  await prisma.bill.createMany({
+    data: Array.from({ length: 26 }, (_, i) => ({
+      customerId,
+      branchId,
+      billNumber: "test" + i,
+      totalAmount: i === 25 ? 1000 : 80,
+      pendingAmount: 40,
+      createdAt: i === 25 ? lastMonth : now,
+      status: i === 24 ? "Cancelled" : "Active",
+    })),
+  });
+  await prisma.order.createMany({
+    data: Array.from({ length: 13 }, () => ({
+      customerId,
+      branchId,
+      status: "Ready",
+      deliveryDate: now,
+    })),
+  });
+  await inBranch(branchId, async () => {
+    const d = await dashboard(true);
+    expect(d).toMatchObject({
+      monthSales: 1920,
+      salesTrend: "92",
+      pendingPayments: 25,
+      pendingAmount: 1000,
+      dueToday: 13,
+    });
+    expect(d.todayDeliveries).toHaveLength(10);
+    expect(d.pendingBills).toHaveLength(20);
+    expect(d.pendingDeliveries[0]).not.toHaveProperty("labRemarks");
+    const report = await getReportRows("pending", { page: 1, limit: 50 });
+    expect(report).toMatchObject({ total: 25, amount: 1000 });
+    expect(report.rows[0]).toMatchObject({
+      createdAt: now.toISOString(),
+      customer: { name: "Customer A" },
+    });
+  });
+});
+
+it("aggregates only active branches plus the warehouse, including lens grids and empty counts", async () => {
+  const coating = "lens" + suffix;
+  const branchId = branchA.id;
+  const inactive = await prisma.branch.create({
+    data: { name: "Closed", code: coating, dbName: coating, isActive: false },
+  });
+  try {
+    const before = await getAllBranchStats(true);
+    await seedInventory(branchId, "OPEN", 3);
+    await seedInventory(inactive.id, "CLOSED", 4);
+    await prisma.inventory.updateMany({ where: { branchId }, data: { sellingPrice: 100 } });
+    await prisma.warehouseInventory.create({
+      data: { sku: coating, sellingPrice: 200, quantity: 8, location: "warehouse" },
+    });
+    await prisma.lensStock.create({
+      data: { branchId, coating, quantities: { sph: { "0": 2 }, cyl: { "1": 4 } } },
+    });
+    await prisma.warehouseLensStock.create({
+      data: { coating, quantities: { compound: { "0|1": 3 }, sph: {} } },
+    });
+    const summary = await getAllBranchStats(true);
+    expect(summary.totalItems - before.totalItems).toBe(2);
+    expect(summary.lowStock - before.lowStock).toBe(1);
+    expect(summary.totalValue - before.totalValue).toBe(1900);
+    expect(summary.totalLensStock - before.totalLensStock).toBe(9);
+    expect(summary.totalLensCoatings - before.totalLensCoatings).toBe(2);
+    expect(summary.recentItems).toBeUndefined();
+    const full = await getAllBranchStats();
+    expect(full.recentItems?.map((x) => x.sku)).toContain(coating);
+    expect(full.lowStockItems?.map((x) => x.sku)).toContain("OPEN");
+    expect(full.lowStockItems?.map((x) => x.sku)).not.toContain("CLOSED");
+  } finally {
+    await prisma.warehouseLensStock.deleteMany({ where: { coating } });
+    await prisma.lensStock.deleteMany({ where: { coating } });
+    await prisma.inventory.deleteMany({ where: { branchId: inactive.id } });
+    await prisma.branch.delete({ where: { id: inactive.id } });
+  }
+});
+
+it("deduplicates trimmed suggestions and counts customer visits in the selected branch", async () => {
+  const branchId = branchA.id;
+  await prisma.customer.createMany({
+    data: [
+      { branchId, name: "  Customer A ", city: " Indore ", totalVisits: 1 },
+      { branchId, name: "Other", city: "Indore", totalVisits: 2 },
+    ],
+  });
+  await inBranch(branchId, async () => {
+    expect(await getCustomerSuggestions()).toEqual({
+      names: ["Customer A", "Other"],
+      cities: ["Indore"],
+    });
+    const summary = await getReportRows("customers", { page: 2, limit: 2 });
+    expect(summary).toMatchObject({ total: 3, firstVisit: 1, returning: 1 });
+    expect(summary.rows).toHaveLength(1);
+    expect((await getReportRows("customers", { page: 4, limit: 2 })).rows).toEqual([]);
   });
 });

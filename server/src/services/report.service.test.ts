@@ -143,7 +143,8 @@ describe("getMonthlyReport", () => {
       expect(hasDate(rawValues(query), istStartOfDay("2026-01-01"))).toBe(true);
       expect(hasDate(rawValues(query), fakeNow)).toBe(true);
     }
-    expect(vi.mocked(Prisma.sql)).toHaveBeenCalledTimes(2);
+    for (const [query] of calls)
+      expect(rawText(query).match(/::timestamptz AT TIME ZONE/g)).toHaveLength(2);
   });
 });
 

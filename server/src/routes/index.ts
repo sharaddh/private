@@ -102,6 +102,6 @@ router.use("/communications", branchScope, communications);
 router.use("/cache", cacheAdmin);
 router.use("/sync", branchScope, sync);
 router.use("/cameras", cameras);
-router.use("/recalculate", recalculate);
+router.use("/recalculate", branchScope, recalculate);
 
 export default router;

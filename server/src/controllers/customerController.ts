@@ -1,7 +1,11 @@
+import { shareBranchRead } from "../utils/branchRead";
+import { invalidateEntities } from "../middleware/cache";
 import type { AuthRequest } from "../types";
 import { Request, Response } from "express";
 import * as customerService from "../services/customer.service";
 import { sendSuccess, sendCreated } from "../utils/response";
+
+const suggestionsByBranch = shareBranchRead(customerService.getCustomerSuggestions);
 
 export async function getAll(req: Request, res: Response) {
   const { phone, search, isAyushman, page, limit, cursor, startDate, endDate } = req.query;
@@ -19,7 +23,7 @@ export async function getAll(req: Request, res: Response) {
 }
 
 export async function getSuggestions(_req: Request, res: Response) {
-  const data = await customerService.getCustomerSuggestions();
+  const data = await suggestionsByBranch(undefined);
   sendSuccess(res, data);
 }
 
@@ -30,16 +34,19 @@ export async function getById(req: Request, res: Response) {
 
 export async function create(req: AuthRequest, res: Response) {
   const data = await customerService.createCustomer(req.body, req.user);
+  await invalidateEntities("customer");
   sendCreated(res, data);
 }
 
 export async function update(req: Request, res: Response) {
   const data = await customerService.updateCustomer(req.params.id, req.body);
+  await invalidateEntities("customer");
   sendSuccess(res, data);
 }
 
 export async function remove(req: Request, res: Response) {
   await customerService.deleteCustomer(req.params.id);
+  await invalidateEntities("customer");
   sendSuccess(res, null, "Customer deleted");
 }
 

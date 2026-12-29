@@ -1,9 +1,12 @@
+import { shareWarehouseRead } from "../utils/branchRead";
 import { Request, Response } from "express";
 import * as warehouseAgg from "../services/warehouseAggregate.service";
 import { sendSuccess } from "../utils/response";
 
-export async function getStats(_req: Request, res: Response) {
-  const data = await warehouseAgg.getAllBranchStats();
+const warehouseStats = shareWarehouseRead(warehouseAgg.getAllBranchStats);
+
+export async function getStats(req: Request, res: Response) {
+  const data = await warehouseStats(req.query.view === "summary");
   sendSuccess(res, data);
 }
 

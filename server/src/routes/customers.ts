@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import { cacheRoute, invalidateCache } from "../middleware/cache";
+import { cacheRoute } from "../middleware/cache";
 import { asyncHandler } from "../middleware/asyncHandler";
 import { createCustomerSchema, updateCustomerSchema } from "../validators/customer.validator";
 import * as customerController from "../controllers/customerController";
@@ -21,11 +21,7 @@ router.post(
   "/",
   authenticate,
   validate(createCustomerSchema, "body"),
-  asyncHandler(async (req, res) => {
-    await invalidateCache("/api/customers");
-    await invalidateCache("/api/dashboard");
-    await customerController.create(req, res);
-  })
+  asyncHandler(customerController.create)
 );
 router.get(
   "/suggestions",
@@ -39,20 +35,8 @@ router.put(
   "/:id",
   authenticate,
   validate(updateCustomerSchema, "body"),
-  asyncHandler(async (req, res) => {
-    await invalidateCache("/api/customers");
-    await invalidateCache("/api/dashboard");
-    await customerController.update(req, res);
-  })
+  asyncHandler(customerController.update)
 );
-router.delete(
-  "/:id",
-  authenticate,
-  asyncHandler(async (req, res) => {
-    await invalidateCache("/api/customers");
-    await invalidateCache("/api/dashboard");
-    await customerController.remove(req, res);
-  })
-);
+router.delete("/:id", authenticate, asyncHandler(customerController.remove));
 
 export default router;

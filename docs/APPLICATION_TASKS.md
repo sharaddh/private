@@ -2,7 +2,26 @@
 
 The main app is optimized for desktop use and the warehouse for phones. Both were checked at 375 × 860 and 1440 × 860 in Chromium against an isolated PostgreSQL database. The audit used synthetic data. No live customer records, outbound messages, charges or production stock were used for testing.
 
-## Results
+## Database and server follow-up
+
+The baseline was commit 7c3bfa1c. The local PostgreSQL fixture contained 20,000 customers, 20,000 bills, 20,000 orders and 35,000 stock rows across five active branches and the warehouse. Each service call ran once to warm up, then eight times. Timings are medians through JSON serialization without Redis, browser or network time. Statement counts can vary with related data such as prescriptions.
+
+| Read | SQL statements before → after | Median before → after |
+| --- | --- | --- |
+| Warehouse dashboard | 47 → 2 | 75.8 → 15.1 ms |
+| Retail dashboard | 20 → 11 | 59.4 → 34.5 ms |
+| Customer suggestions | 2 → 1 | 40.2 → 27.1 ms |
+| Customer report | 8 → 1 | 32.8 → 23.4 ms |
+| Pending bills report | 7 → 1 | 16.2 → 9.2 ms |
+
+- **Desktop** — The dashboard response fell from 121,429 to 58,432 JSON characters. Chromium at 1440 px showed ₹18,00,000 due on 18,000 bills, matching the pending report. The customer list and report showed 20,000 customers. Counts use all matching rows even when the preview is limited. Sales compare with the previous calendar month.
+- **Phone** — At 375 px the warehouse showed 35,000 stock items and ₹8,46,00,000 in stock value. After adding a six-line test withdrawal, the dashboard showed four lines and the remaining count. Stock aggregation excludes inactive branches. A failed summary offers a retry.
+- **Server** — Identical reads in progress can share work within their scope. Branch-specific changes clear affected route caches in one Redis scan. The warehouse summary is owner-only and combines all active branches. Report dates use IST boundaries even when PostgreSQL runs in another time zone.
+- **Balance repair** — The owner action updates only changed customers in the selected branch. Active bill balances already reflect linked payments. Standalone payments are deducted once. No live balances were recalculated.
+- **Checks** — 400 tests across tooling (3), server (312), retail (36), warehouse (2) and PostgreSQL (47). The date boundary was checked with database sessions in Asia/Kolkata and UTC. No schema migration.
+- **HTTP load** — One synthetic owner, 25 concurrent reads, 200 each on the five routes above. All 1,000 returned the expected data in 2.009 seconds. Median 46 ms, p95 91 ms, maximum 134 ms. Local rate limit 2,000, database pool 20 connections. The repeated requests can share work. This run excludes real network latency, mixed writes and separate user sessions. Capacity for 1,000 simultaneous users remains open.
+
+## Initial page audit results
 
 | Check | Before | Tested build |
 | --- | --- | --- |

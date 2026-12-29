@@ -1,7 +1,9 @@
+import { getCtx } from "../utils/requestContext";
 import { Request, Response, NextFunction } from "express";
 import { createHash } from "crypto";
 import {
   cacheGet,
+  evictBranchResponses,
   cacheSet,
   cacheDel,
   isConnected,
@@ -89,7 +91,7 @@ export function cacheRoute(ttlSeconds = 60) {
       }
       res.set("x-cache", "HIT");
       recordCacheMetric("HIT");
-      res.set("Cache-Control", "private, max-age=30");
+      res.set("Cache-Control", "private, no-cache");
       return res.status(cached.status).json(cached.body);
     }
 
@@ -110,7 +112,7 @@ export function cacheRoute(ttlSeconds = 60) {
         }
         res.set("x-cache", "HIT");
         recordCacheMetric("HIT");
-        res.set("Cache-Control", "private, max-age=30");
+        res.set("Cache-Control", "private, no-cache");
         return res.status(ready.status).json(ready.body);
       }
     }
@@ -173,6 +175,13 @@ export async function invalidateEntities(...entities: CacheEntity[]): Promise<vo
   if (!targets.size) return;
   // Each explicit invalidation also clears the dashboard. Do that once per batch.
   targets.add("/api/dashboard");
+  const branchId = getCtx()?.branchId;
+  if (branchId) {
+    await evictBranchResponses(branchId, [...targets]);
+    recordCacheMetric("INVALIDATION", "explicit");
+    recordCacheMetric("INVALIDATION", "dashboard");
+    return;
+  }
   await Promise.all(
     [...targets].map(async (target) => {
       await cacheDel(target);

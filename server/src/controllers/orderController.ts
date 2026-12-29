@@ -6,16 +6,19 @@ import { sendSuccess, sendCreated } from "../utils/response";
 
 export async function create(req: BranchRequest, res: Response) {
   const data = await orderService.createOrder(req.body, req.user);
+  await invalidateEntities("order", "inventory");
   sendCreated(res, data);
 }
 
 export async function update(req: BranchRequest, res: Response) {
   const data = await orderService.updateOrder(req.params.id, req.body);
+  await invalidateEntities("order", "inventory");
   sendSuccess(res, data);
 }
 
 export async function remove(req: BranchRequest, res: Response) {
   await orderService.deleteOrder(req.params.id);
+  await invalidateEntities("order", "inventory");
   sendSuccess(res, null, "Order deleted");
 }
 
@@ -55,24 +58,27 @@ export async function updateStatus(req: BranchRequest, res: Response) {
     ...req.body,
     branchId: req.branchId,
   });
-  await invalidateEntities("order", "delivery", "payment", "customer");
+  await invalidateEntities("order", "delivery", "payment", "customer", "inventory");
   sendSuccess(res, data);
 }
 
 export async function setClassification(req: BranchRequest, res: Response) {
   const { classification } = req.body;
   const data = await orderService.setClassification(req.params.id, classification);
+  await invalidateEntities("order");
   sendSuccess(res, data);
 }
 
 export async function setEyeClassification(req: BranchRequest, res: Response) {
   const { eye, status } = req.body;
   const data = await orderService.setEyeClassification(req.params.id, eye, status);
+  await invalidateEntities("order");
   sendSuccess(res, data);
 }
 
 export async function setReviewed(req: BranchRequest, res: Response) {
   const { reviewed } = req.body;
   const data = await orderService.setReviewed(req.params.id, reviewed);
+  await invalidateEntities("order");
   sendSuccess(res, data);
 }

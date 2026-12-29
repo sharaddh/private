@@ -16,7 +16,6 @@ const router = Router();
 
 function invalidateInventoryCache() {
   void invalidateCache("/api/inventory*");
-  void invalidateCache("*:/api/dashboard*");
 }
 
 router.get("/stats", authenticate, asyncHandler(inventoryController.getStats));

@@ -1,3 +1,4 @@
+import { utcTimestamp } from "../db/utcTimestamp";
 import { prisma, Prisma } from "../db/prisma";
 import { requireBranchId } from "../utils/scope";
 import {
@@ -6,7 +7,6 @@ import {
   istEndOfDay,
   shiftDateKey,
   istStartOfMonth,
-  istEndOfMonth,
   istDayOfWeek,
 } from "../utils/date";
 
@@ -78,6 +78,9 @@ type ScalarStatsRow = {
   weekBillCount: number;
   monthBillCount: number;
   pendingBillCount: number;
+  pendingAmount: number;
+  dueToday: number;
+  deliveredToday: number;
   paymentCount: number;
   inventoryCount: number;
   lowStockItems: number;
@@ -102,6 +105,9 @@ const EMPTY_SCALARS: ScalarStatsRow = {
   weekBillCount: 0,
   monthBillCount: 0,
   pendingBillCount: 0,
+  pendingAmount: 0,
+  dueToday: 0,
+  deliveredToday: 0,
   paymentCount: 0,
   inventoryCount: 0,
   lowStockItems: 0,
@@ -129,7 +135,7 @@ function getDayRange(date?: Date): { start: Date; end: Date } {
 function getWeekRange(): { start: Date; end: Date } {
   const now = new Date();
   const todayKey = istDateKey(now);
-  const startKey = shiftDateKey(todayKey, -istDayOfWeek(now));
+  const startKey = shiftDateKey(todayKey, -((istDayOfWeek(now) + 6) % 7));
   return { start: istStartOfDay(startKey), end: istEndOfDay(todayKey) };
 }
 
@@ -169,8 +175,8 @@ function dailySalesRows(branchId: string, start: Date, end: Date) {
            COUNT(*)::int AS "count"
     FROM "bills"
     WHERE "branchId" = ${branchId}
-      AND "created_at" >= ${start}
-      AND "created_at" <= ${end}
+      AND "created_at" >= ${utcTimestamp(start)}
+      AND "created_at" <= ${utcTimestamp(end)}
       AND "status" = 'Active'
     GROUP BY 1
     ORDER BY 1 ASC
@@ -183,8 +189,8 @@ function dailyCollectionRows(branchId: string, start: Date, end: Date) {
            COALESCE(SUM("amount"), 0) AS "total"
     FROM "payments"
     WHERE "branchId" = ${branchId}
-      AND "paymentDate" >= ${start}
-      AND "paymentDate" <= ${end}
+      AND "paymentDate" >= ${utcTimestamp(start)}
+      AND "paymentDate" <= ${utcTimestamp(end)}
     GROUP BY 1
     ORDER BY 1 ASC
   `);
@@ -202,48 +208,46 @@ function scalarStatsRows(
   prevMonthEnd: Date
 ) {
   return prisma.$queryRaw<ScalarStatsRow[]>(Prisma.sql`
-    SELECT
-      (SELECT COUNT(*) FROM "customers" WHERE "branchId" = ${branchId})::int AS "customerCount",
-      (SELECT COUNT(*) FROM "customers" WHERE "branchId" = ${branchId}
-        AND "created_at" >= ${dayStart} AND "created_at" <= ${dayEnd})::int AS "newCustomersToday",
-      (SELECT COUNT(*) FROM "orders" WHERE "branchId" = ${branchId})::int AS "orderCount",
-      (SELECT COUNT(*) FROM "orders" WHERE "branchId" = ${branchId}
-        AND "created_at" >= ${dayStart} AND "created_at" <= ${dayEnd})::int AS "todayOrderCount",
-      (SELECT COUNT(*) FROM "orders" WHERE "branchId" = ${branchId}
-        AND "created_at" >= ${weekStart} AND "created_at" <= ${weekEnd})::int AS "weekOrderCount",
-      (SELECT COUNT(*) FROM "orders" WHERE "branchId" = ${branchId}
-        AND "created_at" >= ${monthStart} AND "created_at" <= ${monthEnd})::int AS "monthOrderCount",
-      (SELECT COUNT(*) FROM "bills" WHERE "branchId" = ${branchId} AND "status" = 'Active')::int AS "billCount",
-      (SELECT COUNT(*) FROM "bills" WHERE "branchId" = ${branchId} AND "status" = 'Active'
-        AND "created_at" >= ${dayStart} AND "created_at" <= ${dayEnd})::int AS "todayBillCount",
-      (SELECT COUNT(*) FROM "bills" WHERE "branchId" = ${branchId} AND "status" = 'Active'
-        AND "created_at" >= ${weekStart} AND "created_at" <= ${weekEnd})::int AS "weekBillCount",
-      (SELECT COUNT(*) FROM "bills" WHERE "branchId" = ${branchId} AND "status" = 'Active'
-        AND "created_at" >= ${monthStart} AND "created_at" <= ${monthEnd})::int AS "monthBillCount",
-      (SELECT COUNT(*) FROM "bills" WHERE "branchId" = ${branchId} AND "status" = 'Active'
-        AND "pendingAmount" > 0)::int AS "pendingBillCount",
+    SELECT customer_stats.*,order_stats.*,bill_stats.*,inventory_stats.*,delivery_stats.*,
       (SELECT COUNT(*) FROM "payments" WHERE "branchId" = ${branchId})::int AS "paymentCount",
-      (SELECT COUNT(*) FROM "inventory" WHERE "branchId" = ${branchId})::int AS "inventoryCount",
-      (SELECT COUNT(*) FROM "inventory" WHERE "branchId" = ${branchId}
-        AND "quantity" <= 5)::int AS "lowStockItems",
-      (SELECT COUNT(*) FROM "deliveries" WHERE "branchId" = ${branchId})::int AS "deliveryCount",
-      (SELECT COUNT(*) FROM "deliveries" WHERE "branchId" = ${branchId}
-        AND "status" = 'Ready')::int AS "readyDeliveries",
       (SELECT COUNT(*) FROM "visits" WHERE "branchId" = ${branchId})::int AS "visitCount",
-      (SELECT COALESCE(SUM("totalAmount"), 0) FROM "bills" WHERE "branchId" = ${branchId}
-        AND "status" = 'Active' AND "created_at" >= ${dayStart}
-        AND "created_at" <= ${dayEnd})::double precision AS "todaySales",
-      (SELECT COALESCE(SUM("totalAmount"), 0) FROM "bills" WHERE "branchId" = ${branchId}
-        AND "status" = 'Active' AND "created_at" >= ${weekStart}
-        AND "created_at" <= ${weekEnd})::double precision AS "weekSales",
-      (SELECT COALESCE(SUM("totalAmount"), 0) FROM "bills" WHERE "branchId" = ${branchId}
-        AND "status" = 'Active' AND "created_at" >= ${monthStart}
-        AND "created_at" <= ${monthEnd})::double precision AS "monthSales",
-      (SELECT COALESCE(SUM("totalAmount"), 0) FROM "bills" WHERE "branchId" = ${branchId}
-        AND "status" = 'Active' AND "created_at" >= ${prevMonthStart}
-        AND "created_at" <= ${prevMonthEnd})::double precision AS "prevMonthSales",
       (SELECT COALESCE(SUM("amount"), 0) FROM "payments" WHERE "branchId" = ${branchId}
-        AND "paymentDate" >= ${dayStart} AND "paymentDate" <= ${dayEnd})::double precision AS "todayCollection"
+        AND "paymentDate" BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)})::float8 AS "todayCollection"
+    FROM (
+      SELECT COUNT(*)::int AS "customerCount",
+        COUNT(*) FILTER(WHERE created_at BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)})::int AS "newCustomersToday"
+      FROM customers WHERE "branchId" = ${branchId}
+    ) customer_stats
+    CROSS JOIN (
+      SELECT COUNT(*)::int AS "orderCount",
+        COUNT(*) FILTER(WHERE created_at BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)})::int AS "todayOrderCount",
+        COUNT(*) FILTER(WHERE created_at BETWEEN ${utcTimestamp(weekStart)} AND ${utcTimestamp(weekEnd)})::int AS "weekOrderCount",
+        COUNT(*) FILTER(WHERE created_at BETWEEN ${utcTimestamp(monthStart)} AND ${utcTimestamp(monthEnd)})::int AS "monthOrderCount",
+        COUNT(*) FILTER(WHERE status='Ready' AND "deliveryDate" BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)})::int AS "dueToday",
+        COUNT(*) FILTER(WHERE status='Delivered' AND "actualDeliveryDate" BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)})::int AS "deliveredToday"
+      FROM orders WHERE "branchId" = ${branchId}
+    ) order_stats
+    CROSS JOIN (
+      SELECT COUNT(*)::int AS "billCount",
+        COUNT(*) FILTER(WHERE created_at BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)})::int AS "todayBillCount",
+        COUNT(*) FILTER(WHERE created_at BETWEEN ${utcTimestamp(weekStart)} AND ${utcTimestamp(weekEnd)})::int AS "weekBillCount",
+        COUNT(*) FILTER(WHERE created_at BETWEEN ${utcTimestamp(monthStart)} AND ${utcTimestamp(monthEnd)})::int AS "monthBillCount",
+        COUNT(*) FILTER(WHERE "pendingAmount">0)::int AS "pendingBillCount",
+        COALESCE(SUM("pendingAmount") FILTER(WHERE "pendingAmount">0),0) AS "pendingAmount",
+        COALESCE(SUM("totalAmount") FILTER(WHERE created_at BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)}),0) AS "todaySales",
+        COALESCE(SUM("totalAmount") FILTER(WHERE created_at BETWEEN ${utcTimestamp(weekStart)} AND ${utcTimestamp(weekEnd)}),0) AS "weekSales",
+        COALESCE(SUM("totalAmount") FILTER(WHERE created_at BETWEEN ${utcTimestamp(monthStart)} AND ${utcTimestamp(monthEnd)}),0) AS "monthSales",
+        COALESCE(SUM("totalAmount") FILTER(WHERE created_at BETWEEN ${utcTimestamp(prevMonthStart)} AND ${utcTimestamp(prevMonthEnd)}),0) AS "prevMonthSales"
+      FROM bills WHERE "branchId" = ${branchId} AND status='Active'
+    ) bill_stats
+    CROSS JOIN (
+      SELECT COUNT(*)::int AS "inventoryCount", COUNT(*) FILTER(WHERE quantity<=5)::int AS "lowStockItems"
+      FROM inventory WHERE "branchId" = ${branchId}
+    ) inventory_stats
+    CROSS JOIN (
+      SELECT COUNT(*)::int AS "deliveryCount", COUNT(*) FILTER(WHERE status='Ready')::int AS "readyDeliveries"
+      FROM deliveries WHERE "branchId" = ${branchId}
+    ) delivery_stats
   `);
 }
 
@@ -253,8 +257,8 @@ function weeklyOrderTrendRows(branchId: string, start: Date, end: Date) {
            COUNT(*)::int AS "count"
     FROM "orders"
     WHERE "branchId" = ${branchId}
-      AND "created_at" >= ${start}
-      AND "created_at" <= ${end}
+      AND "created_at" >= ${utcTimestamp(start)}
+      AND "created_at" <= ${utcTimestamp(end)}
     GROUP BY 1
     ORDER BY 1 ASC
   `);
@@ -283,7 +287,122 @@ function mapPaymentModeSplit(rows: PaymentModeGroup[]) {
     .sort((a, b) => b.total - a.total);
 }
 
-export async function getStats() {
+type PreviewOrder = Pick<
+  Prisma.OrderGetPayload<{ select: typeof orderSelect }>,
+  | "id"
+  | "customerId"
+  | "visitId"
+  | "status"
+  | "deliveryDate"
+  | "createdAt"
+  | "frameBrand"
+  | "lensBrand"
+  | "lensType"
+  | "lensIndex"
+  | "rightLensStatus"
+  | "leftLensStatus"
+  | "customer"
+>;
+type PreviewLists = Record<
+  | "recentOrders"
+  | "todayDeliveries"
+  | "pendingDeliveries"
+  | "todayDeliveredOrders"
+  | "incompleteOrders",
+  PreviewOrder[]
+>;
+
+// Bound each tab independently before fetching customer details. An order can
+// legitimately appear in more than one tab, including today's and pending.
+async function summaryOrders(branchId: string, dayStart: Date, dayEnd: Date) {
+  const today = Prisma.sql`BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)}`;
+  const list = (
+    bucket: keyof PreviewLists,
+    where: Prisma.Sql,
+    limit: number,
+    sort = Prisma.sql`created_at DESC`
+  ) =>
+    Prisma.sql`(SELECT ${bucket}::text AS bucket, _id FROM orders
+      WHERE "branchId"=${branchId} AND ${where} ORDER BY ${sort}, _id DESC LIMIT ${limit})`;
+  const rows = await prisma.$queryRaw<(PreviewOrder & { bucket: keyof PreviewLists })[]>(Prisma.sql`
+    SELECT tabs.bucket, o._id AS id, o."customerId", o."visitId", o.status, o."deliveryDate",
+      o.created_at AS "createdAt", o."frameBrand", o."lensBrand", o."lensType", o."lensIndex",
+      o."rightLensStatus", o."leftLensStatus", json_build_object('name', c.name, 'mobile', c.mobile) AS customer
+    FROM (
+      ${list("recentOrders", Prisma.sql`created_at ${today}`, RECENT_PREVIEW_LIMIT)}
+      UNION ALL
+      ${list("todayDeliveries", Prisma.sql`status='Ready' AND "deliveryDate" ${today}`, RECENT_PREVIEW_LIMIT, Prisma.sql`"deliveryDate" ASC, created_at DESC`)}
+      UNION ALL
+      ${list("pendingDeliveries", Prisma.sql`status NOT IN ('Delivered','Cancelled')`, OPERATIONS_PREVIEW_LIMIT)}
+      UNION ALL
+      ${list("todayDeliveredOrders", Prisma.sql`status='Delivered' AND "actualDeliveryDate" ${today}`, DASHBOARD_PREVIEW_LIMIT, Prisma.sql`"actualDeliveryDate" DESC`)}
+      UNION ALL
+      ${list("incompleteOrders", Prisma.sql`status='Draft'`, DASHBOARD_PREVIEW_LIMIT)}
+    ) tabs JOIN orders o ON o._id=tabs._id
+    JOIN customers c ON c._id=o."customerId" AND c."branchId"=${branchId}
+    ORDER BY tabs.bucket,
+      CASE WHEN tabs.bucket='todayDeliveries' THEN o."deliveryDate" END ASC,
+      CASE WHEN tabs.bucket='todayDeliveredOrders' THEN o."actualDeliveryDate" ELSE o.created_at END DESC, o._id DESC
+  `);
+  const lists: PreviewLists = {
+    recentOrders: [],
+    todayDeliveries: [],
+    pendingDeliveries: [],
+    todayDeliveredOrders: [],
+    incompleteOrders: [],
+  };
+  for (const { bucket, ...order } of rows) lists[bucket].push(order);
+  return lists;
+}
+
+async function fullOrders(branchId: string, dayStart: Date, dayEnd: Date) {
+  const [recentOrders, todayDeliveries, pendingDeliveries, todayDeliveredOrders, incompleteOrders] =
+    await Promise.all([
+      prisma.order.findMany({
+        where: { branchId, createdAt: { gte: dayStart, lte: dayEnd } },
+        orderBy: { createdAt: "desc" },
+        take: RECENT_PREVIEW_LIMIT,
+        select: orderSelect,
+      }),
+      prisma.order.findMany({
+        where: { branchId, status: "Ready", deliveryDate: { gte: dayStart, lte: dayEnd } },
+        orderBy: [{ deliveryDate: "asc" }, { createdAt: "desc" }],
+        take: RECENT_PREVIEW_LIMIT,
+        select: orderSelect,
+      }),
+      prisma.order.findMany({
+        where: { branchId, status: { notIn: ["Delivered", "Cancelled"] } },
+        orderBy: { createdAt: "desc" },
+        take: OPERATIONS_PREVIEW_LIMIT,
+        select: orderSelect,
+      }),
+      prisma.order.findMany({
+        where: {
+          branchId,
+          status: "Delivered",
+          actualDeliveryDate: { gte: dayStart, lte: dayEnd },
+        },
+        orderBy: { actualDeliveryDate: "desc" },
+        take: DASHBOARD_PREVIEW_LIMIT,
+        select: orderSelect,
+      }),
+      prisma.order.findMany({
+        where: { branchId, status: "Draft" },
+        orderBy: { createdAt: "desc" },
+        take: DASHBOARD_PREVIEW_LIMIT,
+        select: orderSelect,
+      }),
+    ]);
+  return {
+    recentOrders,
+    todayDeliveries,
+    pendingDeliveries,
+    todayDeliveredOrders,
+    incompleteOrders,
+  };
+}
+
+export async function getStats(summary = false) {
   const branchId = requireBranchId();
   const { start: dayStart, end: dayEnd } = getDayRange();
   const { start: weekStart, end: weekEnd } = getWeekRange();
@@ -293,19 +412,15 @@ export async function getStats() {
   const thirtyDaysAgo = istStartOfDay(thirtyDaysAgoKey);
 
   const prevMonthStart = istStartOfMonth(shiftDateKey(istDateKey(monthStart), -1));
-  const prevMonthEnd = istEndOfMonth(istDateKey(monthStart));
+  const prevMonthEnd = new Date(monthStart.getTime() - 1);
 
   const [
     scalarRows,
     pendingBills,
-    recentOrders,
-    todayDeliveries,
-    pendingDeliveries,
+    { recentOrders, todayDeliveries, pendingDeliveries, todayDeliveredOrders, incompleteOrders },
     dailySalesAgg,
     paymentsForModeSplit,
     orderStatusCounts,
-    todayDeliveredOrders,
-    incompleteOrders,
     weeklyOrderTrend,
     dailyCollectionAgg,
     inventoryForCategories,
@@ -332,39 +447,10 @@ export async function getStats() {
         customer: { select: { name: true, mobile: true } },
       },
     }),
-    prisma.order.findMany({
-      where: { branchId, createdAt: { gte: dayStart, lte: dayEnd } },
-      orderBy: { createdAt: "desc" },
-      take: RECENT_PREVIEW_LIMIT,
-      select: orderSelect,
-    }),
-    prisma.order.findMany({
-      where: { branchId, status: "Ready", deliveryDate: { gte: dayStart, lte: dayEnd } },
-      orderBy: [{ deliveryDate: "asc" }, { createdAt: "desc" }],
-      take: RECENT_PREVIEW_LIMIT,
-      select: orderSelect,
-    }),
-    prisma.order.findMany({
-      where: { branchId, status: { notIn: ["Delivered", "Cancelled"] } },
-      orderBy: { createdAt: "desc" },
-      take: OPERATIONS_PREVIEW_LIMIT,
-      select: orderSelect,
-    }),
+    summary ? summaryOrders(branchId, dayStart, dayEnd) : fullOrders(branchId, dayStart, dayEnd),
     dailySalesRows(branchId, thirtyDaysAgo, dayEnd),
     paymentModeSplitRows(branchId, monthStart, monthEnd),
     prisma.order.groupBy({ by: ["status"], where: { branchId }, _count: true }),
-    prisma.order.findMany({
-      where: { branchId, status: "Delivered", actualDeliveryDate: { gte: dayStart, lte: dayEnd } },
-      orderBy: { actualDeliveryDate: "desc" },
-      take: DASHBOARD_PREVIEW_LIMIT,
-      select: orderSelect,
-    }),
-    prisma.order.findMany({
-      where: { branchId, status: "Draft" },
-      orderBy: { createdAt: "desc" },
-      take: DASHBOARD_PREVIEW_LIMIT,
-      select: orderSelect,
-    }),
     weeklyOrderTrendRows(branchId, thirtyDaysAgo, dayEnd),
     dailyCollectionRows(branchId, thirtyDaysAgo, dayEnd),
     prisma.inventory.groupBy({
@@ -479,6 +565,9 @@ export async function getStats() {
     newCustomersToday,
     lowStock: lowStockItems,
     pendingPayments: pendingBillCount,
+    pendingAmount: scalars.pendingAmount,
+    dueToday: scalars.dueToday,
+    deliveredToday: scalars.deliveredToday,
     recentOrders: recentOrdersWithRx,
     todayDeliveries,
     pendingDeliveries,

@@ -49,23 +49,16 @@ function isNotFound(err: unknown) {
 }
 
 export async function getStats() {
-  const [totalItems, lowStock, warehouseItems, allForValue, recentItems] = await Promise.all([
-    Inventory.count(),
-    Inventory.count({ where: { quantity: { lte: 5 } } }),
-    Inventory.count({ where: { location: "warehouse" } }),
-    Inventory.findMany({ select: { quantity: true, sellingPrice: true } }),
+  const [totals, recentItems] = await Promise.all([
+    prisma.$queryRaw<
+      { totalItems: number; lowStock: number; warehouseItems: number; totalValue: number }[]
+    >`
+ SELECT COUNT(*)::int AS "totalItems",COUNT(*) FILTER(WHERE quantity<=5)::int AS "lowStock",
+ COUNT(*) FILTER(WHERE location='warehouse')::int AS "warehouseItems",
+ COALESCE(SUM(quantity*"sellingPrice"),0)::float8 AS "totalValue" FROM warehouse_inventory`,
     Inventory.findMany({ orderBy: { createdAt: "desc" }, take: 5 }),
   ]);
-
-  const totalValue = allForValue.reduce((s, i) => s + (i.quantity || 0) * (i.sellingPrice || 0), 0);
-
-  return {
-    totalItems,
-    lowStock,
-    warehouseItems,
-    totalValue,
-    recentItems: recentItems.map(toMongoDoc),
-  };
+  return { ...totals[0], recentItems: recentItems.map(toMongoDoc) };
 }
 
 export async function listInventory(query?: { search?: string } & ListPageParams) {

@@ -6,7 +6,7 @@ export function useDashboard() {
   const { data, loading, error, refetch } = useApi<DashboardData>(
     () => dashboardService.getData(),
     [],
-    { cacheKey: '/api/dashboard', ttl: 60_000 }
+    { cacheKey: '/api/dashboard/summary', ttl: 60_000 }
   );
 
   return { dashboard: data, loading, error, refetch };

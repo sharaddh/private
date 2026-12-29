@@ -521,6 +521,9 @@ export interface DashboardData {
   newCustomersToday: number;
   lowStock: number;
   pendingPayments: number;
+  pendingAmount?: number;
+  dueToday?: number;
+  deliveredToday?: number;
   recentOrders: Order[];
   todayDeliveries: Order[];
   pendingDeliveries: Order[];

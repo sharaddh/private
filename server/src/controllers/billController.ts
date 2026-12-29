@@ -1,3 +1,4 @@
+import { invalidateEntities } from "../middleware/cache";
 import { Request, Response } from "express";
 import * as billService from "../services/bill.service";
 import { sendSuccess, sendCreated } from "../utils/response";
@@ -5,16 +6,19 @@ import { sendSuccess, sendCreated } from "../utils/response";
 export async function create(req: Request, res: Response) {
   const { customerId, visitId, ...rest } = req.body;
   const data = await billService.createBill(rest, customerId, visitId);
+  await invalidateEntities("customer", "bill", "inventory");
   sendCreated(res, data);
 }
 
 export async function update(req: Request, res: Response) {
   const data = await billService.updateBill(req.params.id, req.body);
+  await invalidateEntities("customer", "bill", "inventory");
   sendSuccess(res, data);
 }
 
 export async function remove(req: Request, res: Response) {
   await billService.deleteBill(req.params.id);
+  await invalidateEntities("customer", "bill", "inventory");
   sendSuccess(res, null, "Bill deleted");
 }
 
@@ -26,6 +30,7 @@ export async function collectPayment(req: Request, res: Response) {
     paymentMode || "Cash",
     splits
   );
+  await invalidateEntities("customer", "payment");
   sendSuccess(res, data);
 }
 

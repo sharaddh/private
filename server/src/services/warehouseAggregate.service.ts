@@ -87,148 +87,111 @@ export async function getAllBranchInventory(query?: { search?: string }) {
   return allItems;
 }
 
-export async function getAllBranchStats() {
-  const branches = await getActiveBranches();
+type WarehouseTotals = {
+  totalItems: number;
+  lowStock: number;
+  warehouseItems: number;
+  totalValue: number;
+  totalLensCoatings: number;
+  totalLensStock: number;
+  totalUsers: number;
+  totalWithdrawals: number;
+  totalWithdrawnItems: number;
+};
 
-  let totalItems = 0;
-  let lowStock = 0;
-  let warehouseItems = 0;
-  let totalValue = 0;
-  let totalLensCoatings = 0;
-  let totalLensStock = 0;
-  const recentItems: AnyAgg[] = [];
-  const lowStockItems: AnyAgg[] = [];
+// The warehouse covers active branches plus its own tables. Aggregate in PostgreSQL
+// so neither the connection count nor the response size scales with the catalogue.
+function readWarehouseTotals() {
+  return prisma.$queryRaw<WarehouseTotals[]>`
+ WITH active AS (SELECT _id FROM branches WHERE "isActive"),
+ stock AS (
+  SELECT quantity,"sellingPrice",location FROM inventory WHERE "branchId" IN (SELECT _id FROM active)
+  UNION ALL SELECT quantity,"sellingPrice",location FROM warehouse_inventory
+ ), lenses AS (
+  SELECT quantities FROM lens_stock WHERE "branchId" IN (SELECT _id FROM active)
+  UNION ALL SELECT quantities FROM warehouse_lens_stock
+ ), inventory_totals AS (
+  SELECT COUNT(*)::int AS "totalItems",COUNT(*) FILTER(WHERE quantity<=5)::int AS "lowStock",
+   COUNT(*) FILTER(WHERE location='warehouse')::int AS "warehouseItems",
+   COALESCE(SUM(quantity*"sellingPrice"),0)::float8 AS "totalValue" FROM stock
+ ), withdrawals_totals AS (
+  SELECT COUNT(*)::int AS "totalWithdrawals",COALESCE(SUM("totalQuantity"),0)::float8 AS "totalWithdrawnItems" FROM withdrawals
+ )
+ SELECT inventory_totals.*,withdrawals_totals.*,
+   (SELECT COUNT(*)::int FROM users) AS "totalUsers",
+   (SELECT COUNT(*)::int FROM lenses) AS "totalLensCoatings",
+   (SELECT COALESCE(SUM(CASE WHEN jsonb_typeof(power.value)='number' THEN power.value::float8 END),0)
+    FROM lenses l
+    CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(l.quantities)='object' THEN l.quantities ELSE '{}'::jsonb END) lens
+    CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(lens.value)='object' THEN lens.value ELSE '{}'::jsonb END) power
+   ) AS "totalLensStock"
+ FROM inventory_totals CROSS JOIN withdrawals_totals`;
+}
 
-  function calcValue(items: { quantity: number | null; sellingPrice: number | null }[]) {
-    return items.reduce((s, i) => s + (i.quantity || 0) * (i.sellingPrice || 0), 0);
-  }
-
-  await Promise.all(
-    branches.map(async (branch) => {
-      try {
-        const [count, low, wh, recent, lowItems, allForValue, lensDocs] = await Promise.all([
-          prisma.inventory.count({ where: { branchId: branch.id } }),
-          prisma.inventory.count({ where: { branchId: branch.id, quantity: { lte: 5 } } }),
-          prisma.inventory.count({
-            where: { branchId: branch.id, location: "warehouse" },
-          }),
-          prisma.inventory.findMany({
-            where: { branchId: branch.id },
-            orderBy: { createdAt: "desc" },
-            take: 5,
-          }),
-          prisma.inventory.findMany({
-            where: { branchId: branch.id, quantity: { lte: 5, gt: 0 } },
-            orderBy: { quantity: "asc" },
-            take: 10,
-          }),
-          prisma.inventory.findMany({
-            where: { branchId: branch.id },
-            select: { quantity: true, sellingPrice: true },
-          }),
-          prisma.lensStock.findMany({ where: { branchId: branch.id } }),
-        ]);
-
-        totalItems += count;
-        lowStock += low;
-        warehouseItems += wh;
-        totalValue += calcValue(allForValue);
-
-        for (const item of recent) {
-          recentItems.push(withBranch(item, branch));
-        }
-        for (const item of lowItems) {
-          lowStockItems.push(withBranch(item, branch));
-        }
-
-        totalLensCoatings += lensDocs.length;
-        for (const doc of lensDocs) {
-          const q = (doc.quantities as Record<string, Record<string, number>>) || {};
-          for (const lensType of Object.keys(q)) {
-            for (const v of Object.values(q[lensType])) {
-              totalLensStock += v as number;
-            }
-          }
-        }
-      } catch (err) {
-        logger.error(`Failed to fetch stats from branch ${branch.name}`, {
-          error: (err as Error).message,
-        });
-      }
-    })
-  );
-
-  try {
-    const [mainCount, mainLow, mainWh, mainRecent, mainLowItems, mainAllForValue] =
-      await Promise.all([
-        prisma.warehouseInventory.count(),
-        prisma.warehouseInventory.count({ where: { quantity: { lte: 5 } } }),
-        prisma.warehouseInventory.count({ where: { location: "warehouse" } }),
-        prisma.warehouseInventory.findMany({ orderBy: { createdAt: "desc" }, take: 5 }),
-        prisma.warehouseInventory.findMany({
-          where: { quantity: { lte: 5, gt: 0 } },
-          orderBy: { quantity: "asc" },
-          take: 10,
-        }),
-        prisma.warehouseInventory.findMany({
-          select: { quantity: true, sellingPrice: true },
-        }),
-      ]);
-
-    totalItems += mainCount;
-    lowStock += mainLow;
-    warehouseItems += mainWh;
-    totalValue += calcValue(mainAllForValue);
-
-    for (const item of mainRecent) {
-      recentItems.push(withBranch(item, WAREHOUSE_BRANCH, "main"));
-    }
-    for (const item of mainLowItems) {
-      lowStockItems.push(withBranch(item, WAREHOUSE_BRANCH, "main"));
-    }
-
-    const mainLensDocs = await prisma.warehouseLensStock.findMany();
-    totalLensCoatings += mainLensDocs.length;
-    for (const doc of mainLensDocs) {
-      const q = (doc.quantities as Record<string, Record<string, number>>) || {};
-      for (const lensType of Object.keys(q)) {
-        for (const v of Object.values(q[lensType])) {
-          totalLensStock += v as number;
-        }
-      }
-    }
-  } catch (err) {
-    logger.error("Failed to fetch stats from main DB", { error: (err as Error).message });
-  }
-
-  recentItems.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  lowStockItems.sort((a, b) => (a.quantity || 0) - (b.quantity || 0));
-
-  const [totalUsers, totalWithdrawals, allWithdrawals, recentWithdrawals] = await Promise.all([
-    prisma.user.count(),
-    prisma.withdrawal.count(),
-    prisma.withdrawal.findMany({ select: { totalQuantity: true } }),
-    prisma.withdrawal.findMany({
-      orderBy: { withdrawnAt: "desc" },
-      take: 10,
-      include: { items: true },
+async function inventoryPreview(low: boolean) {
+  const take = low ? 10 : 5;
+  const where = low ? { quantity: { gt: 0, lte: 5 } } : {};
+  const orderBy = low
+    ? [{ quantity: "asc" as const }, { id: "asc" as const }]
+    : [{ createdAt: "desc" as const }, { id: "asc" as const }];
+  const [branchRows, mainRows] = await Promise.all([
+    prisma.inventory.findMany({
+      where: { ...where, branch: { isActive: true } },
+      orderBy,
+      take,
+      include: { branch: { select: { id: true, name: true, code: true } } },
     }),
+    prisma.warehouseInventory.findMany({ where, orderBy, take }),
   ]);
-  const totalWithdrawnItems = allWithdrawals.reduce((s, w) => s + (w.totalQuantity || 0), 0);
+  return [
+    ...branchRows.map(({ branch, ...item }) => withBranch(item, branch)),
+    ...mainRows.map((item) => withBranch(item, WAREHOUSE_BRANCH)),
+  ]
+    .sort((a, b) => (low ? a.quantity - b.quantity : b.createdAt.getTime() - a.createdAt.getTime()))
+    .slice(0, take);
+}
 
+// Keep the phone dashboard bounded even when a withdrawal contains hundreds of lines.
+function withdrawalPreviews() {
+  return prisma.$queryRaw<
+    {
+      id: string;
+      username: string;
+      totalQuantity: number;
+      totalPrice: number;
+      paid: boolean;
+      withdrawnAt: Date;
+      itemCount: number;
+      items: { coating: string; lensType: string; powerKey: string; quantity: number }[];
+    }[]
+  >`
+    SELECT w._id AS id,w.username,w."totalQuantity",w."totalPrice",w.paid,w."withdrawnAt",
+      (SELECT count(*)::int FROM withdrawal_items WHERE "withdrawalId"=w._id) AS "itemCount",
+      COALESCE((SELECT json_agg(line) FROM (
+        SELECT coating,"lensType","powerKey",quantity FROM withdrawal_items
+        WHERE "withdrawalId"=w._id ORDER BY _id LIMIT 4
+      ) line),'[]') AS items
+    FROM withdrawals w ORDER BY w."withdrawnAt" DESC,w._id DESC LIMIT 10`;
+}
+
+export async function getAllBranchStats(summary = false) {
+  const [totals, withdrawals, recentItems, lowStockItems] = await Promise.all([
+    readWarehouseTotals(),
+    summary
+      ? withdrawalPreviews()
+      : prisma.withdrawal.findMany({
+          orderBy: { withdrawnAt: "desc" },
+          take: 10,
+          include: { items: true },
+        }),
+    summary ? undefined : inventoryPreview(false),
+    summary ? undefined : inventoryPreview(true),
+  ]);
   return {
-    totalItems,
-    lowStock,
-    warehouseItems,
-    totalValue,
-    totalLensCoatings,
-    totalLensStock,
-    totalUsers,
-    totalWithdrawals,
-    totalWithdrawnItems,
-    recentItems: recentItems.slice(0, 5),
-    lowStockItems: lowStockItems.slice(0, 10),
-    recentWithdrawals: recentWithdrawals.map(toMongoDoc),
+    ...totals[0],
+    recentItems,
+    lowStockItems,
+    recentWithdrawals: withdrawals.map(toMongoDoc),
   };
 }
 

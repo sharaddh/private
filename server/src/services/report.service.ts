@@ -1,3 +1,4 @@
+import { utcTimestamp } from "../db/utcTimestamp";
 import { prisma, Prisma } from "../db/prisma";
 import { requireBranchId } from "../utils/scope";
 import { istStartOfDay, istEndOfDay, istStartOfToday } from "../utils/date";
@@ -65,8 +66,8 @@ function monthlyRevenueRows(branchId: string, start: Date, end: Date) {
     FROM "bills"
     WHERE "branchId" = ${branchId}
       AND "status" = 'Active'
-      AND "created_at" >= ${start}
-      AND "created_at" <= ${end}
+      AND "created_at" >= ${utcTimestamp(start)}
+      AND "created_at" <= ${utcTimestamp(end)}
     GROUP BY 1
     ORDER BY 1 ASC
   `);
@@ -79,8 +80,8 @@ function monthlyCollectionRows(branchId: string, start: Date, end: Date) {
            COUNT(*)::int AS "count"
     FROM "payments"
     WHERE "branchId" = ${branchId}
-      AND "paymentDate" >= ${start}
-      AND "paymentDate" <= ${end}
+      AND "paymentDate" >= ${utcTimestamp(start)}
+      AND "paymentDate" <= ${utcTimestamp(end)}
     GROUP BY 1
     ORDER BY 1 ASC
   `);
@@ -325,82 +326,72 @@ export async function getDeliveryReport() {
   };
 }
 
-// Grid and export share the same projection, filters and deterministic order.
+type CustomerRow = {
+  id: string;
+  name: string;
+  mobile: string | null;
+  totalVisits: number;
+  totalSpent: number;
+  pendingAmount: number;
+};
+type PendingRow = {
+  id: string;
+  billNumber: string;
+  createdAt: string;
+  totalAmount: number;
+  pendingAmount: number;
+  customer: { name: string };
+};
+
+// Each grid is a single statement so rows and totals see the same snapshot,
+// including an empty last page. Limit the relation join to the visible bills.
 export async function getReportRows(
   kind: "customers" | "pending",
   options: { page: number; limit: number; startDate?: string; endDate?: string }
 ) {
   const branchId = requireBranchId();
   const { page, limit, startDate, endDate } = options;
-  const paging = {
-    skip: (page - 1) * limit,
-    take: limit,
-    orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
-  };
-  const isolationLevel = Prisma.TransactionIsolationLevel.RepeatableRead;
+  const offset = (page - 1) * limit;
   if (kind === "customers") {
-    const select = {
-      id: true,
-      name: true,
-      mobile: true,
-      totalVisits: true,
-      totalSpent: true,
-      pendingAmount: true,
-    };
-    const [rows, total, firstVisit, returning, topCustomers] = await prisma.$transaction(
-      [
-        prisma.customer.findMany({ where: { branchId }, select, ...paging }),
-        prisma.customer.count({ where: { branchId } }),
-        prisma.customer.count({ where: { branchId, totalVisits: 1 } }),
-        prisma.customer.count({ where: { branchId, totalVisits: { gt: 1 } } }),
-        prisma.customer.findMany({
-          where: { branchId },
-          select,
-          take: 10,
-          orderBy: [{ totalSpent: "desc" }, { id: "asc" }],
-        }),
-      ],
-      { isolationLevel }
-    );
-    return { rows, total, firstVisit, returning, topCustomers };
+    const columns = Prisma.sql`_id AS id,name,mobile,"totalVisits","totalSpent","pendingAmount"`;
+    const [report] = await prisma.$queryRaw<
+      {
+        rows: CustomerRow[];
+        topCustomers: CustomerRow[];
+        total: number;
+        firstVisit: number;
+        returning: number;
+      }[]
+    >(Prisma.sql`
+ SELECT COUNT(*)::int AS total,
+ COUNT(*) FILTER(WHERE "totalVisits"=1)::int AS "firstVisit",
+ COUNT(*) FILTER(WHERE "totalVisits">1)::int AS "returning",
+ COALESCE((SELECT json_agg(p) FROM (
+ SELECT ${columns} FROM customers WHERE "branchId"=${branchId}
+ ORDER BY created_at DESC,_id DESC LIMIT ${limit} OFFSET ${offset}) p),'[]') AS rows,
+ COALESCE((SELECT json_agg(t) FROM (
+ SELECT ${columns} FROM customers WHERE "branchId"=${branchId}
+ ORDER BY "totalSpent" DESC,_id ASC LIMIT 10) t),'[]') AS "topCustomers"
+ FROM customers WHERE "branchId"=${branchId}
+ `);
+    return report;
   }
-  const range = {
-    gte: startDate ? istStartOfDay(startDate) : undefined,
-    lte: endDate ? istEndOfDay(endDate) : undefined,
-  };
-  const where = { branchId, status: "Active", pendingAmount: { gt: 0 }, createdAt: range };
-  const [rows, all, overdue] = await prisma.$transaction(
-    [
-      prisma.bill.findMany({
-        where,
-        select: {
-          id: true,
-          billNumber: true,
-          customer: { select: { name: true } },
-          createdAt: true,
-          totalAmount: true,
-          pendingAmount: true,
-        },
-        ...paging,
-      }),
-      prisma.bill.aggregate({ where, _count: true, _sum: { pendingAmount: true } }),
-      prisma.bill.aggregate({
-        where: {
-          ...where,
-          createdAt: {
-            ...range,
-            lte: new Date(Math.min(range.lte?.getTime() ?? Infinity, Date.now() - 31 * 86400000)),
-          },
-        },
-        _sum: { pendingAmount: true },
-      }),
-    ],
-    { isolationLevel }
-  );
-  return {
-    rows,
-    total: all._count,
-    amount: all._sum.pendingAmount ?? 0,
-    overdue: overdue._sum.pendingAmount ?? 0,
-  };
+  const where = Prisma.sql`"branchId"=${branchId} AND status='Active' AND "pendingAmount">0
+ ${startDate ? Prisma.sql`AND created_at >= ${utcTimestamp(istStartOfDay(startDate))}` : Prisma.empty}
+ ${endDate ? Prisma.sql`AND created_at <= ${utcTimestamp(istEndOfDay(endDate))}` : Prisma.empty}`;
+  const [report] = await prisma.$queryRaw<
+    { rows: PendingRow[]; total: number; amount: number; overdue: number }[]
+  >(Prisma.sql`
+ SELECT COUNT(*)::int AS total, COALESCE(SUM("pendingAmount"),0) AS amount,
+ COALESCE(SUM("pendingAmount") FILTER(WHERE created_at<=${utcTimestamp(new Date(Date.now() - 31 * 86400000))}),0) AS overdue,
+ COALESCE((SELECT json_agg(json_build_object('id',b._id,'billNumber',b."billNumber",
+ 'createdAt',to_char(b.created_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'totalAmount',b."totalAmount",
+ 'pendingAmount',b."pendingAmount",'customer',json_build_object('name',c.name))
+ ORDER BY b.created_at DESC,b._id DESC)
+ FROM (SELECT _id,"billNumber","customerId",created_at,"totalAmount","pendingAmount"
+ FROM bills WHERE ${where} ORDER BY created_at DESC,_id DESC LIMIT ${limit} OFFSET ${offset}) b
+ LEFT JOIN customers c ON c._id=b."customerId" AND c."branchId"=${branchId}),'[]') AS rows
+ FROM bills WHERE ${where}
+ `);
+  return report;
 }
