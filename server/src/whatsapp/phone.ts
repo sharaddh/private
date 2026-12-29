@@ -39,7 +39,12 @@ export function normalizePhone(raw: string | null | undefined): NormalizedPhone 
     candidate = `+${candidate.slice(2)}`;
   } else if (!candidate.startsWith("+")) {
     const digits = candidate.replace(/\D/g, "");
-    if (defaultCode && digits.startsWith(defaultCode) && digits.length > defaultCode.length + 6) {
+    if (
+      defaultCode &&
+      digits.startsWith(defaultCode) &&
+      digits.length > defaultCode.length + 6 &&
+      !(region === "IN" && digits.length === 10)
+    ) {
       candidate = `+${digits}`;
     } else if (digits.startsWith("0") && region) {
       candidate = `+${defaultCode}${digits.replace(/^0+/, "")}`;

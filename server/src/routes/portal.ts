@@ -4,6 +4,7 @@ import {
   portalIdentity as identity,
   normalizeName as normalize,
   newChallenge,
+  portalSessionEnd,
   otpEnabled,
   requestOtp,
   verifyOtp,
@@ -11,7 +12,7 @@ import {
 import { normalizeToE164 } from "../whatsapp/phone";
 import { logger } from "../utils/logger";
 import { orderNumber } from "../utils/orderNumber";
-import { Router, type Request } from "express";
+import { Router, type Request, type Response } from "express";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { Prisma, prisma } from "../db/prisma";
@@ -168,7 +169,7 @@ router.post(
       .object({ challenge: z.string().regex(/^[\w-]{43}$/), code: z.string().regex(/^\d{6}$/) })
       .strict()
       .parse(req.body);
-    res.json(await verifyOtp(challenge, code));
+    sendSession(res, await verifyOtp(challenge, code));
   })
 );
 
@@ -209,19 +210,45 @@ router.post(
     }
     const session = secret();
     const sessionEnd = new Date(
-      Math.min(grant.expiresAt?.getTime() ?? Infinity, Date.now() + 15 * 60_000)
+      Math.min(grant.expiresAt?.getTime() ?? Infinity, portalSessionEnd().getTime())
     );
     const changed = await prisma.portalAccess.updateMany({
       where: active,
       data: { sessionHash: hash(session), sessionEnd, failures: 0 },
     });
     if (!changed.count) throw denied();
-    res.json({ session, sessionEnd });
+    sendSession(res, { session, sessionEnd });
   })
 );
 
-async function current(req: Request) {
-  const token = req.get("authorization")?.match(/^Bearer ([\w-]{43})$/)?.[1];
+const cookieOptions = {
+  path: "/api/portal",
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: process.env.NODE_ENV === "production" ? ("none" as const) : ("lax" as const),
+};
+
+function sendSession(res: Response, result: { session: string; sessionEnd: Date }) {
+  res.cookie("kmj_portal", result.session, { ...cookieOptions, expires: result.sessionEnd });
+  res.set("Cache-Control", "no-store").json(result);
+}
+
+router.get(
+  "/session",
+  handle(async (req, res) => {
+    // Require a CORS preflight before accepting the cookie.
+    const session =
+      req.get("X-Portal-Restore") === "1"
+        ? req.get("cookie")?.match(/(?:^|;\s*)kmj_portal=([\w-]{43})(?:;|$)/)?.[1]
+        : undefined;
+    if (!session) return res.json(null);
+    const { sessionEnd } = await current(req, session);
+    res.set("Cache-Control", "no-store").json({ session, sessionEnd });
+  })
+);
+
+async function current(req: Request, restored?: string) {
+  const token = restored ?? req.get("authorization")?.match(/^Bearer ([\w-]{43})$/)?.[1];
   const expired = new AppError(401, "Your session has ended. Please sign in again.");
   if (!token) throw expired;
   const sessionHash = hash(token);
@@ -254,6 +281,7 @@ async function current(req: Request) {
 router.post(
   "/logout",
   handle(async (req, res) => {
+    res.clearCookie("kmj_portal", cookieOptions);
     const { sessionHash } = await current(req);
     await prisma.portalAccess.updateMany({
       where: { sessionHash },

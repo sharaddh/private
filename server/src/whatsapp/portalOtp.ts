@@ -45,7 +45,7 @@ export async function otpEnabled() {
   return Boolean(config?.portalOtpEnabled && config.sendEnabled && !config.killSwitch);
 }
 
-async function recipient(phoneE164: string) {
+async function recipient(phoneE164: string, requestedName?: string) {
   const matches = await prisma.whatsAppPreference.findMany({
     where: { phoneE164 },
     take: 2,
@@ -75,15 +75,11 @@ async function recipient(phoneE164: string) {
   )
     return;
   const c = pref.customer;
-  const a = c.portalAccess;
+  if (requestedName !== undefined && normalizeName(c.name) !== normalizeName(requestedName)) return;
   if (
-    !a ||
-    a.expiresAt ||
-    a.failures >= 5 ||
+    !c.mobile ||
     !c.branch.isActive ||
-    a.branchId !== c.branchId ||
     pref.branchId !== c.branchId ||
-    a.identityHash !== portalIdentity(c) ||
     normalizeToE164(c.mobile) !== phoneE164
   )
     return;
@@ -96,14 +92,28 @@ async function recipient(phoneE164: string) {
   if (duplicates.length) return;
   const stop = await prisma.whatsAppSubscription.findUnique({ where: { phoneE164 } });
   if (stop?.choice === "stop") return;
+  let a = c.portalAccess;
+  if (!a && requestedName !== undefined) {
+    // Insert only. A concurrent revocation or existing grant must survive.
+    await enrollPortal(c.id, c.branchId, c.name, c.mobile);
+    a = await prisma.portalAccess.findUnique({ where: { customerId: c.id } });
+  }
+  if (
+    !a ||
+    a.expiresAt ||
+    a.failures >= 5 ||
+    a.branchId !== c.branchId ||
+    a.identityHash !== portalIdentity(c)
+  )
+    return;
   return { c, a };
 }
 
 export async function requestOtp(name: string, mobile: string, challenge: string) {
   const phone = normalizeToE164(mobile);
   if (!phone || !(await otpEnabled())) return;
-  const eligible = await recipient(phone);
-  if (!eligible || normalizeName(eligible.c.name) !== normalizeName(name)) return;
+  const eligible = await recipient(phone, name);
+  if (!eligible) return;
   const { a } = eligible;
   const code = randomInt(100000, 1000000).toString();
   const challengeHash = hash(challenge);
@@ -195,11 +205,18 @@ export async function verifyOtp(challenge: string, code: string) {
   const eligible = phone && (await recipient(phone));
   if (!eligible || eligible.c.id !== grant.customerId) throw denied;
   const session = newChallenge();
-  const sessionEnd = new Date(Date.now() + 900000);
+  const sessionEnd = portalSessionEnd();
   const result = await prisma.portalAccess.updateMany({
     where: { ...active, otpExpires: { gt: new Date() }, otpHash, customerId: grant.customerId },
     data: { ...clear, sessionHash: hash(session), sessionEnd },
   });
   if (!result.count) throw denied;
   return { session, sessionEnd };
+}
+
+export function portalSessionEnd(start = new Date()) {
+  const end = new Date(start);
+  end.setUTCMonth(start.getUTCMonth() + 4, 0);
+  end.setUTCDate(Math.min(start.getUTCDate(), end.getUTCDate()));
+  return end;
 }

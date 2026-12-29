@@ -67,9 +67,10 @@ async function call<T>(path: string, method: string, token = '', body?: object):
   const res = await fetch((import.meta.env.VITE_API_URL || '') + '/api/portal/' + path, {
     method,
     cache: 'no-store',
-    credentials: 'omit',
+    credentials: 'include',
     signal: AbortSignal.timeout(15000),
     headers: {
+      ...(path === 'session' ? { 'X-Portal-Restore': '1' } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: 'Bearer ' + token } : {}),
     },
@@ -135,7 +136,10 @@ export default function Portal({ link }: { link: string }) {
     let active = true;
     void call<{ enabled: boolean }>('otp', 'GET')
       .then((r) => {
-        if (active) setAvailable(r.enabled);
+        if (active) {
+          setAvailable(r.enabled);
+          setOtp(r.enabled && !link);
+        }
       })
       .catch(() => {});
     return () => {
@@ -148,7 +152,24 @@ export default function Portal({ link }: { link: string }) {
     return () => clearTimeout(timer);
   }, [wait]);
   const [tab, setTab] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(!link);
+  useEffect(() => {
+    if (link) return;
+    let active = true;
+    void call<Session | null>('session', 'GET')
+      .then(async (saved) => {
+        if (!active || !saved) return;
+        await load(saved);
+        if (active) setSession(saved);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [link]);
   const [show, setShow] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -165,13 +186,12 @@ export default function Portal({ link }: { link: string }) {
     const check = () => {
       if (remaining() <= 0) expire();
     };
-    const timer = setTimeout(expire, remaining());
+    const timer = setInterval(check, 30_000);
     document.addEventListener('visibilitychange', check);
-    window.addEventListener('pagehide', expire);
+
     return () => {
-      clearTimeout(timer);
+      clearInterval(timer);
       document.removeEventListener('visibilitychange', check);
-      window.removeEventListener('pagehide', expire);
     };
   }, [session]);
   async function run(task: () => Promise<void>) {
@@ -207,13 +227,16 @@ export default function Portal({ link }: { link: string }) {
     document.querySelector('.kmj-portal')?.scrollTo(0, 0);
   }
   function logout() {
-    if (session) void call('logout', 'POST', session.session).catch(() => {});
-    setSession(null);
-    setData(null);
-    setError('');
-    setSaved(false);
-    setEnded(true);
-    document.querySelector('.kmj-portal')?.scrollTo(0, 0);
+    if (!session || busy) return;
+    void run(async () => {
+      await call('logout', 'POST', session.session);
+      setSession(null);
+      setData(null);
+      setError('');
+      setSaved(false);
+      setEnded(true);
+      document.querySelector('.kmj-portal')?.scrollTo(0, 0);
+    });
   }
   return (
     <div className={session ? 'kmj-portal account' : 'kmj-portal welcome'}>
@@ -254,7 +277,7 @@ export default function Portal({ link }: { link: string }) {
                       });
                   setChallenge('');
                   setMobile('');
-                  setOtp(false);
+                  setOtp(available);
                   go(0);
                   setShow(false);
                   setEnded(false);
@@ -264,6 +287,9 @@ export default function Portal({ link }: { link: string }) {
               }}
             >
               <h2>Sign in</h2>
+              {!legacy && (
+                <p>You’ll stay signed in for three months. Sign out on shared devices.</p>
+              )}
               {ended && <p role="status">Signed out. You can sign in again here.</p>}
               {available && !legacy && (
                 <div className="login-options" role="group" aria-label="Sign-in method">
@@ -346,8 +372,8 @@ export default function Portal({ link }: { link: string }) {
                     </>
                   ) : (
                     <p>
-                      Request one WhatsApp message to sign in. If you share a number or haven’t
-                      received a portal invitation, ask the store for your personal code.
+                      Use your registered WhatsApp number. If you share a number or haven’t opted
+                      in, ask the store for a personal code.
                     </p>
                   )}
                 </>

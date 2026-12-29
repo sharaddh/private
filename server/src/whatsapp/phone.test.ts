@@ -24,6 +24,7 @@ describe("normalizePhone", () => {
 
   it("adds the default country code to a local number", () => {
     expect(normalizeToE164("9876543210")).toBe("+919876543210");
+    expect(normalizeToE164("9123456789")).toBe("+919123456789");
   });
 
   it("normalizes a local number with a trunk zero", () => {
