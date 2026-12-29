@@ -10,10 +10,19 @@ interface PrescriptionData {
   rightEye?: Record<string, unknown>;
   leftEye?: Record<string, unknown>;
   pd?: string;
+  problems?: string;
   notes?: string;
 }
 
-const UPDATE_WHITELIST = ["customerId", "visitId", "rightEye", "leftEye", "pd", "notes"] as const;
+const UPDATE_WHITELIST = [
+  "customerId",
+  "visitId",
+  "rightEye",
+  "leftEye",
+  "pd",
+  "problems",
+  "notes",
+] as const;
 
 export async function listPrescriptions(customerId?: string, page: ListPageParams = {}) {
   const where: Record<string, unknown> = {};

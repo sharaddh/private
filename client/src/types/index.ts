@@ -120,6 +120,7 @@ export interface Prescription {
   leftEye: { dv: Partial<EyeData>; nv: Partial<EyeData>; pc?: Record<string, unknown> };
   pd?: string;
   nearPD?: string;
+  problems?: string;
   notes?: string;
 }
 

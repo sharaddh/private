@@ -25,6 +25,7 @@ export const createPrescriptionSchema = z.object({
     })
     .optional(),
   pd: z.string().optional(),
+  problems: z.string().optional(),
   notes: z.string().optional(),
 });
 

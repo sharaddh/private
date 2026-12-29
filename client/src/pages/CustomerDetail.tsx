@@ -386,6 +386,7 @@ export default function CustomerDetail() {
         },
       },
       pd: p?.pd || '',
+      problems: p?.problems || '',
       notes: p?.notes || '',
     });
     setEditingRx(true);
@@ -426,6 +427,7 @@ export default function CustomerDetail() {
           pc: cleanEyeEdit(editRxForm.leftEye?.pc),
         },
         pd: editRxForm.pd || undefined,
+        problems: editRxForm.problems || '',
         notes: editRxForm.notes || undefined,
       };
       const res = await api.put<any>(`/api/prescriptions/${linkedPrescription._id}`, payload);
@@ -2110,7 +2112,7 @@ export default function CustomerDetail() {
                             </div>
                           ))}
                         </div>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid gap-3 sm:grid-cols-3">
                           <div>
                             <label className={labelCls}>PD</label>
                             <PowerSelect
@@ -2121,6 +2123,16 @@ export default function CustomerDetail() {
                               ariaLabel="Pupillary distance"
                             />
                           </div>
+                          <label>
+                            <span className={labelCls}>{uiT('Problems', 'समस्याएँ')}</span>
+                            <input
+                              className={inputCls}
+                              value={editRxForm.problems || ''}
+                              onChange={(e) =>
+                                setEditRxForm({ ...editRxForm, problems: e.target.value })
+                              }
+                            />
+                          </label>
                           <div>
                             <label className={labelCls}>{uiT('Notes', 'नोट्स')}</label>
                             <input
@@ -2196,11 +2208,19 @@ export default function CustomerDetail() {
                               )}
                           </div>
                         </div>
-                        {(linkedPrescription.pd || linkedPrescription.notes) && (
-                          <div className="flex gap-4 mt-3 pt-3 border-t border-th-border text-base">
+                        {(linkedPrescription.pd ||
+                          linkedPrescription.problems ||
+                          linkedPrescription.notes) && (
+                          <div className="flex flex-wrap gap-4 mt-3 pt-3 border-t border-th-border text-base break-words">
                             {linkedPrescription.pd && (
                               <p className="text-th-secondary">
                                 <span className="font-medium">PD:</span> {linkedPrescription.pd}
+                              </p>
+                            )}
+                            {linkedPrescription.problems && (
+                              <p className="min-w-0 text-th-secondary">
+                                <span className="font-medium">{uiT('Problems', 'समस्याएँ')}</span>{' '}
+                                {linkedPrescription.problems}
                               </p>
                             )}
                             {linkedPrescription.notes && (

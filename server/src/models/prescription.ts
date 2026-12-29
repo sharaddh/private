@@ -16,6 +16,7 @@ const PrescriptionSchemaObj = new Schema(
     rightEye: { dv: EyeSchema, nv: EyeSchema, pc: EyeSchema },
     leftEye: { dv: EyeSchema, nv: EyeSchema, pc: EyeSchema },
     pd: { type: String },
+    problems: { type: String },
     notes: { type: String },
   },
   { timestamps: true }

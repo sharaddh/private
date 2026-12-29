@@ -196,6 +196,7 @@ model Prescription {
   rightEye   Json     @default("{}")
   leftEye    Json     @default("{}")
   pd         String?
+  problems   String?
   notes      String?
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")

@@ -25,6 +25,8 @@ import { getVariantBySku } from "../src/services/inventoryProduct.service";
 import * as inventoryService from "../src/services/inventory.service";
 import { createVisit, deleteVisit, updateVisit } from "../src/services/visit.service";
 import { createVisitSchema, updateVisitSchema } from "../src/validators/visit.validator";
+import { updatePrescription } from "../src/services/prescription.service";
+import { updatePrescriptionSchema } from "../src/validators/prescription.validator";
 import { createCustomer } from "../src/services/customer.service";
 import { executeTransaction } from "../src/services/workspace.service";
 import { enqueueEventSafely } from "../src/whatsapp/events";
@@ -1143,4 +1145,24 @@ it("keeps V2 lots and movements in their branch and reverses a withdrawal only o
     ).toBe(2);
   }
   expect(await prisma.inventoryMovement.count({ where: { branchId: branchA.id } })).toBe(3);
+});
+
+it("saves and clears prescription problems separately from notes during a visit", async () => {
+  await inBranch(branchA.id, async () => {
+    const result = await executeTransaction({
+      customerId: customerA.id,
+      visit: {},
+      prescription: { pd: "62", notes: "Review", problems: "Sample problem" },
+    });
+    const rx = await prisma.prescription.findFirstOrThrow({ where: { customerId: customerA.id } });
+    expect(rx).toMatchObject({
+      problems: "Sample problem",
+      notes: "Review",
+      visitId: (result.visit as { id: string }).id,
+    });
+    for (const problems of ["Edited", ""]) {
+      const edited = await updatePrescription(rx.id, updatePrescriptionSchema.parse({ problems }));
+      expect(edited).toMatchObject({ problems, notes: "Review", pd: "62" });
+    }
+  });
 });
