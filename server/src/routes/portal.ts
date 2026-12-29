@@ -42,9 +42,23 @@ const digits = (mobile: string | null) => (mobile || "").replace(/\D/g, "");
 const denied = () =>
   new AppError(
     401,
-    "Check your name and last four digits. If the link has expired or is locked, ask KMJ Optical for a new one."
+    "Check your name, mobile digits and access code. Contact KMJ Optical if you need a replacement code."
   );
-const key = z.string().regex(/^[\w-]{43}$/);
+// Keep existing private invitations valid only through their original expiry.
+// New reusable codes have 80 random bits and never appear in a URL.
+const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+function issueCode() {
+  return Array.from(randomBytes(16), (byte) => alphabet[byte & 31]).join("");
+}
+const key = z.union([
+  z.string().regex(/^[\w-]{43}$/),
+  z
+    .string()
+    .max(32)
+    .transform((value) => value.replace(/[ -]/g, "").toUpperCase())
+    .pipe(z.string().regex(/^[2-9A-HJ-NP-Z]{16}$/)),
+]);
+const unexpired = () => ({ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] });
 const contact = z
   .object({
     email: z.union([z.email().max(254), z.literal("")]),
@@ -66,7 +80,7 @@ router.post(
       .strict()
       .parse(req.body);
     const linkHash = hash(link);
-    const active = { linkHash, expiresAt: { gt: new Date() }, failures: { lt: 5 } };
+    const active = { linkHash, ...unexpired(), failures: { lt: 5 } };
     const grant = await prisma.portalAccess.findFirst({
       where: active,
       include: {
@@ -93,7 +107,9 @@ router.post(
       throw denied();
     }
     const session = secret();
-    const sessionEnd = new Date(Math.min(grant.expiresAt.getTime(), Date.now() + 15 * 60_000));
+    const sessionEnd = new Date(
+      Math.min(grant.expiresAt?.getTime() ?? Infinity, Date.now() + 15 * 60_000)
+    );
     const changed = await prisma.portalAccess.updateMany({
       where: active,
       data: { sessionHash: hash(session), sessionEnd, failures: 0 },
@@ -105,14 +121,11 @@ router.post(
 
 async function current(req: Request) {
   const token = req.get("authorization")?.match(/^Bearer ([\w-]{43})$/)?.[1];
-  const expired = new AppError(
-    401,
-    "Your session has ended. Open your personal link to sign in again."
-  );
+  const expired = new AppError(401, "Your session has ended. Please sign in again.");
   if (!token) throw expired;
   const sessionHash = hash(token);
   const access = await prisma.portalAccess.findFirst({
-    where: { sessionHash, sessionEnd: { gt: new Date() }, expiresAt: { gt: new Date() } },
+    where: { sessionHash, sessionEnd: { gt: new Date() }, ...unexpired() },
     include: {
       customer: {
         select: {
@@ -235,7 +248,7 @@ router.use("/admin", authenticate, requireRole("owner"), branchScope, (_req, res
   next();
 });
 router.post(
-  "/admin/link/:id",
+  ["/admin/link/:id", "/admin/code/:id"],
   handle(async (req, res) => {
     const branchId = requireBranchId();
     const customerId = req.params.id;
@@ -245,12 +258,13 @@ router.post(
     });
     if (!c || !normalize(c.name) || digits(c.mobile).length < 10)
       throw new AppError(400, "Check the customer name and mobile number before creating a link.");
-    const link = secret();
+    const reusable = req.path.startsWith("/admin/code/");
+    const link = reusable ? issueCode() : secret();
     const data = {
       linkHash: hash(link),
       branchId,
       identityHash: identity(c),
-      expiresAt: new Date(Date.now() + 7 * 86400000),
+      expiresAt: reusable ? null : new Date(Date.now() + 7 * 86400000),
       failures: 0,
       sessionHash: null,
       sessionEnd: null,
@@ -260,11 +274,14 @@ router.post(
       create: { customerId, ...data },
       update: data,
     });
-    res.json({ success: true, data: { link } });
+    res.json({
+      success: true,
+      data: reusable ? { code: link.match(/.{4}/g)?.join("-") } : { link },
+    });
   })
 );
 router.delete(
-  "/admin/link/:id",
+  ["/admin/link/:id", "/admin/code/:id"],
   handle(async (req, res) => {
     await prisma.portalAccess.deleteMany({
       where: { customerId: req.params.id, branchId: requireBranchId() },

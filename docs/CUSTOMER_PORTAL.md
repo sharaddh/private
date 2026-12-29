@@ -1,21 +1,25 @@
 # KMJ Optical customer portal
 
-## Give a customer access
+## One shared link
 
-1. As the branch owner, open Customers and select the correct customer. Check the full name and mobile number, especially for families sharing a phone. Verify the recipient before sharing records.
-2. Expand **Customer portal**, select **Create private link**, confirm and select **Copy link**. Send the complete link privately to the verified customer. Never post it publicly. KMJ does not message anyone automatically.
-3. The customer opens the link and enters the name on the bill and the last four digits of the registered mobile, including any leading zeros. Capitalization and extra spaces in the name are ignored.
+[Open the KMJ customer portal](https://kmjoptical.onrender.com/?portal=1). This address is permanent. You can post it publicly or copy it from **Settings → Customer portal**. It contains no personal information.
 
-Each link works for seven days. Creating another link replaces the previous one. Five failed attempts lock the link. For recovery verify the recipient again and issue a fresh link. Use **Disable access** immediately if a link went to the wrong person. This prevents further API access. Information already displayed or copied cannot be recalled.
+1. As the owner, open **Customers**, select the correct customer and expand **Customer portal**. Verify the recipient, especially for families sharing a phone.
+2. Select **Create personal code**. Copy it before closing the panel. Give the code privately to that customer. Never include it in the public link or an announcement. KMJ does not send it automatically.
+3. The customer opens the shared address and enters the full name on the bill, the last four registered mobile digits including any leading zeros, and the code. They can paste the code with or without spaces and hyphens.
 
-The link itself is a credential. The name and digits alone cannot open records. Anyone who has all three can sign in. The portal does not verify possession of the phone by SMS. It keeps the session in memory for up to 15 minutes, with one active session per customer. After a reload or sign-out, reopen the original private link.
+Codes have no scheduled expiry. A replacement invalidates the old credential and session. Changing the registered name or phone requires a new code. Five wrong name or mobile checks for a valid code lock it. Use **Disable access** immediately if someone else receives the code. Already displayed information cannot be recalled.
+
+Sessions last up to 15 minutes, one per customer. Reopen the shared address to sign in again. The portal does not verify possession of the phone by OTP. Anyone who has all three details can sign in.
+
+Private links issued before this change retain their original expiry. When moving a customer to the shared address, issue a personal code. This disables the old link.
 
 ## Customer view
 
 - **Orders** shows up to 20 recent orders. Select **Refresh** for the current stage.
 - **Prescription** shows up to ten recent prescriptions. Only optical readings and PD are included. Staff notes and recorded problems stay private.
 - **Purchases** shows up to 20 recent active bills, their items, totals and the balance on each bill.
-- **Profile** allows changes to email, city and address. The shop handles identity changes. Issue a new link after changing the registered name or phone.
+- **Profile** allows changes to email, city and address. The shop handles identity changes. Issue a new code after changing the registered name or phone.
 
 ## Publish a branch offer
 

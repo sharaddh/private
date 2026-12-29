@@ -10,9 +10,47 @@ const primary =
   'rounded-lg bg-[#1ed760] text-black px-4 py-2 min-h-11 font-bold disabled:opacity-50';
 const input = 'block rounded-lg border border-th-border bg-th-input text-th-text w-full mt-1 p-3';
 
+export function PortalAddress() {
+  const [message, setMessage] = useState('');
+  const url = location.origin + location.pathname + '?portal=1';
+  return (
+    <div className="space-y-2 text-th-text">
+      <h3 className="font-bold">Shared portal link</h3>
+      <p className="text-th-muted">
+        Share this permanent address with everyone. Each customer signs in with their own access
+        code.
+      </p>
+      <div className="flex gap-2">
+        <input
+          className={input + ' min-w-0'}
+          readOnly
+          value={url}
+          aria-label="Shared portal link"
+          onFocus={(e) => e.target.select()}
+        />
+        <button
+          type="button"
+          className={button + ' shrink-0'}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(url);
+              setMessage('Portal link copied.');
+            } catch {
+              setMessage('Select the address and copy it manually.');
+            }
+          }}
+        >
+          Copy link
+        </button>
+      </div>
+      <p role="status">{message}</p>
+    </div>
+  );
+}
+
 export function PortalLink({ id }: { id: string }) {
   const { user } = useAuth();
-  const [url, setUrl] = useState('');
+  const [code, setCode] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   if (user?.role !== 'owner') return null;
@@ -20,26 +58,25 @@ export function PortalLink({ id }: { id: string }) {
     if (
       !window.confirm(
         remove
-          ? 'Disable this customer’s link and end their session?'
-          : 'Create a private link for this customer? Any previous link and session will stop working.'
+          ? 'Disable this customer’s code and end their session?'
+          : 'Create a personal code for this customer? Any previous code and session will stop working.'
       )
     )
       return;
     setBusy(true);
     setNotice('');
-    setUrl('');
+    setCode('');
     try {
-      const path = base + '/link/' + encodeURIComponent(id);
+      const path = base + '/code/' + encodeURIComponent(id);
       const r = remove
-        ? await api.del<{ link: string }>(path)
-        : await api.post<{ link: string }>(path, {});
+        ? await api.del<{ code: string }>(path)
+        : await api.post<{ code: string }>(path, {});
       if (!r.success) {
         setNotice(r.message || 'Please try again.');
         return;
       }
       if (remove) setNotice('Access disabled.');
-      else if (r.data?.link)
-        setUrl(location.origin + location.pathname + '?portal=1#/portal/' + r.data.link);
+      else if (r.data?.code) setCode(r.data.code);
     } finally {
       setBusy(false);
     }
@@ -49,7 +86,7 @@ export function PortalLink({ id }: { id: string }) {
       className="mt-4 border-t border-th-border pt-3 text-th-text"
       onToggle={(e) => {
         if (!e.currentTarget.open) {
-          setUrl('');
+          setCode('');
           setNotice('');
         }
       }}
@@ -57,39 +94,41 @@ export function PortalLink({ id }: { id: string }) {
       <summary className="font-semibold cursor-pointer py-2">
         <Link2 className="inline mx-1" size={18} /> Customer portal
       </summary>
+      <PortalAddress />
       <p className="my-2 text-th-muted">
-        Share privately with the verified customer only. Valid for 7 days. Sign in with the full
-        name on file and last 4 mobile digits.
+        Give this reusable code only to the verified customer. It stays valid until replaced or
+        disabled. They also enter their full name and last 4 mobile digits. Copy the code before
+        closing this panel.
       </p>
       <div className="flex flex-wrap gap-2">
         <button className={primary} disabled={busy} onClick={() => change(false)}>
-          Create private link
+          Create personal code
         </button>
         <button className={button} disabled={busy} onClick={() => change(true)}>
           Disable access
         </button>
       </div>
-      {url && (
+      {code && (
         <div className="flex gap-2 mt-3">
           <input
             className={input + ' min-w-0'}
-            aria-label="Private customer link"
+            aria-label="Private customer code"
             readOnly
-            value={url}
+            value={code}
             onFocus={(e) => e.target.select()}
           />
           <button
             className={button + ' shrink-0'}
             onClick={async () => {
               try {
-                await navigator.clipboard.writeText(url);
-                setNotice('Link copied.');
+                await navigator.clipboard.writeText(code);
+                setNotice('Code copied.');
               } catch {
-                setNotice('Select the link and copy it manually.');
+                setNotice('Select the code and copy it manually.');
               }
             }}
           >
-            Copy link
+            Copy code
           </button>
         </div>
       )}
@@ -149,6 +188,7 @@ export function PortalOffer() {
         void save(e.currentTarget);
       }}
     >
+      <PortalAddress />
       <h2 className="font-bold text-xl">Customer portal offer</h2>
       <p className="text-th-muted">
         One announcement appears for signed-in customers at this branch until the end date. No

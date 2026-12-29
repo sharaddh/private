@@ -1385,7 +1385,7 @@ model PortalAccess {
   branchId String
   linkHash String @unique
   identityHash String
-  expiresAt DateTime
+  expiresAt DateTime?
   failures Int @default(0)
   sessionHash String? @unique
   sessionEnd DateTime?

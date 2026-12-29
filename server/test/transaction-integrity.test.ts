@@ -1526,6 +1526,28 @@ it("isolates portal access, locks guesses and ends replaced or revoked sessions"
       403
     );
     expect((await request("/admin/link/" + customerB.id, "POST", auth)).status).toBe(400);
+    const codePath = "/admin/code/" + customerA.id;
+    const code = (
+      (await (await request(codePath, "POST", auth)).json()) as { data: { code: string } }
+    ).data.code;
+    expect(code).toMatch(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/);
+    const grant = await prisma.portalAccess.findUniqueOrThrow({
+      where: { customerId: customerA.id },
+    });
+    expect(grant.expiresAt).toBeNull();
+    expect(grant.linkHash).not.toBe(code.replaceAll("-", ""));
+    const codeSession = await session(code.toLowerCase().replaceAll("-", " "));
+    expect((await request("/me", "GET", codeSession)).status).toBe(200);
+    expect((await request("/logout", "POST", codeSession)).status).toBe(200);
+    expect((await request("/me", "GET", codeSession)).status).toBe(401);
+    expect((await login(code)).status).toBe(200);
+    const legacy = await issue();
+    expect((await login(code)).status).toBe(401);
+    await prisma.portalAccess.update({
+      where: { customerId: customerA.id },
+      data: { expiresAt: new Date(0) },
+    });
+    expect((await login(legacy)).status).toBe(401);
     const first = await issue();
     for (let i = 0; i < 5; i++) expect((await login(first, "3333")).status).toBe(401);
     expect((await login(first)).status).toBe(401);
