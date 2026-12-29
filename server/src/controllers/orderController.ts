@@ -30,6 +30,7 @@ export async function getById(req: BranchRequest, res: Response) {
 export async function list(req: BranchRequest, res: Response) {
   const { customerId, status, startDate, endDate, dateField, page, limit, cursor } = req.query;
   const data = await orderService.listOrders({
+    search: typeof req.query.search === "string" ? req.query.search : undefined,
     customerId: customerId as string,
     status: status as string,
     startDate: startDate as string,
@@ -45,6 +46,7 @@ export async function list(req: BranchRequest, res: Response) {
 export async function statusCounts(req: BranchRequest, res: Response) {
   const { customerId, startDate, endDate, dateField } = req.query;
   const data = await orderService.getOrderStatusCounts({
+    search: typeof req.query.search === "string" ? req.query.search : undefined,
     customerId: customerId as string,
     startDate: startDate as string,
     endDate: endDate as string,
@@ -81,4 +83,10 @@ export async function setReviewed(req: BranchRequest, res: Response) {
   const data = await orderService.setReviewed(req.params.id, reviewed);
   await invalidateEntities("order");
   sendSuccess(res, data);
+}
+
+export async function stepBack(req: BranchRequest, res: Response) {
+  const result = await orderService.stepBackOrder(req.params.id, req.body);
+  await invalidateEntities("order", "delivery");
+  sendSuccess(res, result);
 }

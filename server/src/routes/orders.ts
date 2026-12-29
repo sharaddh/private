@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { collectOrderPayment } from "../services/order.service";
-import { authenticate } from "../middleware/auth";
+import { authenticate, requireRole } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { audit } from "../middleware/audit";
 import { asyncHandler } from "../middleware/asyncHandler";
 import { invalidateEntities } from "../middleware/cache";
 import {
+  stepBackSchema,
   createOrderSchema,
   updateOrderSchema,
   statusUpdateSchema,
@@ -56,6 +57,14 @@ router.patch(
 
 router.patch("/:id/review", authenticate, asyncHandler(orderController.setReviewed));
 
+router.patch(
+  "/:id/step-back",
+  authenticate,
+  requireRole("owner"),
+  audit,
+  validate(stepBackSchema, "body"),
+  asyncHandler(orderController.stepBack)
+);
 router.patch(
   "/:id/status",
   authenticate,

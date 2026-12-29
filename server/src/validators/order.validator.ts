@@ -81,3 +81,12 @@ export const collectPaymentSchema = z.object({
   paymentMode: z.enum(VALID_PAYMENT_MODES).optional(),
   splits: splitsSchema.optional(),
 });
+
+export const stepBackSchema = z
+  .object({
+    expectedStatus: z.enum(["Draft", "Ordered", "In Lab", "Ready"]),
+    expectedForwardedCount: z.number().int().nonnegative(),
+    expectedUpdatedAt: z.string().datetime(),
+    undoQuantity: z.number().int().positive().optional(),
+  })
+  .strict();

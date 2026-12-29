@@ -81,6 +81,7 @@ interface StatusUpdateData {
 }
 
 interface OrderFilters {
+  search?: string;
   customerId?: string;
   status?: string;
   startDate?: string;
@@ -362,6 +363,35 @@ export async function getOrderById(orderId: string): Promise<OrderResult> {
 export function buildOrderWhere(filters: OrderFilters): Record<string, unknown> {
   const where: Record<string, unknown> = {};
 
+  const query = filters.search?.trim().slice(0, 100);
+  if (query) {
+    const contains = (value: string) => ({
+      contains: value.replace(/[\\%_]/g, "\\$&"),
+      mode: "insensitive",
+    });
+    const digits = query.replace(/\D/g, "");
+    const id = query.replace(/^ORD-/i, "");
+    where.OR = [
+      ...(id ? [{ id: contains(id) }] : []),
+      { customer: { name: contains(query) } },
+      { customer: { customerId: contains(query) } },
+      ...(/^[+\d ()-]+$/.test(query) && digits
+        ? [
+            {
+              customer: {
+                mobile: contains(
+                  digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits
+                ),
+              },
+            },
+          ]
+        : []),
+      { bills: { some: { billNumber: contains(query) } } },
+      { frameBrand: contains(query) },
+      { frameModel: contains(query) },
+      { lensBrand: contains(query) },
+    ];
+  }
   if (filters.customerId) {
     where.customerId = filters.customerId;
   }
@@ -453,6 +483,7 @@ export async function listOrders(filters: OrderFilters): Promise<PaginatedResult
         visitId: true,
         orderId: true,
         customerId: true,
+        billNumber: true,
         totalAmount: true,
         pendingAmount: true,
         status: true,
@@ -669,4 +700,61 @@ export async function setReviewed(orderId: string, reviewed: boolean): Promise<O
   }
   const order = await Order.update({ where: { id: orderId }, data: { reviewed } });
   return order as unknown as OrderResult;
+}
+
+// A correction is not a new fulfillment event. Never collect money, move
+// inventory or issue a second WhatsApp notification on a backward step.
+export async function stepBackOrder(
+  orderId: string,
+  input: {
+    expectedStatus: string;
+    expectedForwardedCount: number;
+    expectedUpdatedAt: string;
+    undoQuantity?: number;
+  }
+) {
+  const branchId = requireBranchId();
+  const previous: Record<string, string> = {
+    Ready: "In Lab",
+    "In Lab": "Ordered",
+    Ordered: "Draft",
+  };
+  const { expectedStatus: status, expectedForwardedCount: count, undoQuantity } = input;
+  if (!["Draft", "Ordered", "In Lab", "Ready"].includes(status) || (!count && !previous[status]))
+    throw new AppError(400, "No earlier processing stage");
+  if (count ? !undoQuantity || undoQuantity > count : undoQuantity !== undefined)
+    throw new AppError(400, "Check the number of pairs to undo");
+  return prisma.$transaction(async (tx) => {
+    const claim = await tx.order.updateMany({
+      where: {
+        id: orderId,
+        branchId,
+        status,
+        forwardedCount: count,
+        updatedAt: new Date(input.expectedUpdatedAt),
+        actualDeliveryDate: null,
+      },
+      data: count ? { forwardedCount: count - undoQuantity! } : { status: previous[status] },
+    });
+    if (!claim.count)
+      throw new AppError(409, "This order changed. Review its current stage before going back.");
+    if (
+      await tx.delivery.findFirst({
+        where: {
+          branchId,
+          orderId,
+          OR: [{ status: { notIn: ["Ready", "Pending"] } }, { actualDeliveryDate: { not: null } }],
+        },
+        select: { id: true },
+      })
+    )
+      throw new AppError(409, "Check this order in Delivery before changing its stage.");
+    if (!count && status === "Ready")
+      await tx.delivery.updateMany({
+        where: { branchId, orderId, status: "Ready" },
+        data: { status: "Pending" },
+      });
+    const order = await tx.order.findFirstOrThrow({ where: { id: orderId, branchId } });
+    return { order, partial: order.forwardedCount > 0, forwardedCount: order.forwardedCount };
+  });
 }
