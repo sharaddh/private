@@ -19,8 +19,8 @@ export function PortalAddress() {
     <div className="space-y-2 text-th-text">
       <h3 className="font-bold">Shared portal link</h3>
       <p className="text-th-muted">
-        Customers can use a personal code here. Eligible customers can also request a one-time code
-        when WhatsApp login is enabled.
+        Customers enter their registered mobile number, verify a WhatsApp code and choose their
+        profile.
       </p>
       <div className="flex gap-2">
         <input
@@ -52,7 +52,6 @@ export function PortalAddress() {
 
 export function PortalLink({ id }: { id: string }) {
   const { user } = useAuth();
-  const [code, setCode] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   if (user?.role !== 'owner') return null;
@@ -60,25 +59,21 @@ export function PortalLink({ id }: { id: string }) {
     if (
       !window.confirm(
         remove
-          ? 'Disable personal and WhatsApp sign-in and end this customer’s session?'
-          : 'Create a personal code for this customer? Any previous code and session will stop working.'
+          ? 'Disable WhatsApp sign-in and end this customer’s session?'
+          : 'Enable WhatsApp sign-in for this customer’s current number and end any existing session?'
       )
     )
       return;
     setBusy(true);
     setNotice('');
-    setCode('');
     try {
-      const path = base + '/code/' + encodeURIComponent(id);
-      const r = remove
-        ? await api.del<{ code: string }>(path)
-        : await api.post<{ code: string }>(path, {});
+      const path = base + '/access/' + encodeURIComponent(id);
+      const r = remove ? await api.del<void>(path) : await api.post<void>(path, {});
       if (!r.success) {
         setNotice(r.message || 'Please try again.');
         return;
       }
-      if (remove) setNotice('Access disabled.');
-      else if (r.data?.code) setCode(r.data.code);
+      setNotice(remove ? 'Access disabled.' : 'Access enabled.');
     } finally {
       setBusy(false);
     }
@@ -88,7 +83,6 @@ export function PortalLink({ id }: { id: string }) {
       className="mt-4 border-t border-th-border pt-3 text-th-text"
       onToggle={(e) => {
         if (!e.currentTarget.open) {
-          setCode('');
           setNotice('');
         }
       }}
@@ -98,42 +92,16 @@ export function PortalLink({ id }: { id: string }) {
       </summary>
       <PortalAddress />
       <p className="my-2 text-th-muted">
-        Give this reusable code only to the verified customer. It stays valid until replaced or
-        disabled. They also enter their full name and last 4 mobile digits. Copy the code before
-        closing this panel.
+        Anyone who verifies this mobile number can open all enabled profiles linked to it.
       </p>
       <div className="flex flex-wrap gap-2">
         <button className={primary} disabled={busy} onClick={() => change(false)}>
-          Create personal code
+          Enable access
         </button>
         <button className={button} disabled={busy} onClick={() => change(true)}>
           Disable access
         </button>
       </div>
-      {code && (
-        <div className="flex gap-2 mt-3">
-          <input
-            className={input + ' min-w-0'}
-            aria-label="Private customer code"
-            readOnly
-            value={code}
-            onFocus={(e) => e.target.select()}
-          />
-          <button
-            className={button + ' shrink-0'}
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(code);
-                setNotice('Code copied.');
-              } catch {
-                setNotice('Select the code and copy it manually.');
-              }
-            }}
-          >
-            Copy code
-          </button>
-        </div>
-      )}
       <p role="status">{notice}</p>
     </details>
   );

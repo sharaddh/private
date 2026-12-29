@@ -1489,7 +1489,7 @@ it("deduplicates trimmed suggestions and counts customer visits in the selected 
   });
 });
 
-it("isolates portal access, locks guesses and ends replaced or revoked sessions", async () => {
+it("isolates portal access, verifies shared numbers and ends replaced or revoked sessions", async () => {
   const { default: express } = await import("express");
   const { default: portal } = await import("../src/routes/portal");
   const { signAccess } = await import("../src/utils/jwt");
@@ -1514,45 +1514,95 @@ it("isolates portal access, locks guesses and ends replaced or revoked sessions"
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
       body: body && JSON.stringify(body),
     });
-  const path = "/admin/link/" + customerA.id;
-  const issue = async () =>
-    ((await (await request(path, "POST", auth)).json()) as { data: { link: string } }).data.link;
-  const login = (link: string, pin = "0001") =>
-    request("/login", "POST", "", { link, name: " customer  A ", pin });
-  const session = async (link: string) =>
-    ((await (await login(link)).json()) as { session: string }).session;
+  const path = "/admin/access/" + customerA.id;
+  const { MetaWhatsAppCloudProvider } = await import("../src/whatsapp/meta.provider");
+  const send = vi
+    .spyOn(MetaWhatsAppCloudProvider.prototype, "sendTemplate")
+    .mockImplementation(async () => ({
+      providerMessageId: crypto.randomUUID(),
+      acceptedAt: new Date(),
+      providerStatus: "accepted",
+    }));
+  const mobile = "9000000001";
+  const start = async () => {
+    const result = await request("/otp/request", "POST", "", { mobile });
+    expect(result.status).toBe(202);
+    const body = await result.json();
+    expect(Object.keys(body)).toEqual(["challenge"]);
+    const code = send.mock.calls.at(-1)![0].bodyParameters[0];
+    return { challenge: body.challenge, code };
+  };
+  const verify = (body: object) => request("/otp/verify", "POST", "", body);
+  const select = (selection: string, customerId: string) =>
+    request("/otp/select", "POST", "", { selection, customerId });
+  const login = async () => {
+    const verified = await verify(await start());
+    expect(verified.status).toBe(200);
+    const { selection, profiles } = await verified.json();
+    expect(profiles.map((p: { name: string }) => p.name).sort()).toEqual(["Customer A", "Family"]);
+    expect((await select(selection, customerB.id)).status).toBe(401);
+    const result = await select(selection, customerA.id);
+    expect(result.status).toBe(200);
+    expect(result.headers.get("set-cookie")).toContain("HttpOnly");
+    expect((await select(selection, customerA.id)).status).toBe(401);
+    return (await result.json()).session;
+  };
   try {
+    vi.stubEnv("WHATSAPP_PROVIDER", "meta");
+    vi.stubEnv("WHATSAPP_SEND_ENABLED", "true");
+    vi.stubEnv("WHATSAPP_CONFIG_BRANCH_ID", branchA.id);
+    for (const key of [
+      "META_ACCESS_TOKEN",
+      "META_PHONE_NUMBER_ID",
+      "META_WABA_ID",
+      "META_APP_SECRET",
+      "META_WEBHOOK_VERIFY_TOKEN",
+    ])
+      vi.stubEnv(key, "test");
+    await prisma.whatsAppSetting.create({
+      data: { branchId: branchA.id, portalOtpEnabled: true, sendEnabled: true, killSwitch: false },
+    });
+    const family = await prisma.customer.create({
+      data: { branchId: branchB.id, name: "Family", mobile: "+91 90000 00001" },
+    });
     expect((await request(path, "POST", signAccess({ sub: owner.id, role: "staff" }))).status).toBe(
       403
     );
-    expect((await request("/admin/link/" + customerB.id, "POST", auth)).status).toBe(400);
-    const codePath = "/admin/code/" + customerA.id;
-    const code = (
-      (await (await request(codePath, "POST", auth)).json()) as { data: { code: string } }
-    ).data.code;
-    expect(code).toMatch(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/);
-    const grant = await prisma.portalAccess.findUniqueOrThrow({
-      where: { customerId: customerA.id },
+    expect((await request("/admin/access/" + customerB.id, "POST", auth)).status).toBe(400);
+    expect((await request("/login", "POST", "", {})).status).toBe(404);
+    expect((await request("/otp/request", "POST", "", { mobile: "9876543210" })).status).toBe(404);
+    expect(send).not.toHaveBeenCalled();
+    // Exercise the five-attempt limit separately from the shared number.
+    const locked = await (
+      await request("/otp/request", "POST", "", { mobile: "9000000002" })
+    ).json();
+    const lockedCode = send.mock.calls.at(-1)![0].bodyParameters[0];
+    for (let i = 0; i < 5; i++)
+      expect((await verify({ ...locked, code: "000000" })).status).toBe(401);
+    expect((await verify({ ...locked, code: lockedCode })).status).toBe(401);
+    const first = await start();
+    expect((await select(first.challenge, customerA.id)).status).toBe(401);
+    expect((await verify({ ...first, code: "000000" })).status).toBe(401);
+    const { selection } = await (await verify(first)).json();
+    expect((await verify(first)).status).toBe(401);
+    const familyLogin = await select(selection, family.id);
+    const { session: familyToken, sessionEnd } = await familyLogin.json();
+    const restore = () =>
+      fetch("http://127.0.0.1:" + port + "/session", {
+        headers: {
+          "X-Portal-Restore": "1",
+          Cookie: familyLogin.headers.get("set-cookie")!.split(";")[0],
+        },
+      });
+    expect(await (await restore()).json()).toEqual({ session: familyToken, sessionEnd });
+    expect(Date.parse(sessionEnd)).toBeGreaterThan(Date.now() + 88 * 86400000);
+    expect(await (await request("/me", "GET", familyToken)).json()).toMatchObject({
+      profile: { name: "Family" },
     });
-    expect(grant.expiresAt).toBeNull();
-    expect(grant.linkHash).not.toBe(code.replaceAll("-", ""));
-    const codeSession = await session(code.toLowerCase().replaceAll("-", " "));
-    expect((await request("/me", "GET", codeSession)).status).toBe(200);
-    expect((await request("/logout", "POST", codeSession)).status).toBe(200);
-    expect((await request("/me", "GET", codeSession)).status).toBe(401);
-    expect((await login(code)).status).toBe(200);
-    const legacy = await issue();
-    expect((await login(code)).status).toBe(401);
-    await prisma.portalAccess.update({
-      where: { customerId: customerA.id },
-      data: { expiresAt: new Date(0) },
-    });
-    expect((await login(legacy)).status).toBe(401);
-    const first = await issue();
-    for (let i = 0; i < 5; i++) expect((await login(first, "3333")).status).toBe(401);
-    expect((await login(first)).status).toBe(401);
-    const second = await issue();
-    const token = await session(second);
+    expect((await request("/logout", "POST", familyToken)).status).toBe(200);
+    expect((await request("/me", "GET", familyToken)).status).toBe(401);
+    expect((await restore()).status).toBe(401);
+    const token = await login();
     expect((await request(path, "POST", token)).status).toBe(401);
     expect((await request("/me", "GET", auth)).status).toBe(401);
     expect(
@@ -1627,14 +1677,14 @@ it("isolates portal access, locks guesses and ends replaced or revoked sessions"
       enquiries: [{ reply: "Tomorrow" }],
     });
     expect((await ask()).status).toBe(201);
-    const third = await issue();
+    expect((await request(path, "POST", auth)).status).toBe(200);
     expect((await request("/me", "GET", token)).status).toBe(401);
-    expect((await login(second)).status).toBe(401);
-    const next = await session(third);
+    const next = await login();
     await request(path, "DELETE", auth);
     expect((await request("/me", "GET", next)).status).toBe(401);
-    expect((await login(third)).status).toBe(401);
   } finally {
+    send.mockRestore();
+    vi.unstubAllEnvs();
     server.close();
     await prisma.user.delete({ where: { id: owner.id } });
   }

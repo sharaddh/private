@@ -147,19 +147,6 @@
   background: #fcfdfa;
   color: #153737;
 }
-.kmj-portal .pin {
-  position: relative;
-}
-.kmj-portal .pin input {
-  letter-spacing: 0.18em;
-  padding-right: 48px;
-}
-.kmj-portal .pin button {
-  position: absolute;
-  right: 2px;
-  top: 2px;
-  width: 44px;
-}
 .kmj-portal button.solid {
   width: 100%;
   margin-top: 24px;
@@ -839,22 +826,22 @@
     opacity: 1;
   }
 }
-.kmj-portal .login-options {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: 4px;
-  gap: 4px;
-  background: #efedf8;
-  border-radius: 10px;
-}
-.kmj-portal .login-options button {
-  font-size: 14px;
-  padding: 10px 4px;
-  border-radius: 7px;
-  margin: 0;
-}
-.kmj-portal .login-options button[aria-pressed='true'] {
+.kmj-portal .profile-choice {
+  justify-content: space-between;
+  width: 100%;
+  margin: 10px 0;
+  padding: 14px 16px;
+  border: 1px solid #d2cce5;
   background: white;
-  color: #38257f;
-  box-shadow: 0 1px 4px #28156220;
+  border-radius: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.kmj-portal .profile-choice:hover {
+  background: #efedf8;
+}
+.kmj-portal .profile-choice small {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
 }

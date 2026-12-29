@@ -244,8 +244,8 @@ export default function CommunicationsTemplates() {
               kmj_portal_login · Authentication · Copy code
             </p>
             <p className="text-sm text-th-secondary mt-1">
-              One five-minute code per customer request. Requires WhatsApp sending and a unique,
-              eligible number. Personal codes still work.
+              Customers request a five-minute code on WhatsApp, then choose a profile linked to
+              their registered number.
             </p>
           </div>
           <button

@@ -8,14 +8,12 @@ import {
   ShoppingBag,
   FlaskConical,
   Glasses,
-  Eye,
-  EyeOff,
   LogOut,
   RefreshCw,
   Check,
 } from 'lucide-react';
 import PortalScene from '../components/PortalScene';
-import { ArrowRight, Package, ScanEye, ReceiptText, KeyRound } from 'lucide-react';
+import { ArrowRight, Package, ScanEye, ReceiptText } from 'lucide-react';
 import './portal.css';
 
 type EyeValues = Record<string, string | number | null>;
@@ -68,7 +66,7 @@ async function call<T>(path: string, method: string, token = '', body?: object):
     method,
     cache: 'no-store',
     credentials: 'include',
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(path === 'otp/request' ? 35000 : 15000),
     headers: {
       ...(path === 'session' ? { 'X-Portal-Restore': '1' } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -124,37 +122,22 @@ function Order({ order: o }: { order: Data['orders'][number] }) {
     </article>
   );
 }
-export default function Portal({ link }: { link: string }) {
+type Choices = { selection: string; profiles: { id: string; name: string; branch: string }[] };
+export default function Portal() {
   const [session, setSession] = useState<Session | null>(null);
   const [data, setData] = useState<Data | null>(null);
-  const [available, setAvailable] = useState(false);
   const [mobile, setMobile] = useState('');
-  const [otp, setOtp] = useState(false);
   const [challenge, setChallenge] = useState('');
+  const [choices, setChoices] = useState<Choices | null>(null);
   const [wait, setWait] = useState(0);
-  useEffect(() => {
-    let active = true;
-    void call<{ enabled: boolean }>('otp', 'GET')
-      .then((r) => {
-        if (active) {
-          setAvailable(r.enabled);
-          setOtp(r.enabled && !link);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
   useEffect(() => {
     if (!wait) return;
     const timer = setTimeout(() => setWait(wait - 1), 1000);
     return () => clearTimeout(timer);
   }, [wait]);
   const [tab, setTab] = useState(0);
-  const [busy, setBusy] = useState(!link);
+  const [busy, setBusy] = useState(true);
   useEffect(() => {
-    if (link) return;
     let active = true;
     void call<Session | null>('session', 'GET')
       .then(async (saved) => {
@@ -169,12 +152,10 @@ export default function Portal({ link }: { link: string }) {
     return () => {
       active = false;
     };
-  }, [link]);
-  const [show, setShow] = useState(false);
+  }, []);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [ended, setEnded] = useState(false);
-  const [legacy, setLegacy] = useState(/^[\w-]{43}$/.test(link));
   useEffect(() => {
     if (!session) return;
     const expire = () => {
@@ -226,6 +207,25 @@ export default function Portal({ link }: { link: string }) {
     setSaved(false);
     document.querySelector('.kmj-portal')?.scrollTo(0, 0);
   }
+  async function sendCode() {
+    const response = await call<{ challenge: string }>('otp/request', 'POST', '', { mobile });
+    setChallenge(response.challenge);
+    setWait(60);
+    setEnded(false);
+  }
+
+  async function choose(selection: string, customerId: string) {
+    const s = await call<Session>('otp/select', 'POST', '', { selection, customerId });
+    setChoices(null);
+    setMobile('');
+    setChallenge('');
+    setWait(0);
+    setEnded(false);
+    go(0);
+    setSession(s);
+    await load(s);
+  }
+
   function logout() {
     if (!session || busy) return;
     void run(async () => {
@@ -254,194 +254,114 @@ export default function Portal({ link }: { link: string }) {
               className="signin"
               onSubmit={(e) => {
                 e.preventDefault();
-                const form = new FormData(e.currentTarget);
+                if (busy || choices) return;
+                if (!challenge) {
+                  void run(sendCode);
+                  return;
+                }
+                const code = new FormData(e.currentTarget).get('otp');
                 void run(async () => {
-                  if (otp && !challenge) {
-                    const response = await call<{ challenge: string }>('otp/request', 'POST', '', {
-                      name: form.get('name'),
-                      mobile: form.get('mobile'),
-                    });
-                    setChallenge(response.challenge);
-                    setWait(60);
-                    return;
-                  }
-                  const s = otp
-                    ? await call<Session>('otp/verify', 'POST', '', {
-                        challenge,
-                        code: form.get('otp'),
-                      })
-                    : await call<Session>('login', 'POST', '', {
-                        name: form.get('name'),
-                        pin: form.get('pin'),
-                        link: legacy ? link : form.get('code'),
-                      });
-                  setChallenge('');
-                  setMobile('');
-                  setOtp(available);
-                  go(0);
-                  setShow(false);
-                  setEnded(false);
-                  setSession(s);
-                  await load(s);
+                  const result = await call<Choices>('otp/verify', 'POST', '', { challenge, code });
+                  setChoices(result);
                 });
               }}
             >
-              <h2>Sign in</h2>
-              {!legacy && (
-                <p>You’ll stay signed in for three months. Sign out on shared devices.</p>
-              )}
+              <h2>{choices ? 'Choose a profile' : challenge ? 'Verify your number' : 'Sign in'}</h2>
               {ended && <p role="status">Signed out. You can sign in again here.</p>}
-              {available && !legacy && (
-                <div className="login-options" role="group" aria-label="Sign-in method">
-                  {[false, true].map((method) => (
+              {choices ? (
+                <>
+                  <p>Choose a profile linked to {mobile} within two minutes.</p>
+                  {choices.profiles.map((profile) => (
                     <button
-                      key={String(method)}
+                      className="profile-choice"
                       type="button"
+                      key={profile.id}
                       disabled={busy}
-                      aria-pressed={otp === method}
-                      onClick={() => {
-                        setError('');
-                        if (!method) {
-                          setChallenge('');
-                          setMobile('');
-                        }
-                        setOtp(method);
-                      }}
+                      onClick={() => void run(() => choose(choices.selection, profile.id))}
                     >
-                      {method ? 'WhatsApp code' : 'Personal code'}
+                      <span>
+                        {profile.name}
+                        <small>{profile.branch}</small>
+                      </span>
+                      <ArrowRight size={19} />
                     </button>
                   ))}
-                </div>
-              )}
-              <label>
-                Full name
-                <input
-                  name="name"
-                  readOnly={otp && !!challenge}
-                  required
-                  autoComplete="username"
-                  maxLength={200}
-                  placeholder="As printed on your bill"
-                />
-              </label>
-              {otp ? (
+                </>
+              ) : (
                 <>
-                  <label>
-                    Registered mobile number
-                    <input
-                      type="tel"
-                      name="mobile"
-                      value={mobile}
-                      onChange={(e) => setMobile(e.target.value)}
-                      required
-                      autoComplete="tel"
-                      minLength={8}
-                      maxLength={24}
-                      placeholder="10 digits or include country code"
-                      readOnly={!!challenge}
-                    />
-                  </label>
                   {challenge ? (
                     <>
                       <p role="status">
-                        If this number is eligible, a six-digit WhatsApp code will arrive shortly.
-                        It expires in five minutes.
+                        Enter the six-digit WhatsApp code sent to {mobile}. It expires in five
+                        minutes.
                       </p>
                       <label>
                         WhatsApp code
                         <input
+                          key={challenge}
                           name="otp"
                           inputMode="numeric"
                           autoComplete="one-time-code"
-                          required
                           pattern="[0-9]{6}"
                           maxLength={6}
-                          placeholder="6 digits"
+                          required
+                          autoFocus
                         />
                       </label>
-                      <button
-                        type="button"
-                        disabled={busy || wait > 0}
-                        onClick={() => {
-                          setError('');
-                          setChallenge('');
-                        }}
-                      >
-                        {wait ? 'Request again in ' + wait + 's' : 'Change number or request again'}
-                      </button>
                     </>
                   ) : (
-                    <p>
-                      Use your registered WhatsApp number. If you share a number or haven’t opted
-                      in, ask the store for a personal code.
-                    </p>
+                    <>
+                      <label>
+                        Registered mobile number
+                        <input
+                          key="mobile"
+                          type="tel"
+                          name="mobile"
+                          value={mobile}
+                          onChange={(e) => setMobile(e.target.value)}
+                          required
+                          autoComplete="tel"
+                          minLength={8}
+                          maxLength={24}
+                          placeholder="10 digits or include country code"
+                          readOnly={busy}
+                        />
+                      </label>
+                      <p>
+                        Request one sign-in code on WhatsApp. You’ll stay signed in for three
+                        months. Sign out on shared devices.
+                      </p>
+                    </>
                   )}
-                </>
-              ) : (
-                <>
-                  <label htmlFor="pin">Last 4 digits of your mobile number</label>
-                  <div className="pin">
-                    <input
-                      id="pin"
-                      type={show ? 'text' : 'password'}
-                      name="pin"
-                      required
-                      placeholder="0000"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      maxLength={4}
-                      pattern="[0-9]{4}"
-                    />
+                  <button disabled={busy} className="solid">
+                    {busy ? 'Please wait…' : challenge ? 'Verify code' : 'Send WhatsApp code'}
+                    <ArrowRight size={19} />
+                  </button>
+                  {challenge && (
                     <button
                       type="button"
-                      aria-label={show ? 'Hide digits' : 'Show digits'}
-                      onClick={() => setShow(!show)}
+                      disabled={busy || wait > 0}
+                      onClick={() => void run(sendCode)}
                     >
-                      {show ? <EyeOff size={20} /> : <Eye size={20} />}
+                      {wait ? 'Resend in ' + wait + 's' : 'Resend code'}
                     </button>
-                  </div>
-                  {!legacy && (
-                    <label>
-                      Personal access code
-                      <input
-                        name="code"
-                        type="password"
-                        required
-                        autoComplete="current-password"
-                        minLength={16}
-                        maxLength={32}
-                        placeholder="Paste your code from KMJ"
-                      />
-                    </label>
                   )}
                 </>
               )}
               {error && <p role="alert">{error}</p>}
-              <button disabled={busy} className="solid">
-                {otp && !challenge
-                  ? busy
-                    ? 'Requesting…'
-                    : 'Send WhatsApp code'
-                  : busy
-                    ? 'Signing in…'
-                    : 'Sign in'}
-                <ArrowRight size={19} />
-              </button>
-              {otp ? null : legacy ? (
-                <button type="button" onClick={() => setLegacy(false)}>
-                  Use a personal code instead
+              {challenge && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setError('');
+                    setChoices(null);
+                    setChallenge('');
+                    setMobile('');
+                  }}
+                >
+                  {choices ? 'Start again' : 'Change number'}
                 </button>
-              ) : (
-                <details>
-                  <summary>
-                    <KeyRound size={15} /> Need a code?
-                  </summary>
-                  <p>
-                    Ask KMJ Optical for your personal code. Keep it private and reuse it on every
-                    visit. Five incorrect attempts lock access. The shop can replace a lost or
-                    locked code.
-                  </p>
-                </details>
               )}
             </form>
           </div>

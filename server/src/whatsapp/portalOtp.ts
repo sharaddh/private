@@ -10,14 +10,11 @@ import { LOGIN_TEMPLATE } from "./templateApproval";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 export const portalIdentity = (c: { name: string; mobile: string | null }) =>
   hash(JSON.stringify([c.name, c.mobile]));
-export const normalizeName = (name: string) =>
-  name.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 export const newChallenge = () => randomBytes(32).toString("base64url");
 const lifetime = 300_000;
 const clear = { challengeHash: null, otpHash: null, otpExpires: null, otpFailures: 0 };
 
-// An accepted confirmation establishes an identity snapshot. Never replace a
-// personal code, a locked account, an expired private link or a revocation.
+// Never replace an existing identity snapshot or revocation.
 export async function enrollPortal(
   customerId: string,
   branchId: string,
@@ -45,76 +42,65 @@ export async function otpEnabled() {
   return Boolean(config?.portalOtpEnabled && config.sendEnabled && !config.killSwitch);
 }
 
-async function recipient(phoneE164: string, requestedName?: string) {
-  const matches = await prisma.whatsAppPreference.findMany({
-    where: { phoneE164 },
-    take: 2,
+// Match formatted local numbers too. A suffix is only a candidate filter.
+async function profiles(phone: string) {
+  const suffix = phone.replace(/\D/g, "").slice(-8);
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT "_id" AS id FROM "customers"
+    WHERE regexp_replace("mobile", '[^0-9]', '', 'g') LIKE ${"%" + suffix}`;
+  const customers = await prisma.customer.findMany({
+    where: { id: { in: rows.map((row) => row.id) }, branch: { isActive: true } },
+    orderBy: { id: "asc" },
     select: {
-      consentStatus: true,
-      transactionalConsent: true,
-      phoneValidationStatus: true,
+      id: true,
+      name: true,
+      mobile: true,
       branchId: true,
-      customer: {
-        select: {
-          id: true,
-          branchId: true,
-          name: true,
-          mobile: true,
-          branch: { select: { isActive: true } },
-          portalAccess: true,
-        },
-      },
+      branch: { select: { name: true } },
+      portalAccess: true,
     },
   });
-  const pref = matches[0];
-  if (
-    matches.length !== 1 ||
-    !pref.transactionalConsent ||
-    pref.consentStatus !== "opted_in" ||
-    pref.phoneValidationStatus !== "valid"
-  )
-    return;
-  const c = pref.customer;
-  if (requestedName !== undefined && normalizeName(c.name) !== normalizeName(requestedName)) return;
-  if (
-    !c.mobile ||
-    !c.branch.isActive ||
-    pref.branchId !== c.branchId ||
-    normalizeToE164(c.mobile) !== phoneE164
-  )
-    return;
-  // A relative may share this number without a WhatsApp preference row.
-  const number = phoneE164.slice(-10);
-  const duplicates = await prisma.$queryRaw<{ id: string }[]>`
- SELECT "_id" AS id FROM "customers"
- WHERE "_id" <> ${c.id} AND RIGHT(regexp_replace("mobile", '[^0-9]', '', 'g'),10)=${number}
- LIMIT 1`;
-  if (duplicates.length) return;
-  const stop = await prisma.whatsAppSubscription.findUnique({ where: { phoneE164 } });
-  if (stop?.choice === "stop") return;
-  let a = c.portalAccess;
-  if (!a && requestedName !== undefined) {
-    // Insert only. A concurrent revocation or existing grant must survive.
-    await enrollPortal(c.id, c.branchId, c.name, c.mobile);
-    a = await prisma.portalAccess.findUnique({ where: { customerId: c.id } });
-  }
-  if (
-    !a ||
-    a.expiresAt ||
-    a.failures >= 5 ||
-    a.branchId !== c.branchId ||
-    a.identityHash !== portalIdentity(c)
-  )
-    return;
-  return { c, a };
+  const matches = customers.filter((c) => normalizeToE164(c.mobile) === phone);
+  if (!matches.length)
+    throw new AppError(404, "Unregistered number. Contact KMJ Optical to register.");
+  // The sign-in button requests one authentication message only. Do not
+  // subscribe this number to order updates or marketing.
+  const [subscription, optOut] = await Promise.all([
+    prisma.whatsAppSubscription.findUnique({ where: { phoneE164: phone } }),
+    prisma.whatsAppPreference.findFirst({
+      where: { phoneE164: phone, consentStatus: "opted_out" },
+      select: { id: true },
+    }),
+  ]);
+  if (subscription?.choice === "stop" || optOut)
+    throw new AppError(403, "WhatsApp messages are disabled for this number. Contact KMJ Optical.");
+  const eligible = matches.filter((c) => {
+    const a = c.portalAccess;
+    return (
+      !a || (!a.expiresAt && a.branchId === c.branchId && a.identityHash === portalIdentity(c))
+    );
+  });
+  if (!eligible.length) throw new AppError(403, "Portal access is disabled. Contact KMJ Optical.");
+  return eligible;
 }
 
-export async function requestOtp(name: string, mobile: string, challenge: string) {
+type Profile = Awaited<ReturnType<typeof profiles>>[number];
+async function accessFor(c: Profile) {
+  if (c.portalAccess) return c.portalAccess;
+  await enrollPortal(c.id, c.branchId, c.name, c.mobile!);
+  const a = await prisma.portalAccess.findUnique({ where: { customerId: c.id } });
+  if (!a || a.expiresAt || a.branchId !== c.branchId || a.identityHash !== portalIdentity(c))
+    throw new AppError(403, "Portal access changed. Contact KMJ Optical.");
+  return a;
+}
+
+export async function requestOtp(mobile: string, challenge: string) {
   const phone = normalizeToE164(mobile);
-  if (!phone || !(await otpEnabled())) return;
-  const eligible = await recipient(phone, name);
-  if (!eligible) return;
-  const { a } = eligible;
+  if (!phone) throw new AppError(400, "Enter a valid mobile number.");
+  const [first] = await profiles(phone);
+  if (!(await otpEnabled()))
+    throw new AppError(503, "WhatsApp sign-in is unavailable. Contact KMJ Optical.");
+  const a = await accessFor(first);
   const code = randomInt(100000, 1000000).toString();
   const challengeHash = hash(challenge);
   // The browser holds the challenge. Neither the challenge nor code is logged.
@@ -122,33 +108,36 @@ export async function requestOtp(name: string, mobile: string, challenge: string
     where: {
       customerId: a.customerId,
       linkHash: a.linkHash,
-      failures: { lt: 5 },
+      identityHash: a.identityHash,
       expiresAt: null,
       OR: [{ otpExpires: null }, { otpExpires: { lte: new Date(Date.now() + lifetime - 60000) } }],
     },
     data: {
       challengeHash,
-      otpHash: hash(challenge + "." + code),
+      otpHash: hash([challenge, phone, code].join(".")),
       otpExpires: new Date(Date.now() + lifetime),
       otpFailures: 0,
     },
   });
-  if (!claimed.count) return;
+  if (!claimed.count)
+    throw new AppError(429, "Please wait a minute before requesting another code.");
   const key = "portal:" + challengeHash;
-  const message = await prisma.whatsAppMessage.create({
-    data: {
-      branchId: a.branchId,
-      customerId: a.customerId,
-      phoneE164: phone,
-      category: "authentication",
-      templateName: LOGIN_TEMPLATE,
-      languageCode: "en",
-      contentPreview: "Customer requested a portal sign-in code",
-      idempotencyKey: key,
-      status: "submitting",
-    },
-  });
+  let messageId: string | undefined;
   try {
+    const message = await prisma.whatsAppMessage.create({
+      data: {
+        branchId: a.branchId,
+        customerId: a.customerId,
+        phoneE164: phone,
+        category: "authentication",
+        templateName: LOGIN_TEMPLATE,
+        languageCode: "en",
+        contentPreview: "Customer requested a portal sign-in code",
+        idempotencyKey: key,
+        status: "submitting",
+      },
+    });
+    messageId = message.id;
     const result = await getWhatsAppProvider().sendTemplate({
       to: phone,
       templateName: LOGIN_TEMPLATE,
@@ -166,51 +155,104 @@ export async function requestOtp(name: string, mobile: string, challenge: string
       },
     });
   } catch {
-    await prisma.whatsAppMessage.update({
-      where: { id: message.id },
-      data: {
-        status: "failed",
-        failedAt: new Date(),
-        errorMessageSafe: "Could not confirm login code delivery. No automatic retry.",
-      },
-    });
+    await prisma.portalAccess.updateMany({ where: { challengeHash }, data: clear });
+    if (messageId)
+      await prisma.whatsAppMessage.update({
+        where: { id: messageId },
+        data: {
+          status: "failed",
+          failedAt: new Date(),
+          errorMessageSafe: "Could not confirm login code delivery. No automatic retry.",
+        },
+      });
+    throw new AppError(502, "Could not send the WhatsApp code. Please try again.");
   }
 }
-export async function verifyOtp(challenge: string, code: string) {
-  const denied = new AppError(
-    401,
-    "Invalid or expired code. Request a new code or use your personal code."
-  );
-  const active = {
-    challengeHash: hash(challenge),
+
+const invalid = () => new AppError(401, "Invalid or expired code. Request a new code.");
+function active(token: string) {
+  return {
+    challengeHash: hash(token),
     otpExpires: { gt: new Date() },
     expiresAt: null,
-    failures: { lt: 5 },
     otpFailures: { lt: 5 },
   };
-  const otpHash = hash(challenge + "." + code);
+}
+
+export async function verifyOtp(challenge: string, code: string) {
   const grant = await prisma.portalAccess.findFirst({
-    where: active,
-    select: { customerId: true, otpHash: true, customer: { select: { mobile: true } } },
+    where: active(challenge),
+    include: { customer: { select: { mobile: true } } },
   });
-  if (!grant || !(await otpEnabled())) throw denied;
+  const phone = normalizeToE164(grant?.customer.mobile);
+  if (!grant || !phone) throw invalid();
+  const otpHash = hash([challenge, phone, code].join("."));
   if (grant.otpHash !== otpHash) {
     await prisma.portalAccess.updateMany({
-      where: active,
+      where: active(challenge),
       data: { otpFailures: { increment: 1 } },
     });
-    throw denied;
+    throw invalid();
   }
-  const phone = normalizeToE164(grant.customer.mobile);
-  const eligible = phone && (await recipient(phone));
-  if (!eligible || eligible.c.id !== grant.customerId) throw denied;
+  const list = await profiles(phone);
+  if (!list.some((c) => c.id === grant.customerId) || !(await otpEnabled())) throw invalid();
+  // Rotate the challenge before revealing names. Only this one-use token can select a profile.
+  const selection = newChallenge();
+  const changed = await prisma.portalAccess.updateMany({
+    where: { ...active(challenge), otpHash },
+    data: {
+      challengeHash: hash(selection),
+      otpHash: hash("select." + selection + "." + phone),
+      otpExpires: new Date(Date.now() + 120000),
+      otpFailures: 0,
+    },
+  });
+  if (!changed.count) throw invalid();
+  return {
+    selection,
+    profiles: list.map((c) => ({ id: c.id, name: c.name, branch: c.branch.name })),
+  };
+}
+
+export async function selectProfile(selection: string, customerId: string) {
+  const grant = await prisma.portalAccess.findFirst({
+    where: active(selection),
+    include: { customer: { select: { mobile: true } } },
+  });
+  const phone = normalizeToE164(grant?.customer.mobile);
+  if (!grant || !phone || grant.otpHash !== hash("select." + selection + "." + phone))
+    throw invalid();
+  const list = await profiles(phone);
+  const target = list.find((c) => c.id === customerId);
+  if (!target || !list.some((c) => c.id === grant.customerId) || !(await otpEnabled()))
+    throw invalid();
+  const access = await accessFor(target);
   const session = newChallenge();
   const sessionEnd = portalSessionEnd();
-  const result = await prisma.portalAccess.updateMany({
-    where: { ...active, otpExpires: { gt: new Date() }, otpHash, customerId: grant.customerId },
-    data: { ...clear, sessionHash: hash(session), sessionEnd },
+  await prisma.$transaction(async (tx) => {
+    const consumed = await tx.portalAccess.updateMany({
+      where: { ...active(selection), otpHash: grant.otpHash },
+      data: clear,
+    });
+    if (!consumed.count) throw invalid();
+    const updated = await tx.portalAccess.updateMany({
+      where: {
+        customerId,
+        linkHash: access.linkHash,
+        identityHash: portalIdentity(target),
+        branchId: target.branchId,
+        expiresAt: null,
+        customer: {
+          mobile: target.mobile,
+          name: target.name,
+          branchId: target.branchId,
+          branch: { isActive: true },
+        },
+      },
+      data: { sessionHash: hash(session), sessionEnd },
+    });
+    if (!updated.count) throw invalid();
   });
-  if (!result.count) throw denied;
   return { session, sessionEnd };
 }
 

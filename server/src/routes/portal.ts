@@ -2,15 +2,13 @@ import rateLimit from "express-rate-limit";
 import { createRateLimitStore } from "../middleware/rateLimitStore";
 import {
   portalIdentity as identity,
-  normalizeName as normalize,
+  selectProfile,
   newChallenge,
-  portalSessionEnd,
   otpEnabled,
   requestOtp,
   verifyOtp,
 } from "../whatsapp/portalOtp";
 import { normalizeToE164 } from "../whatsapp/phone";
-import { logger } from "../utils/logger";
 import { orderNumber } from "../utils/orderNumber";
 import { Router, type Request, type Response } from "express";
 import { createHash, randomBytes } from "node:crypto";
@@ -78,26 +76,6 @@ function readings(value: unknown) {
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const secret = () => randomBytes(32).toString("base64url");
-const digits = (mobile: string | null) => (mobile || "").replace(/\D/g, "");
-const denied = () =>
-  new AppError(
-    401,
-    "Check your name, mobile digits and access code. Contact KMJ Optical if you need a replacement code."
-  );
-// Keep existing private invitations valid only through their original expiry.
-// New reusable codes have 80 random bits and never appear in a URL.
-const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-function issueCode() {
-  return Array.from(randomBytes(16), (byte) => alphabet[byte & 31]).join("");
-}
-const key = z.union([
-  z.string().regex(/^[\w-]{43}$/),
-  z
-    .string()
-    .max(32)
-    .transform((value) => value.replace(/[ -]/g, "").toUpperCase())
-    .pipe(z.string().regex(/^[2-9A-HJ-NP-Z]{16}$/)),
-]);
 const unexpired = () => ({ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] });
 const contact = z
   .object({
@@ -128,7 +106,7 @@ const otpLimit = (key: string, max: number, byPhone = false) =>
             ),
         }
       : {}),
-    message: { message: "Too many attempts. Please wait 15 minutes or use a personal code." },
+    message: { message: "Too many attempts. Please wait 15 minutes." },
   });
 router.get(
   "/otp",
@@ -141,7 +119,7 @@ router.post(
   otpLimit("request", 8),
   otpLimit("number", 3, true),
   handle(async (req, res) => {
-    const { mobile, name } = z
+    const { mobile } = z
       .object({
         mobile: z
           .string()
@@ -149,16 +127,12 @@ router.post(
           .min(8)
           .max(24)
           .regex(/^[+0-9 ()-]+$/),
-        name: z.string().trim().min(1).max(200),
       })
       .strict()
       .parse(req.body);
     const challenge = newChallenge();
-    // Uniform response even for unknown customers, shared numbers and STOP.
+    await requestOtp(mobile, challenge);
     res.status(202).json({ challenge });
-    void requestOtp(name, mobile, challenge).catch(() =>
-      logger.warn("Portal code request could not be processed")
-    );
   })
 );
 router.post(
@@ -169,55 +143,22 @@ router.post(
       .object({ challenge: z.string().regex(/^[\w-]{43}$/), code: z.string().regex(/^\d{6}$/) })
       .strict()
       .parse(req.body);
-    sendSession(res, await verifyOtp(challenge, code));
+    res.json(await verifyOtp(challenge, code));
   })
 );
 
-// These are opaque customer credentials. Never accept or issue staff JWTs here.
 router.post(
-  "/login",
+  "/otp/select",
+  otpLimit("select", 20),
   handle(async (req, res) => {
-    const { link, name, pin } = z
-      .object({ link: key, name: z.string().min(1).max(200), pin: z.string().regex(/^\d{4}$/) })
+    const { selection, customerId } = z
+      .object({
+        selection: z.string().regex(/^[\w-]{43}$/),
+        customerId: z.string().min(1).max(100),
+      })
       .strict()
       .parse(req.body);
-    const linkHash = hash(link);
-    const active = { linkHash, ...unexpired(), failures: { lt: 5 } };
-    const grant = await prisma.portalAccess.findFirst({
-      where: active,
-      include: {
-        customer: {
-          select: {
-            name: true,
-            mobile: true,
-            branchId: true,
-            branch: { select: { isActive: true } },
-          },
-        },
-      },
-    });
-    if (!grant) throw denied();
-    const c = grant.customer;
-    if (
-      !c.branch.isActive ||
-      c.branchId !== grant.branchId ||
-      identity(c) !== grant.identityHash ||
-      normalize(name) !== normalize(c.name) ||
-      digits(c.mobile).slice(-4) !== pin
-    ) {
-      await prisma.portalAccess.updateMany({ where: active, data: { failures: { increment: 1 } } });
-      throw denied();
-    }
-    const session = secret();
-    const sessionEnd = new Date(
-      Math.min(grant.expiresAt?.getTime() ?? Infinity, portalSessionEnd().getTime())
-    );
-    const changed = await prisma.portalAccess.updateMany({
-      where: active,
-      data: { sessionHash: hash(session), sessionEnd, failures: 0 },
-    });
-    if (!changed.count) throw denied();
-    sendSession(res, { session, sessionEnd });
+    sendSession(res, await selectProfile(selection, customerId));
   })
 );
 
@@ -225,6 +166,7 @@ const cookieOptions = {
   path: "/api/portal",
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
+  partitioned: process.env.NODE_ENV === "production",
   sameSite: process.env.NODE_ENV === "production" ? ("none" as const) : ("lax" as const),
 };
 
@@ -369,7 +311,7 @@ router.put(
       where: { id: customerId, branchId, name: customer.name, mobile: customer.mobile },
       data,
     });
-    if (!saved.count) throw denied();
+    if (!saved.count) throw new AppError(401, "Profile changed. Please sign in again.");
     await ctx.run({ branchId }, () =>
       Promise.all([
         invalidateEntities("customer"),
@@ -410,7 +352,7 @@ router.use("/admin", authenticate, requireRole("owner"), branchScope, (_req, res
   next();
 });
 router.post(
-  ["/admin/link/:id", "/admin/code/:id"],
+  "/admin/access/:id",
   handle(async (req, res) => {
     const branchId = requireBranchId();
     const customerId = req.params.id;
@@ -418,19 +360,17 @@ router.post(
       where: { branchId, id: customerId },
       select: { name: true, mobile: true },
     });
-    if (!c || !normalize(c.name) || digits(c.mobile).length < 10)
-      throw new AppError(400, "Check the customer name and mobile number before creating a link.");
-    const reusable = req.path.startsWith("/admin/code/");
-    const link = reusable ? issueCode() : secret();
+    if (!c || !normalizeToE164(c.mobile))
+      throw new AppError(400, "Check the customer’s mobile number before enabling access.");
     const data = {
       challengeHash: null,
       otpHash: null,
       otpExpires: null,
       otpFailures: 0,
-      linkHash: hash(link),
+      linkHash: hash(secret()),
       branchId,
       identityHash: identity(c),
-      expiresAt: reusable ? null : new Date(Date.now() + 7 * 86400000),
+      expiresAt: null,
       failures: 0,
       sessionHash: null,
       sessionEnd: null,
@@ -440,14 +380,11 @@ router.post(
       create: { customerId, ...data },
       update: data,
     });
-    res.json({
-      success: true,
-      data: reusable ? { code: link.match(/.{4}/g)?.join("-") } : { link },
-    });
+    res.json({ success: true });
   })
 );
 router.delete(
-  ["/admin/link/:id", "/admin/code/:id"],
+  "/admin/access/:id",
   handle(async (req, res) => {
     const customerId = req.params.id,
       branchId = requireBranchId();
