@@ -168,10 +168,13 @@ export async function generateBillPdf(
     text(money(value), 410, y, 137, 11, true, ink, true);
     y += 27;
   }
-  doc.end();
-  const chunks: Buffer[] = [];
-  for await (const chunk of doc) chunks.push(chunk);
-  return Buffer.concat(chunks);
+  return new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+    doc.once("error", reject);
+    doc.once("end", () => resolve(Buffer.concat(chunks)));
+    doc.end();
+  });
 }
 
 export const downloadBillPdf = generateBillPdf;
