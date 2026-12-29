@@ -107,7 +107,7 @@ export default function Settings() {
 }
 
 function SettingsContent() {
-  const { logout, isStaff, setCurrentBranch, currentBranch } = useAuth();
+  const { user, setUser, logout, isStaff, setCurrentBranch, currentBranch } = useAuth();
   const { uiT } = useTranslate();
   const toast = useToast();
   const navigate = useNavigate();
@@ -364,9 +364,16 @@ function SettingsContent() {
     }
   }
 
-  async function handleEditBranch(branch: Branch) {
+  const initialOwnerUsername = useRef('');
+  function handleEditBranch(branch: Branch) {
     setEditingBranch(branch);
-    const ownerUser = users.find((u) => u.role === 'owner' && u.branches?.[0]?._id === branch._id);
+    const ownerUser = users.find(
+      (u) =>
+        u.role === 'owner' &&
+        (u.primaryBranchId ?? (u.branches?.length === 1 ? u.branches[0]._id : undefined)) ===
+          branch._id
+    );
+    initialOwnerUsername.current = ownerUser?.username ?? '';
     setBranchForm({
       name: branch.name,
       code: branch.code,
@@ -378,7 +385,7 @@ function SettingsContent() {
       ownerName: branch.settings?.ownerName || '',
       ownerPhone: branch.settings?.ownerPhone || '',
       ownerEmail: branch.settings?.ownerEmail || '',
-      ownerUsername: ownerUser?.username || '',
+      ownerUsername: initialOwnerUsername.current,
       ownerPassword: '',
     });
     setBranchLogoPreview(branch.settings?.logo || '');
@@ -389,9 +396,28 @@ function SettingsContent() {
     e.preventDefault();
     if (!editingBranch || !branchForm.name.trim()) return;
     setBranchSaving(true);
-    const res = await api.put(`/api/branches/${editingBranch._id}`, branchForm);
+    const res = await api.put<Branch>(`/api/branches/${editingBranch._id}`, {
+      ...branchForm,
+      ownerName: branchForm.ownerName.trim(),
+      ownerUsername:
+        branchForm.ownerUsername === initialOwnerUsername.current
+          ? undefined
+          : branchForm.ownerUsername,
+      ownerPassword: branchForm.ownerPassword || undefined,
+    });
     setBranchSaving(false);
     if (res.success) {
+      const saved = res.data;
+      if (user && saved) {
+        setUser({
+          ...user,
+          branches: user.branches.map((branch) =>
+            branch._id === saved._id
+              ? { ...branch, name: saved.name, code: saved.code, settings: saved.settings }
+              : branch
+          ),
+        });
+      }
       toast.success('Branch updated');
       setShowAddBranch(false);
       setEditingBranch(null);
@@ -747,6 +773,12 @@ function SettingsContent() {
                               </div>
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1">
                                 <span className="text-xs text-th-secondary">{b.code}</span>
+                                <span className="text-xs text-th-secondary break-words">
+                                  ·{' '}
+                                  {b.settings?.ownerName?.trim()
+                                    ? uiT('Owner', 'मालिक') + ' · ' + b.settings.ownerName.trim()
+                                    : uiT('Owner name not set', 'मालिक का नाम दर्ज नहीं है')}
+                                </span>
                                 {b.phone && (
                                   <span className="text-xs text-th-secondary">· {b.phone}</span>
                                 )}

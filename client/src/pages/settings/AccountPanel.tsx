@@ -158,8 +158,10 @@ export default function AccountPanel({ onSignOut }: { onSignOut: () => void }) {
   const { user, isStaff, currentBranch } = useAuth();
   const { uiT, uiLang, toggleUiLang, lang, toggleLang } = useTranslate();
   const { dark, toggle } = useTheme();
-  const name = user?.name?.trim() || user?.username || '';
-  const initials = name
+  const name = isStaff
+    ? user?.name?.trim() || user?.username
+    : currentBranch?.settings?.ownerName?.trim();
+  const initials = (name || currentBranch?.name || 'KMJ')
     .split(/\s+/)
     .slice(0, 2)
     .map((word) => word.charAt(0))
@@ -186,13 +188,17 @@ export default function AccountPanel({ onSignOut }: { onSignOut: () => void }) {
         </div>
         <div className="min-w-0 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">{name}</h2>
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
+              {name || uiT('Owner name not set', 'मालिक का नाम दर्ज नहीं है')}
+            </h2>
             <span className="bg-[#1ed760]/10 text-[rgb(var(--accent-text))] px-2 py-1 rounded-md text-xs font-bold">
               {isStaff ? uiT('Staff', 'स्टाफ') : uiT('Owner', 'मालिक')}
             </span>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1 text-sm text-th-secondary">
-            <span>@{user?.username}</span>
+            <span>
+              {uiT('Signed in as', 'लॉगिन')} @{user?.username}
+            </span>
             {currentBranch && (
               <span className="flex items-center gap-2">
                 <Store size={14} />
