@@ -633,6 +633,7 @@ model WhatsAppConsentAudit {
 }
 
 model WhatsAppSetting {
+  portalOtpEnabled Boolean @default(false)
   id                  String   @id @default(uuid()) @map("_id")
   branchId            String   @unique
   sendEnabled         Boolean  @default(false)
@@ -1381,6 +1382,10 @@ model WhatsAppSubscription {
 }
 
 model PortalAccess {
+  challengeHash String? @unique
+  otpHash String?
+  otpExpires DateTime?
+  otpFailures Int @default(0)
   customerId String @id
   customer Customer @relation(fields: [customerId],references:[id],onDelete:Cascade)
   branchId String

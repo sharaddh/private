@@ -36,8 +36,9 @@ export const WHATSAPP_EVENTS: WhatsAppEventDefinition[] = [
     key: "ORDER_CREATED",
     entityType: "order",
     category: "utility",
-    description: "Order has been created and recorded.",
-    defaultTemplateName: "kmj_order_confirmation",
+    description:
+      "A draft order was saved. Optional, leave off if customers only need confirmations.",
+    defaultTemplateName: "kmj_order_draft",
     headerType: "none",
     parameters: [
       { key: "customer_name", label: "Customer name" },
@@ -48,7 +49,7 @@ export const WHATSAPP_EVENTS: WhatsAppEventDefinition[] = [
     key: "ORDER_CONFIRMED",
     entityType: "order",
     category: "utility",
-    description: "Order moved from Draft to Ordered.",
+    description: "Order placed or confirmed. Sends even outside business hours.",
     defaultTemplateName: "kmj_order_confirmation",
     headerType: "none",
     parameters: [
@@ -187,6 +188,7 @@ export interface NotificationEventInput {
   branchId: string;
   eventVersion?: string;
   occurredAt?: Date;
+  availableAt?: Date;
   payload?: Record<string, unknown>;
 }
 

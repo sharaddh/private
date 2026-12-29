@@ -1,3 +1,5 @@
+import { ORDER_STATUS_EVENT_MAP } from "./types";
+import { orderNumber } from "../utils/orderNumber";
 import { prisma } from "../db/prisma";
 import { generateBillPdf } from "../utils/pdf";
 import { TemplateMappingError } from "./templates";
@@ -19,12 +21,9 @@ function money(value: number | null | undefined): string {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(Number(value || 0));
-}
-
-function orderNumber(id: string): string {
-  return `ORD-${id.replace(/-/g, "").slice(-8).toUpperCase()}`;
 }
 
 async function customerFor(customerId: string, branchId: string) {
@@ -55,9 +54,25 @@ export async function buildEventContext(params: {
       where: { id: params.entityId, branchId: params.branchId, customerId: params.customerId },
     });
     if (!order) throw new TemplateMappingError("Order no longer exists", "order_missing");
+    if (params.eventKey === "ORDER_CREATED" && order.status !== "Draft")
+      throw new TemplateMappingError("Draft has already progressed", "stale_draft");
+    if (
+      ["ORDER_PROCESSING", "ORDER_READY", "ORDER_DELIVERED", "ORDER_CANCELLED"].includes(
+        params.eventKey
+      ) &&
+      ORDER_STATUS_EVENT_MAP[order.status] !== params.eventKey
+    )
+      throw new TemplateMappingError("Order has moved to another stage", "stale_status");
+    if (params.eventKey === "ORDER_CONFIRMED" && ["Cancelled", "Draft"].includes(order.status))
+      throw new TemplateMappingError("Order no longer confirmed", "stale_status");
     values.order_number = orderNumber(order.id);
     const bill = await prisma.bill.findFirst({
-      where: { branchId: params.branchId, customerId: params.customerId, status: "Active" },
+      where: {
+        branchId: params.branchId,
+        customerId: params.customerId,
+        orderId: order.id,
+        status: "Active",
+      },
       orderBy: { createdAt: "desc" },
     });
     if (bill) {
@@ -80,8 +95,10 @@ export async function buildEventContext(params: {
         "invoice_customer_mismatch"
       );
     }
+    if (bill.status !== "Active")
+      throw new TemplateMappingError("Invoice is not active", "invoice_cancelled");
     const settings = await prisma.settings.findUnique({ where: { branchId: params.branchId } });
-    const buffer = generateBillPdf(
+    const buffer = await generateBillPdf(
       {
         billNumber: bill.billNumber,
         createdAt: bill.createdAt,
@@ -139,10 +156,17 @@ export async function buildEventContext(params: {
     const paymentId = String(params.payload.paymentId || "");
     const payment = paymentId
       ? await prisma.payment.findFirst({
-          where: { id: paymentId, branchId: params.branchId },
+          where: {
+            id: paymentId,
+            branchId: params.branchId,
+            billId,
+            customerId: params.customerId,
+          },
         })
       : null;
     values.bill_number = bill.billNumber;
+    if (paymentId && !payment)
+      throw new TemplateMappingError("Payment no longer on this bill", "payment_removed");
     values.amount = money(Number(params.payload.amount || payment?.amount || 0));
     values.pending_amount = money(bill.pendingAmount);
     values.total_amount = money(bill.totalAmount);

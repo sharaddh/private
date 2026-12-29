@@ -1,3 +1,5 @@
+import { enrollPortal } from "./portalOtp";
+import plans from "./portalTemplates.json";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { buildEventContext } from "./context";
@@ -163,6 +165,16 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
     return;
   }
 
+  // Enabling a rule must not release notifications queued while it was off.
+  if (
+    trigger &&
+    item.eventType !== "ORDER_CONFIRMED" &&
+    trigger.updatedAt > item.createdAt &&
+    item.attempts === 1
+  ) {
+    await completeOutbox(item.id, "Skipped: event predates current automation", "trigger_changed");
+    return;
+  }
   const gate = await getSendGate(item.branchId, false);
   if (!gate.allowed) {
     await completeOutbox(item.id, `Skipped: ${gate.reason}`, "sending_disabled");
@@ -215,6 +227,19 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
     });
     parameters = resolveTemplateParameters(template, context.values);
   } catch (err) {
+    if (
+      err instanceof TemplateMappingError &&
+      [
+        "stale_draft",
+        "stale_status",
+        "invoice_cancelled",
+        "nothing_due",
+        "payment_removed",
+      ].includes(err.reason)
+    ) {
+      await completeOutbox(item.id, "Skipped: " + err.message, err.reason);
+      return;
+    }
     await failOutbox(
       item.id,
       (err as Error).message,
@@ -316,6 +341,17 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
         submittedAt: result.acceptedAt,
       },
     });
+    if (
+      item.eventType === "ORDER_CONFIRMED" &&
+      template.metaTemplateName === plans.ORDER_CONFIRMED.name
+    ) {
+      await enrollPortal(
+        item.customerId,
+        item.branchId,
+        context.values.customer_name,
+        context.values.customer_mobile
+      ).catch(() => logger.warn("Could not enable portal sign-in after confirmation"));
+    }
     await completeOutbox(item.id);
   } catch (err) {
     if (err instanceof WhatsAppProviderError) {

@@ -10,7 +10,13 @@
 
 Codes have no scheduled expiry. A replacement invalidates the old credential and session. Changing the registered name or phone requires a new code. Five wrong name or mobile checks for a valid code lock it. Use **Disable access** immediately if someone else receives the code. Already displayed information cannot be recalled.
 
-Sessions last up to 15 minutes, one per customer. Reopen the shared address to sign in again. The portal does not verify possession of the phone by OTP. Anyone who has all three details can sign in.
+Sessions last up to 15 minutes, one per customer. Reopen the shared address to sign in again. Anyone with all three personal-code details can sign in. Keep them private.
+
+## Optional WhatsApp sign-in
+
+See [WhatsApp activation](whatsapp/meta-template-drafts.md). Once enabled, a customer who has received a new portal confirmation or has an active personal code can choose **WhatsApp code**, enter the full name on the bill and full registered phone number, then request a six-digit code. Paste it in the same browser within five minutes. A new request replaces the previous code. Five wrong guesses block that challenge. Requests are limited by IP and phone. The existing personal-code method still uses the last four digits.
+
+Shared numbers, changed details, locked accounts and opt-outs require help from the store. Verify identity before issuing a personal code. **Disable access** revokes both methods and ends the session. Later confirmations cannot silently restore revoked access. Creating a fresh personal code restores access for the verified identity.
 
 Private links issued before this change retain their original expiry. When moving a customer to the shared address, issue a personal code. This disables the old link.
 

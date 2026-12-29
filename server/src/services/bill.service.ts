@@ -6,7 +6,7 @@ import { requireBranchId } from "../utils/scope";
 import { AppError } from "../middleware/errorHandler";
 import { restoreStockForOrder, decrementStockForOrder } from "./inventory.service";
 import { collectInTransaction, notifyCollection } from "./collection";
-import { enqueueEventSafely } from "../whatsapp/events";
+import { notifyCheckoutBill } from "../whatsapp/checkout";
 import { cancelRemindersForBill, scheduleRemindersForBill } from "../whatsapp/reminders";
 import type { PaginatedResult } from "../types";
 
@@ -292,16 +292,7 @@ export async function createBill(
     throw new AppError(500, "Bill could not be created");
   }
 
-  await scheduleRemindersForBill(branchId, bill.id);
-  await enqueueEventSafely({
-    eventType: "INVOICE_GENERATED",
-    entityType: "invoice",
-    entityId: bill.id,
-    customerId: bill.customerId,
-    branchId,
-    payload: { billId: bill.id, billNumber: bill.billNumber },
-  });
-
+  await notifyCheckoutBill(bill);
   return bill as unknown as BillResult;
 }
 

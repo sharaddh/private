@@ -74,6 +74,17 @@ export interface WhatsAppTrigger {
 }
 
 export interface WhatsAppTemplateMapping {
+  proposal?: {
+    name: string;
+    description: string;
+    fields: string[];
+    header: string;
+    body: string;
+    button: string;
+    url: string;
+    footer: string;
+    samples: string[];
+  };
   id: string;
   eventKey: string;
   metaTemplateName: string;
@@ -163,6 +174,7 @@ export interface MessageTimelineEntry {
 }
 
 export interface BillingSetting {
+  portalOtpEnabled?: boolean;
   sendEnabled?: boolean;
   campaignSendEnabled?: boolean;
   killSwitch?: boolean;

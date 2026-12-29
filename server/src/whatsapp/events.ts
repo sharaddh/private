@@ -40,6 +40,7 @@ export async function enqueueEvent(
       entityId: input.entityId,
       customerId: input.customerId,
       eventVersion: input.eventVersion || "v1",
+      availableAt: input.availableAt,
       occurredAt: input.occurredAt || new Date(),
       payload: (input.payload || {}) as Prisma.InputJsonValue,
     },
@@ -67,7 +68,12 @@ export async function enqueueEventSafely(input: NotificationEventInput): Promise
             return event;
           })
         : await enqueueEvent(input);
-    if (result.created) requestWhatsAppWorkerTick("wake:event");
+    if (result.created) {
+      const delay = (input.availableAt?.getTime() ?? 0) - Date.now();
+      // The durable queue survives a restart. Wake the inline worker when a delayed receipt becomes due.
+      if (delay > 0) setTimeout(() => requestWhatsAppWorkerTick("wake:event"), delay).unref();
+      else requestWhatsAppWorkerTick("wake:event");
+    }
   } catch (err) {
     logger.error("Failed to persist WhatsApp outbox event", {
       eventType: input.eventType,

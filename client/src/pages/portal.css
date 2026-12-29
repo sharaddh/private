@@ -839,3 +839,22 @@
     opacity: 1;
   }
 }
+.kmj-portal .login-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  gap: 4px;
+  background: #efedf8;
+  border-radius: 10px;
+}
+.kmj-portal .login-options button {
+  font-size: 14px;
+  padding: 10px 4px;
+  border-radius: 7px;
+  margin: 0;
+}
+.kmj-portal .login-options button[aria-pressed='true'] {
+  background: white;
+  color: #38257f;
+  box-shadow: 0 1px 4px #28156220;
+}

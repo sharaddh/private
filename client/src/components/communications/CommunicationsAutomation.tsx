@@ -170,63 +170,67 @@ export default function CommunicationsAutomation() {
               <Zap size={16} /> Order and payment updates
             </h3>
             <div className="wa-group wa-panel divide-y divide-th-border">
-              {triggers.map((trigger) => {
-                const options = templatesByEvent.get(trigger.eventKey) || [];
-                const selected = options.find((row) => row.id === trigger.templateId);
-                const selectedApproved = selected?.localStatus === 'approved_confirmed';
-                return (
-                  <div
-                    key={trigger.id}
-                    className="flex flex-col gap-3 p-4 xl:flex-row xl:items-center"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold">{eventLabel(trigger.eventKey)}</p>
-                        {!selectedApproved && (
-                          <p className="mt-1 text-sm text-th-warning">
-                            {selected ? 'Verify template approval' : 'Select a template'}
-                          </p>
-                        )}
-                      </div>
-                      <label className="flex shrink-0 items-center gap-2 text-sm">
-                        <span className="text-th-secondary">{trigger.enabled ? 'On' : 'Off'}</span>
-                        <input
-                          role="switch"
-                          type="checkbox"
-                          aria-label={eventLabel(trigger.eventKey)}
-                          checked={trigger.enabled}
-                          disabled={
-                            !!savingId || loading || (!trigger.enabled && !selectedApproved)
-                          }
-                          onChange={(event) => toggleTrigger(trigger, event.target.checked)}
-                        />
-                      </label>
-                    </div>
-                    <select
-                      aria-label={eventLabel(trigger.eventKey) + ' template'}
-                      className="input-field xl:max-w-[48%]"
-                      value={trigger.templateId || ''}
-                      disabled={!!savingId || loading}
-                      onChange={(event) =>
-                        void updateTrigger(trigger, { templateId: event.target.value || null })
-                      }
+              {triggers
+                .filter((t) => t.eventKey !== 'PAYMENT_BALANCE_DUE')
+                .map((trigger) => {
+                  const options = templatesByEvent.get(trigger.eventKey) || [];
+                  const selected = options.find((row) => row.id === trigger.templateId);
+                  const selectedApproved = selected?.localStatus === 'approved_confirmed';
+                  return (
+                    <div
+                      key={trigger.id}
+                      className="flex flex-col gap-3 p-4 xl:flex-row xl:items-center"
                     >
-                      <option value="">Select a template…</option>
-                      {options.map((template) => (
-                        <option
-                          key={template.id}
-                          value={template.id}
-                          disabled={
-                            trigger.enabled && template.localStatus !== 'approved_confirmed'
-                          }
-                        >
-                          {template.metaTemplateName} ({template.languageCode})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })}
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold">{eventLabel(trigger.eventKey)}</p>
+                          {!selectedApproved && (
+                            <p className="mt-1 text-sm text-th-warning">
+                              {selected ? 'Verify template approval' : 'Select a template'}
+                            </p>
+                          )}
+                        </div>
+                        <label className="flex shrink-0 items-center gap-2 text-sm">
+                          <span className="text-th-secondary">
+                            {trigger.enabled ? 'On' : 'Off'}
+                          </span>
+                          <input
+                            role="switch"
+                            type="checkbox"
+                            aria-label={eventLabel(trigger.eventKey)}
+                            checked={trigger.enabled}
+                            disabled={
+                              !!savingId || loading || (!trigger.enabled && !selectedApproved)
+                            }
+                            onChange={(event) => toggleTrigger(trigger, event.target.checked)}
+                          />
+                        </label>
+                      </div>
+                      <select
+                        aria-label={eventLabel(trigger.eventKey) + ' template'}
+                        className="input-field xl:max-w-[48%]"
+                        value={trigger.templateId || ''}
+                        disabled={!!savingId || loading}
+                        onChange={(event) =>
+                          void updateTrigger(trigger, { templateId: event.target.value || null })
+                        }
+                      >
+                        <option value="">Select a template…</option>
+                        {options.map((template) => (
+                          <option
+                            key={template.id}
+                            value={template.id}
+                            disabled={
+                              trigger.enabled && template.localStatus !== 'approved_confirmed'
+                            }
+                          >
+                            {template.metaTemplateName} ({template.languageCode})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })}
               {!loading && triggers.length === 0 && (
                 <div className="card p-6 text-sm text-th-secondary">No triggers found.</div>
               )}

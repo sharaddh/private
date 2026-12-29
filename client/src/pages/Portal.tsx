@@ -24,6 +24,7 @@ export type Data = {
   profile: { name: string; city: string | null; email: string | null; address: string | null };
   shop: { name: string; address: string; phone: string };
   orders: {
+    orderNumber?: string;
     status: string;
     createdAt: string;
     deliveryDate: string | null;
@@ -84,7 +85,10 @@ function Order({ order: o }: { order: Data['orders'][number] }) {
   return (
     <article className="order-card">
       <div className="pair">
-        <small>Ordered {date(o.createdAt)}</small>
+        <small>
+          {o.orderNumber && o.orderNumber + ' · '}
+          {date(o.createdAt)}
+        </small>
         <strong className="tag">{o.status}</strong>
       </div>
       <h3>
@@ -122,6 +126,27 @@ function Order({ order: o }: { order: Data['orders'][number] }) {
 export default function Portal({ link }: { link: string }) {
   const [session, setSession] = useState<Session | null>(null);
   const [data, setData] = useState<Data | null>(null);
+  const [available, setAvailable] = useState(false);
+  const [mobile, setMobile] = useState('');
+  const [otp, setOtp] = useState(false);
+  const [challenge, setChallenge] = useState('');
+  const [wait, setWait] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void call<{ enabled: boolean }>('otp', 'GET')
+      .then((r) => {
+        if (active) setAvailable(r.enabled);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!wait) return;
+    const timer = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
   const [tab, setTab] = useState(0);
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState(false);
@@ -208,11 +233,28 @@ export default function Portal({ link }: { link: string }) {
                 e.preventDefault();
                 const form = new FormData(e.currentTarget);
                 void run(async () => {
-                  const s = await call<Session>('login', 'POST', '', {
-                    name: form.get('name'),
-                    pin: form.get('pin'),
-                    link: legacy ? link : form.get('code'),
-                  });
+                  if (otp && !challenge) {
+                    const response = await call<{ challenge: string }>('otp/request', 'POST', '', {
+                      name: form.get('name'),
+                      mobile: form.get('mobile'),
+                    });
+                    setChallenge(response.challenge);
+                    setWait(60);
+                    return;
+                  }
+                  const s = otp
+                    ? await call<Session>('otp/verify', 'POST', '', {
+                        challenge,
+                        code: form.get('otp'),
+                      })
+                    : await call<Session>('login', 'POST', '', {
+                        name: form.get('name'),
+                        pin: form.get('pin'),
+                        link: legacy ? link : form.get('code'),
+                      });
+                  setChallenge('');
+                  setMobile('');
+                  setOtp(false);
                   go(0);
                   setShow(false);
                   setEnded(false);
@@ -223,57 +265,143 @@ export default function Portal({ link }: { link: string }) {
             >
               <h2>Sign in</h2>
               {ended && <p role="status">Signed out. You can sign in again here.</p>}
+              {available && !legacy && (
+                <div className="login-options" role="group" aria-label="Sign-in method">
+                  {[false, true].map((method) => (
+                    <button
+                      key={String(method)}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={otp === method}
+                      onClick={() => {
+                        setError('');
+                        if (!method) {
+                          setChallenge('');
+                          setMobile('');
+                        }
+                        setOtp(method);
+                      }}
+                    >
+                      {method ? 'WhatsApp code' : 'Personal code'}
+                    </button>
+                  ))}
+                </div>
+              )}
               <label>
                 Full name
                 <input
                   name="name"
+                  readOnly={otp && !!challenge}
                   required
                   autoComplete="username"
                   maxLength={200}
                   placeholder="As printed on your bill"
                 />
               </label>
-              <label htmlFor="pin">Last 4 digits of your mobile number</label>
-              <div className="pin">
-                <input
-                  id="pin"
-                  type={show ? 'text' : 'password'}
-                  name="pin"
-                  required
-                  placeholder="0000"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={4}
-                  pattern="[0-9]{4}"
-                />
-                <button
-                  type="button"
-                  aria-label={show ? 'Hide digits' : 'Show digits'}
-                  onClick={() => setShow(!show)}
-                >
-                  {show ? <EyeOff size={20} /> : <Eye size={20} />}
-                </button>
-              </div>
-              {!legacy && (
-                <label>
-                  Personal access code
-                  <input
-                    name="code"
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    minLength={16}
-                    maxLength={32}
-                    placeholder="Paste your code from KMJ"
-                  />
-                </label>
+              {otp ? (
+                <>
+                  <label>
+                    Registered mobile number
+                    <input
+                      type="tel"
+                      name="mobile"
+                      value={mobile}
+                      onChange={(e) => setMobile(e.target.value)}
+                      required
+                      autoComplete="tel"
+                      minLength={8}
+                      maxLength={24}
+                      placeholder="10 digits or include country code"
+                      readOnly={!!challenge}
+                    />
+                  </label>
+                  {challenge ? (
+                    <>
+                      <p role="status">
+                        If this number is eligible, a six-digit WhatsApp code will arrive shortly.
+                        It expires in five minutes.
+                      </p>
+                      <label>
+                        WhatsApp code
+                        <input
+                          name="otp"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          required
+                          pattern="[0-9]{6}"
+                          maxLength={6}
+                          placeholder="6 digits"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={busy || wait > 0}
+                        onClick={() => {
+                          setError('');
+                          setChallenge('');
+                        }}
+                      >
+                        {wait ? 'Request again in ' + wait + 's' : 'Change number or request again'}
+                      </button>
+                    </>
+                  ) : (
+                    <p>
+                      Request one WhatsApp message to sign in. If you share a number or haven’t
+                      received a portal invitation, ask the store for your personal code.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <label htmlFor="pin">Last 4 digits of your mobile number</label>
+                  <div className="pin">
+                    <input
+                      id="pin"
+                      type={show ? 'text' : 'password'}
+                      name="pin"
+                      required
+                      placeholder="0000"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={4}
+                      pattern="[0-9]{4}"
+                    />
+                    <button
+                      type="button"
+                      aria-label={show ? 'Hide digits' : 'Show digits'}
+                      onClick={() => setShow(!show)}
+                    >
+                      {show ? <EyeOff size={20} /> : <Eye size={20} />}
+                    </button>
+                  </div>
+                  {!legacy && (
+                    <label>
+                      Personal access code
+                      <input
+                        name="code"
+                        type="password"
+                        required
+                        autoComplete="current-password"
+                        minLength={16}
+                        maxLength={32}
+                        placeholder="Paste your code from KMJ"
+                      />
+                    </label>
+                  )}
+                </>
               )}
               {error && <p role="alert">{error}</p>}
               <button disabled={busy} className="solid">
-                {busy ? 'Signing in…' : 'Sign in'}
+                {otp && !challenge
+                  ? busy
+                    ? 'Requesting…'
+                    : 'Send WhatsApp code'
+                  : busy
+                    ? 'Signing in…'
+                    : 'Sign in'}
                 <ArrowRight size={19} />
               </button>
-              {legacy ? (
+              {otp ? null : legacy ? (
                 <button type="button" onClick={() => setLegacy(false)}>
                   Use a personal code instead
                 </button>

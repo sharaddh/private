@@ -19,8 +19,8 @@ export function PortalAddress() {
     <div className="space-y-2 text-th-text">
       <h3 className="font-bold">Shared portal link</h3>
       <p className="text-th-muted">
-        Share this permanent address with everyone. Each customer signs in with their own access
-        code.
+        Customers can use a personal code here. Eligible customers can also request a one-time code
+        when WhatsApp login is enabled.
       </p>
       <div className="flex gap-2">
         <input
@@ -60,7 +60,7 @@ export function PortalLink({ id }: { id: string }) {
     if (
       !window.confirm(
         remove
-          ? 'Disable this customer’s code and end their session?'
+          ? 'Disable personal and WhatsApp sign-in and end this customer’s session?'
           : 'Create a personal code for this customer? Any previous code and session will stop working.'
       )
     )

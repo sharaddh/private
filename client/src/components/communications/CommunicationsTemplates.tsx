@@ -67,6 +67,7 @@ function statusClasses(status: string): string {
 export default function CommunicationsTemplates() {
   const { success: showSuccess, error: showError } = useToast();
   const [templates, setTemplates] = useState<WhatsAppTemplateMapping[]>([]);
+  const [otp, setOtp] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -76,7 +77,11 @@ export default function CommunicationsTemplates() {
     setLoading(true);
     setLoadError('');
     try {
-      const res = await communicationsService.getTemplates();
+      const [res, settings] = await Promise.all([
+        communicationsService.getTemplates(),
+        communicationsService.getSettings(),
+      ]);
+      setOtp(settings.data?.portalOtpEnabled ?? null);
       if (res.success && res.data) {
         setTemplates(res.data);
       } else {
@@ -169,11 +174,45 @@ export default function CommunicationsTemplates() {
   }
 
   const [verifying, setVerifying] = useState<string | null>(null);
-  async function markApproved(template: WhatsAppTemplateMapping) {
+  async function toggleOtp() {
+    setSaving(true);
+    try {
+      const r = await communicationsService.patchSettings({ portalOtpEnabled: !otp });
+      if (!r.success || !r.data) throw new Error(r.message || 'Cannot update sign-in');
+      setOtp(!!r.data.portalOtpEnabled);
+      showSuccess(
+        r.data.portalOtpEnabled ? 'WhatsApp sign-in enabled' : 'WhatsApp sign-in disabled'
+      );
+    } catch (e) {
+      showError(e instanceof Error ? e.message : 'Could not update sign-in');
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function markApproved(template: WhatsAppTemplateMapping, usePlan = false) {
+    const plan = usePlan ? template.proposal : null;
+    if (
+      plan &&
+      !window.confirm(
+        'Verify ' +
+          plan.name +
+          ' with Meta and use it across all branches? Enabled automations will use this template immediately.'
+      )
+    )
+      return;
+
     setVerifying(template.id);
     try {
       const res = await communicationsService.patchTemplate(template.id, {
         localStatus: 'approved_confirmed',
+        ...(plan
+          ? {
+              metaTemplateName: plan.name,
+              bodyParamCount: plan.fields.length,
+              headerType: plan.header === 'DOCUMENT' ? 'document' : 'none',
+              parameterMap: plan.fields.map((key) => ({ key, source: key })),
+            }
+          : {}),
       });
       if (res.success) {
         showSuccess('Template approval verified');
@@ -197,6 +236,28 @@ export default function CommunicationsTemplates() {
         onReload={load}
         error={loadError}
       />
+      {otp !== null && (
+        <section className="wa-panel flex flex-wrap items-center justify-between gap-4 p-4">
+          <div className="max-w-xl">
+            <h3 className="text-sm font-semibold">Portal sign-in · {otp ? 'On' : 'Off'}</h3>
+            <p className="text-sm text-th-secondary mt-1">
+              kmj_portal_login · Authentication · Copy code
+            </p>
+            <p className="text-sm text-th-secondary mt-1">
+              One five-minute code per customer request. Requires WhatsApp sending and a unique,
+              eligible number. Personal codes still work.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={saving || loading}
+            onClick={() => void toggleOtp()}
+          >
+            {otp ? 'Turn off WhatsApp login' : 'Verify & enable login'}
+          </button>
+        </section>
+      )}
       {!loadError && (!loading || templates.length > 0) && (
         <div className="wa-group wa-panel divide-y divide-th-border">
           {templates.map((template) => (
@@ -226,6 +287,49 @@ export default function CommunicationsTemplates() {
                       : (template.parameterMap?.length ?? 0) + ' fields'}
                   </span>
                 </p>
+                {template.proposal && (
+                  <details className="mt-2 text-sm">
+                    <summary className="cursor-pointer font-medium text-th-accent">
+                      Portal template · {template.proposal.name}
+                    </summary>
+                    <p className="mt-2 text-th-secondary">{template.proposal.description}</p>
+                    <div className="max-w-lg my-3 rounded-lg border border-th-border p-3 space-y-2 bg-th-elevated">
+                      <strong>
+                        {template.proposal.header === 'DOCUMENT'
+                          ? 'Invoice PDF'
+                          : template.proposal.header}
+                      </strong>
+                      <p>
+                        {template.proposal.body.replace(
+                          /\{\{(\d+)\}\}/g,
+                          (_, n) => template.proposal!.samples[Number(n) - 1]
+                        )}
+                      </p>
+                      <p className="text-xs text-th-secondary">{template.proposal.footer}</p>
+                      <a
+                        className="block border-t border-th-border pt-2 text-center text-th-accent"
+                        href={template.proposal.url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {template.proposal.button} ↗
+                      </a>
+                    </div>
+                    <p className="text-xs text-th-secondary">
+                      Example only · {template.proposal.fields.join(' / ')}
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm mt-3"
+                      disabled={!!verifying || loading}
+                      onClick={() => void markApproved(template, true)}
+                    >
+                      {verifying === template.id
+                        ? 'Checking Meta…'
+                        : 'Verify & use portal template'}
+                    </button>
+                  </details>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {template.localStatus !== 'approved_confirmed' && (

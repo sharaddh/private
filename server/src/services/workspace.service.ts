@@ -1,4 +1,5 @@
-import { enqueueEventSafely } from "../whatsapp/events";
+import { notifyCheckoutBill, type CheckoutBill } from "../whatsapp/checkout";
+import { enqueueEventSafely, orderStatusEvent } from "../whatsapp/events";
 import { captureCounterConsent } from "../whatsapp/counterConsent";
 import type { JwtPayload } from "../types";
 import { prisma } from "../db/prisma";
@@ -313,9 +314,10 @@ export async function executeTransaction(
 
   const order = result.order as
     { status: string; id: string; customerId: string; branchId: string } | undefined;
-  if (order?.status === "Ordered") {
+  const event = order?.status === "Draft" ? "ORDER_CREATED" : orderStatusEvent(order?.status ?? "");
+  if (order && event) {
     await enqueueEventSafely({
-      eventType: "ORDER_CONFIRMED",
+      eventType: event,
       entityType: "order",
       entityId: order.id,
       customerId: order.customerId,
@@ -323,5 +325,10 @@ export async function executeTransaction(
       payload: { status: order.status },
     });
   }
+  if (result.bill)
+    await notifyCheckoutBill(
+      result.bill as CheckoutBill,
+      (result.payment as { id: string } | undefined)?.id
+    );
   return result;
 }

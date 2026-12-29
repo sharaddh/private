@@ -1,3 +1,16 @@
+import rateLimit from "express-rate-limit";
+import { createRateLimitStore } from "../middleware/rateLimitStore";
+import {
+  portalIdentity as identity,
+  normalizeName as normalize,
+  newChallenge,
+  otpEnabled,
+  requestOtp,
+  verifyOtp,
+} from "../whatsapp/portalOtp";
+import { normalizeToE164 } from "../whatsapp/phone";
+import { logger } from "../utils/logger";
+import { orderNumber } from "../utils/orderNumber";
 import { Router, type Request } from "express";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -64,9 +77,6 @@ function readings(value: unknown) {
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const secret = () => randomBytes(32).toString("base64url");
-const normalize = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
-const identity = (c: { name: string; mobile: string | null }) =>
-  hash(JSON.stringify([c.name, c.mobile]));
 const digits = (mobile: string | null) => (mobile || "").replace(/\D/g, "");
 const denied = () =>
   new AppError(
@@ -99,6 +109,68 @@ router.use((_req, res, next) => {
   res.set("Cache-Control", "private, no-store");
   next();
 });
+
+const otpLimit = (key: string, max: number, byPhone = false) =>
+  rateLimit({
+    windowMs: 15 * 60000,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: createRateLimitStore("rl:portal:" + key),
+    ...(byPhone
+      ? {
+          keyGenerator: (req: Request) =>
+            hash(
+              normalizeToE164(
+                typeof req.body?.mobile === "string" ? req.body.mobile.slice(0, 24) : ""
+              ) || "invalid"
+            ),
+        }
+      : {}),
+    message: { message: "Too many attempts. Please wait 15 minutes or use a personal code." },
+  });
+router.get(
+  "/otp",
+  handle(async (_req, res) => {
+    res.json({ enabled: await otpEnabled() });
+  })
+);
+router.post(
+  "/otp/request",
+  otpLimit("request", 8),
+  otpLimit("number", 3, true),
+  handle(async (req, res) => {
+    const { mobile, name } = z
+      .object({
+        mobile: z
+          .string()
+          .trim()
+          .min(8)
+          .max(24)
+          .regex(/^[+0-9 ()-]+$/),
+        name: z.string().trim().min(1).max(200),
+      })
+      .strict()
+      .parse(req.body);
+    const challenge = newChallenge();
+    // Uniform response even for unknown customers, shared numbers and STOP.
+    res.status(202).json({ challenge });
+    void requestOtp(name, mobile, challenge).catch(() =>
+      logger.warn("Portal code request could not be processed")
+    );
+  })
+);
+router.post(
+  "/otp/verify",
+  otpLimit("verify", 20),
+  handle(async (req, res) => {
+    const { challenge, code } = z
+      .object({ challenge: z.string().regex(/^[\w-]{43}$/), code: z.string().regex(/^\d{6}$/) })
+      .strict()
+      .parse(req.body);
+    res.json(await verifyOtp(challenge, code));
+  })
+);
 
 // These are opaque customer credentials. Never accept or issue staff JWTs here.
 router.post(
@@ -204,6 +276,7 @@ router.get(
         take: 20,
         select: {
           status: true,
+          id: true,
           deliveryDate: true,
           actualDeliveryDate: true,
           createdAt: true,
@@ -247,7 +320,7 @@ router.get(
         phone: branch.phone.trim() || shopSettings?.shopPhone || "",
         address: branch.address.trim() || shopSettings?.shopAddress || "",
       },
-      orders,
+      orders: orders.map(({ id, ...order }) => ({ ...order, orderNumber: orderNumber(id) })),
       bills,
       prescriptions: prescriptions.map((rx) => ({
         ...rx,
@@ -322,6 +395,10 @@ router.post(
     const reusable = req.path.startsWith("/admin/code/");
     const link = reusable ? issueCode() : secret();
     const data = {
+      challengeHash: null,
+      otpHash: null,
+      otpExpires: null,
+      otpFailures: 0,
       linkHash: hash(link),
       branchId,
       identityHash: identity(c),
@@ -344,8 +421,28 @@ router.post(
 router.delete(
   ["/admin/link/:id", "/admin/code/:id"],
   handle(async (req, res) => {
-    await prisma.portalAccess.deleteMany({
-      where: { customerId: req.params.id, branchId: requireBranchId() },
+    const customerId = req.params.id,
+      branchId = requireBranchId();
+    const customer = await prisma.customer.findFirst({
+      where: { id: customerId, branchId },
+      select: { id: true },
+    });
+    if (!customer) throw new AppError(404, "Customer not found");
+    const blocked = {
+      branchId,
+      identityHash: "revoked",
+      linkHash: hash(secret()),
+      sessionHash: null,
+      sessionEnd: null,
+      challengeHash: null,
+      otpHash: null,
+      otpExpires: null,
+      expiresAt: new Date(0),
+    };
+    await prisma.portalAccess.upsert({
+      where: { customerId },
+      create: { customerId, ...blocked },
+      update: blocked,
     });
     res.json({ success: true });
   })

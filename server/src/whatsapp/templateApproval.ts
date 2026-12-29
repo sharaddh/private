@@ -1,11 +1,14 @@
 import { AppError } from "../middleware/errorHandler";
 import { getWhatsAppConfig } from "./config";
 
+import plans from "./portalTemplates.json";
+export const LOGIN_TEMPLATE = "kmj_portal_login";
 interface Component {
+  code_expiration_minutes?: number;
   type: string;
   format?: string;
   text?: string;
-  buttons?: Array<{ url?: string; type: string }>;
+  buttons?: Array<{ url?: string; type: string; text?: string }>;
 }
 interface Template {
   name: string;
@@ -71,7 +74,36 @@ export async function verifyTemplateApproval(
       "Match the body parameters to the numbered placeholders in WhatsApp Manager."
     );
   }
+  const buttons = template.components.find((c) => c.type === "BUTTONS")?.buttons;
+  const footer = template.components.find((c) => c.type === "FOOTER");
+  if (category === "authentication") {
+    if (
+      name !== LOGIN_TEMPLATE ||
+      footer?.code_expiration_minutes !== 5 ||
+      buttons?.length !== 1 ||
+      buttons[0].type !== "URL" ||
+      !buttons[0].url?.startsWith("https://www.whatsapp.com/otp/code/?otp_type=COPY_CODE&") ||
+      !buttons[0].url.includes("{{1}}")
+    )
+      throw new AppError(400, "Use the five-minute KMJ Copy code authentication template.");
+    return;
+  }
   const head = template.components.find((c) => c.type === "HEADER");
+  const plan = Object.values(plans).find((p) => p.name === name && language === "en");
+  if (
+    plan &&
+    (buttons?.length !== 1 ||
+      buttons[0].type !== "URL" ||
+      buttons[0].url !== plan.url ||
+      buttons[0].text !== plan.button ||
+      body !== plan.body ||
+      footer?.text !== plan.footer ||
+      (plan.header !== "DOCUMENT" && head?.text !== plan.header))
+  )
+    throw new AppError(
+      400,
+      "The approved text or portal button differs from the KMJ template. Review it in WhatsApp Manager."
+    );
   const staticHeader = !head || (head.format === "TEXT" && !head.text?.includes("{{"));
   if (header === "document" ? head?.format !== "DOCUMENT" : !staticHeader)
     throw new AppError(

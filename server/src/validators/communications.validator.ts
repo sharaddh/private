@@ -104,6 +104,7 @@ export const consentUpdateSchema = z
 
 export const settingsUpdateSchema = z
   .object({
+    portalOtpEnabled: z.boolean().optional(),
     sendEnabled: z.boolean().optional(),
     campaignSendEnabled: z.boolean().optional(),
     killSwitch: z.boolean().optional(),

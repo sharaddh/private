@@ -1,3 +1,4 @@
+import plans from "./portalTemplates.json";
 import { verifyTemplateApproval } from "./templateApproval";
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
@@ -105,9 +106,21 @@ export async function ensureWhatsAppDefaults(_branchId?: string) {
 export async function listTemplates(_branchId?: string) {
   const branchId = await getConfigBranchId();
   await ensureWhatsAppDefaults(branchId);
-  return prisma.whatsAppTemplate.findMany({
+  const templates = await prisma.whatsAppTemplate.findMany({
     where: { branchId },
     orderBy: [{ category: "asc" }, { eventKey: "asc" }],
+  });
+  return templates.map((template) => {
+    const ev = getEventDefinition(template.eventKey);
+    if (!ev || template.languageCode !== "en") return template;
+    return {
+      ...template,
+      proposal: {
+        ...plans[ev.key],
+        description: ev.description,
+        fields: ev.parameters.map((p) => p.key),
+      },
+    };
   });
 }
 
@@ -133,6 +146,25 @@ interface TemplateInput {
   mappedBy?: string;
 }
 
+function validatePlan(
+  eventKey: string,
+  name: string,
+  language: string,
+  params: WhatsAppTemplateParameterMapping[]
+) {
+  if (eventKey === "ORDER_CREATED" && name === "kmj_order_confirmation")
+    throw new AppError(400, "Use a draft template for order creation.");
+  const entry = Object.entries(plans).find(([, p]) => p.name === name);
+  if (!entry || language !== "en") return;
+  const fields = getEventDefinition(eventKey)?.parameters;
+  if (
+    entry[0] !== eventKey ||
+    !fields ||
+    fields.length !== params.length ||
+    fields.some((p, i) => p.key !== params[i].source)
+  )
+    throw new AppError(400, "Use the fields in the suggested order for this KMJ template.");
+}
 export async function createTemplate(
   _branchId: string,
   input: TemplateInput & { eventKey: string; metaTemplateName: string }
@@ -170,6 +202,7 @@ export async function createTemplate(
   if (status === "approved_confirmed") {
     if ((input.headerType || event.headerType) !== event.headerType)
       throw new AppError(400, "Header type must match this event.");
+    validatePlan(event.key, metaTemplateName, languageCode, parameterMap);
     await verifyTemplateApproval(
       metaTemplateName,
       languageCode,
@@ -238,6 +271,7 @@ export async function updateTemplate(_branchId: string, id: string, input: Templ
   if (approved) {
     if (!event || (input.headerType || existing.headerType) !== event.headerType)
       throw new AppError(400, "Header type must match this event.");
+    validatePlan(event.key, templateName, languageCode, parameterMap);
     await verifyTemplateApproval(
       templateName,
       languageCode,
@@ -336,6 +370,14 @@ export async function getApprovedTemplateForEvent(
       "template_event_mismatch"
     );
   }
+  if (
+    eventKey === "ORDER_CREATED" &&
+    ["kmj_order_confirmation", plans.ORDER_CONFIRMED.name].includes(template.metaTemplateName)
+  )
+    throw new TemplateMappingError(
+      "A draft cannot use an order confirmation",
+      "template_event_mismatch"
+    );
   if (template.localStatus !== "approved_confirmed") {
     throw new TemplateMappingError(
       "Template is not confirmed approved in Meta",

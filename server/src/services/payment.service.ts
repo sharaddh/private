@@ -96,14 +96,15 @@ export async function createPayment(data: CreatePaymentData): Promise<PaymentRes
     return { pending, payment };
   });
   if (payment.billId && pending === 0) await cancelRemindersForBill(payment.billId, "bill_settled");
-  await enqueueEventSafely({
-    eventType: paymentEventType(pending ?? 0),
-    entityType: "payment",
-    entityId: payment.id,
-    customerId: data.customerId,
-    branchId,
-    payload: { billId: data.billId, paymentId: payment.id, amount: data.amount },
-  });
+  if (payment.billId)
+    await enqueueEventSafely({
+      eventType: paymentEventType(pending ?? 0),
+      entityType: "payment",
+      entityId: payment.id,
+      customerId: data.customerId,
+      branchId,
+      payload: { billId: data.billId, paymentId: payment.id, amount: data.amount },
+    });
   return payment as unknown as PaymentResult;
 }
 

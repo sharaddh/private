@@ -1,3 +1,4 @@
+import { LOGIN_TEMPLATE } from "./templateApproval";
 import { getWhatsAppConfig, isMetaConfigured } from "./config";
 import {
   WhatsAppProviderError,
@@ -93,6 +94,14 @@ function componentsFor(input: SendTemplateInput) {
     components.push({
       type: "body",
       parameters: input.bodyParameters.map((text) => ({ type: "text", text })),
+    });
+  }
+  if (input.templateName === LOGIN_TEMPLATE) {
+    components.push({
+      type: "button",
+      sub_type: "url",
+      index: "0",
+      parameters: [{ type: "text", text: input.bodyParameters[0] }],
     });
   }
   return components;

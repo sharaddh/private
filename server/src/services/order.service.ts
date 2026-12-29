@@ -219,7 +219,7 @@ export async function createOrder(data: CreateOrderData, actor?: JwtPayload): Pr
   }
 
   await enqueueEventSafely({
-    eventType: order.status === "Ordered" ? "ORDER_CONFIRMED" : "ORDER_CREATED",
+    eventType: orderStatusEvent(order.status) ?? "ORDER_CREATED",
     entityType: "order",
     entityId: order.id,
     customerId: order.customerId,

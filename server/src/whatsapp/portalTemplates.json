@@ -1,0 +1,101 @@
+{
+  "ORDER_CREATED": {
+    "name": "kmj_order_draft",
+    "header": "Order draft saved",
+    "body": "Hello {{1}}, we saved draft {{2}} at KMJ Optical. It is awaiting confirmation. Contact the store if any details need changing.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Open portal",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "ORD-42AB1270"]
+  },
+  "ORDER_CONFIRMED": {
+    "name": "kmj_order_portal",
+    "header": "Order confirmed",
+    "body": "Hello {{1}}, KMJ Optical has confirmed your order {{2}}. Track its progress in the customer portal using the name on your bill and your registered mobile number.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Open portal",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "ORD-42AB1270"]
+  },
+  "ORDER_PROCESSING": {
+    "name": "kmj_order_processing",
+    "header": "In the lab",
+    "body": "Hello {{1}}, our lab is preparing order {{2}}. You can check its progress in your KMJ Optical portal.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Track order",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "ORD-42AB1270"]
+  },
+  "ORDER_READY": {
+    "name": "kmj_order_ready",
+    "header": "Your order is ready",
+    "body": "Hello {{1}}, order {{2}} is ready. Open the KMJ Optical portal to check the order or contact your store about collection or delivery.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "View order",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "ORD-42AB1270"]
+  },
+  "ORDER_DELIVERED": {
+    "name": "kmj_order_delivered",
+    "header": "Order delivered",
+    "body": "Hello {{1}}, we marked order {{2}} as delivered. If you have not received it, please contact KMJ Optical through Help in your portal.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Open portal",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "ORD-42AB1270"]
+  },
+  "ORDER_CANCELLED": {
+    "name": "kmj_order_cancelled",
+    "header": "Order cancelled",
+    "body": "Hello {{1}}, KMJ Optical has cancelled order {{2}}. For questions about the cancellation or a payment, contact the store through Help in your portal.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Open portal",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "ORD-42AB1270"]
+  },
+  "PAYMENT_RECEIVED": {
+    "name": "kmj_payment_received",
+    "header": "Payment received",
+    "body": "Hello {{1}}, KMJ Optical received {{2}} towards bill {{3}}. You can review the bill in Purchases.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "View purchases",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "₹2,400", "KMJ-1042"]
+  },
+  "PAYMENT_PARTIALLY_RECEIVED": {
+    "name": "kmj_payment_partial",
+    "header": "Partial payment received",
+    "body": "Hello {{1}}, KMJ Optical received {{2}}. The remaining balance is {{3}} on bill {{4}}. See Purchases for details.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Check balance",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "₹1,000", "₹1,400", "KMJ-1042"]
+  },
+  "PAYMENT_BALANCE_DUE": {
+    "name": "kmj_payment_reminder",
+    "header": "Balance reminder",
+    "body": "Hello {{1}}, a balance of {{2}} remains on KMJ Optical bill {{3}}. If you have already paid, please contact the store so we can check the payment.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Check balance",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "₹1,400", "KMJ-1042"]
+  },
+  "INVOICE_GENERATED": {
+    "name": "kmj_invoice_document",
+    "header": "DOCUMENT",
+    "body": "Hello {{1}}, your KMJ Optical invoice {{2}} is attached. The bill total is {{3}}. You can review the balance in Purchases.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "View purchases",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "KMJ-1042", "₹2,400"]
+  },
+  "MARKETING_CAMPAIGN": {
+    "name": "kmj_promotional_offer",
+    "header": "Store offer",
+    "body": "Hello {{1}}, your KMJ Optical branch has a new offer. Open your portal for the details, terms and end date.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "View offer",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma"]
+  }
+}

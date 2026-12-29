@@ -1,3 +1,4 @@
+import { LOGIN_TEMPLATE, verifyTemplateApproval } from "./templateApproval";
 import { prisma } from "../db/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { getConfigBranchId } from "./configBranch";
@@ -40,6 +41,7 @@ export async function getSendGate(branchId: string, campaign = false): Promise<S
 export async function updateBranchSettings(
   _branchId: string,
   input: {
+    portalOtpEnabled?: boolean;
     sendEnabled?: boolean;
     campaignSendEnabled?: boolean;
     killSwitch?: boolean;
@@ -53,9 +55,15 @@ export async function updateBranchSettings(
   if (input.campaignSendEnabled && !(input.sendEnabled ?? current.sendEnabled)) {
     throw new AppError(400, "Enable WhatsApp sending before enabling campaigns");
   }
+  if (input.portalOtpEnabled) {
+    if (getWhatsAppConfig().provider !== "meta")
+      throw new AppError(400, "Connect Meta to enable WhatsApp sign-in.");
+    await verifyTemplateApproval(LOGIN_TEMPLATE, "en", "authentication", "none", 1);
+  }
   return prisma.whatsAppSetting.update({
     where: { branchId },
     data: {
+      portalOtpEnabled: input.portalOtpEnabled,
       sendEnabled: input.sendEnabled ?? current.sendEnabled,
       campaignSendEnabled: input.campaignSendEnabled ?? current.campaignSendEnabled,
       killSwitch: input.killSwitch ?? current.killSwitch,
