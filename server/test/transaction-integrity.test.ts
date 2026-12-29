@@ -1594,6 +1594,39 @@ it("isolates portal access, locks guesses and ends replaced or revoked sessions"
       profile: { city: "Indore", name: "Customer A" },
       offer: { title: "Winter" },
     });
+    expect(
+      (
+        await request("/admin/offer", "PUT", auth, {
+          title: "test",
+          message: "test",
+          end: "2099-12-31",
+          banner: "data:image/svg+xml,bad",
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (await request("/enquiries", "POST", token, { customerId: customerB.id, message: "Invalid" }))
+        .status
+    ).toBe(400);
+    const ask = () => request("/enquiries", "POST", token, { message: "When can I collect?" });
+    const results = await Promise.all([ask(), ask()]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    const other = await prisma.portalEnquiry.create({
+      data: { customerId: customerB.id, branchId: branchB.id, message: "Another shop" },
+    });
+    const inbox = (await (await request("/admin/enquiries", "GET", auth)).json()) as {
+      data: { rows: { id: string }[] };
+    };
+    expect(inbox.data.rows).toHaveLength(1);
+    const answer = (id: string) =>
+      request("/admin/enquiries/" + id, "PUT", auth, { reply: "Tomorrow" });
+    expect((await answer(other.id)).status).toBe(409);
+    expect((await answer(inbox.data.rows[0].id)).status).toBe(200);
+    expect((await answer(inbox.data.rows[0].id)).status).toBe(409);
+    expect(await (await request("/me", "GET", token)).json()).toMatchObject({
+      enquiries: [{ reply: "Tomorrow" }],
+    });
+    expect((await ask()).status).toBe(201);
     const third = await issue();
     expect((await request("/me", "GET", token)).status).toBe(401);
     expect((await login(second)).status).toBe(401);

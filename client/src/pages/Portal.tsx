@@ -1,11 +1,26 @@
+import { PortalHome, Help } from '../components/PortalHome';
 import { useEffect, useState } from 'react';
-import { Glasses, Eye, EyeOff, LogOut, RefreshCw, Phone, Check } from 'lucide-react';
+import {
+  House,
+  Settings,
+  MessageSquareText,
+  ClipboardCheck,
+  ShoppingBag,
+  FlaskConical,
+  Glasses,
+  Eye,
+  EyeOff,
+  LogOut,
+  RefreshCw,
+  Check,
+} from 'lucide-react';
 import PortalScene from '../components/PortalScene';
-import { ArrowRight, Package, ScanEye, ReceiptText, UserRound, KeyRound } from 'lucide-react';
+import { ArrowRight, Package, ScanEye, ReceiptText, KeyRound } from 'lucide-react';
 import './portal.css';
 
 type EyeValues = Record<string, string | number | null>;
-type Data = {
+export type Data = {
+  enquiries: { id: string; message: string; reply: string | null; createdAt: string }[];
   profile: { name: string; city: string | null; email: string | null; address: string | null };
   shop: { name: string; address: string; phone: string };
   orders: {
@@ -30,7 +45,7 @@ type Data = {
     pendingAmount: number;
     items: { description: string; quantity: number }[];
   }[];
-  offer: { title: string; message: string; expiresAt: string } | null;
+  offer: { banner: string | null; title: string; message: string; expiresAt: string } | null;
 };
 type Session = { session: string; sessionEnd: string };
 const date = (s: string) =>
@@ -41,8 +56,9 @@ const date = (s: string) =>
     timeZone: 'Asia/Kolkata',
   });
 const money = (n: number) => '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
-const tabIcons = [Package, ScanEye, ReceiptText, UserRound];
-const tabs = ['Orders', 'Prescription', 'Purchases', 'Profile'];
+const stepIcons = [ClipboardCheck, FlaskConical, Glasses, ShoppingBag];
+const tabIcons = [House, Package, ScanEye, ReceiptText, MessageSquareText, Settings];
+const tabs = ['Home', 'Orders', 'Prescription', 'Purchases', 'Help', 'Settings'];
 const stages = ['Ordered', 'In Lab', 'Ready', 'Delivered'];
 
 class Expired extends Error {}
@@ -83,8 +99,12 @@ function Order({ order: o }: { order: Data['orders'][number] }) {
               aria-current={i === step ? 'step' : undefined}
               key={s}
             >
-              <span aria-hidden="true">{i < step ? <Check size={13} /> : i + 1}</span>
-              {s}
+              {(() => {
+                const Icon = stepIcons[i];
+                return <Icon size={21} aria-hidden />;
+              })()}
+              <b>{s}</b>
+              <span aria-hidden="true">{i < step ? <Check size={15} /> : i + 1}</span>
             </li>
           ))}
         </ol>
@@ -153,28 +173,26 @@ export default function Portal({ link }: { link: string }) {
   async function load(s: Session) {
     const result = await call<Data>('me', 'GET', s.session);
     if (Date.parse(s.sessionEnd) <= Date.now()) throw new Expired();
-    setData(result);
+    setData({ ...result, enquiries: result.enquiries ?? [] });
+  }
+  function go(i: number) {
+    setTab(i);
+    setError('');
+    setSaved(false);
+    document.querySelector('.kmj-portal')?.scrollTo(0, 0);
   }
   function logout() {
     if (session) void call('logout', 'POST', session.session).catch(() => {});
     setSession(null);
     setData(null);
+    setError('');
+    setSaved(false);
     setEnded(true);
+    document.querySelector('.kmj-portal')?.scrollTo(0, 0);
   }
   return (
     <div className={session ? 'kmj-portal account' : 'kmj-portal welcome'}>
       <main>
-        <header>
-          <div>
-            <Glasses size={34} /> KMJ Optical
-          </div>
-          {!session && <small className="brand-label">Customer portal</small>}
-          {session && (
-            <button onClick={logout}>
-              <LogOut size={16} /> Sign out
-            </button>
-          )}
-        </header>
         {!session ? (
           <div className="entry">
             <div className="poster">
@@ -195,7 +213,7 @@ export default function Portal({ link }: { link: string }) {
                     pin: form.get('pin'),
                     link: legacy ? link : form.get('code'),
                   });
-                  setTab(0);
+                  go(0);
                   setShow(false);
                   setEnded(false);
                   setSession(s);
@@ -275,50 +293,78 @@ export default function Portal({ link }: { link: string }) {
           </div>
         ) : (
           <>
-            <div className="pair greeting">
+            <div className="salute">
+              <button className="avatar" aria-label="Open profile settings" onClick={() => go(5)}>
+                {data?.profile.name.trim().charAt(0).toUpperCase() || '•'}
+              </button>
               <div>
-                <small>My eyewear</small>
-                <h1>{data?.profile.name || 'My account'}</h1>
+                <h1>
+                  {data ? 'Hello, ' + data.profile.name.trim().split(/\s+/)[0] : 'My account'}
+                </h1>
+                <small>
+                  {new Date().toLocaleDateString('en-IN', {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'short',
+                    timeZone: 'Asia/Kolkata',
+                  })}
+                </small>
               </div>
-              <button disabled={busy} onClick={() => run(() => load(session))}>
-                <RefreshCw size={16} />
-                {busy ? 'Loading…' : 'Refresh'}
+              <button
+                aria-label="Refresh"
+                title="Refresh"
+                className="reload"
+                disabled={busy}
+                onClick={() => run(() => load(session))}
+              >
+                <RefreshCw size={19} />
               </button>
             </div>
             {error && <p role="alert">{error}</p>}
+            {!data && busy && <p role="status">Loading your profile…</p>}
+            {!data && !busy && <button onClick={logout}>Sign out</button>}
             {data && (
               <>
-                {data.offer && (
-                  <aside>
-                    <div>
-                      <small>Offer through {date(data.offer.expiresAt)}</small>
-                      <h3>{data.offer.title}</h3>
-                      <p>{data.offer.message}</p>
-                    </div>
-                    <PortalScene />
-                  </aside>
-                )}
-                <nav>
+                <nav aria-label="Customer navigation">
                   {tabs.map((label, i) => (
                     <button
+                      aria-label={label}
+                      title={label}
                       key={label}
                       aria-pressed={i === tab}
-                      onClick={() => {
-                        setTab(i);
-                        setSaved(false);
-                        setError('');
-                      }}
+                      onClick={() => go(i)}
                     >
                       {(() => {
                         const Icon = tabIcons[i];
                         return <Icon size={19} aria-hidden />;
                       })()}{' '}
-                      {label}
+                      <span>{label}</span>
                     </button>
                   ))}
                 </nav>
                 <section key={tab} className="panel">
-                  {tab === 0 && (
+                  {tab === 0 && <PortalHome data={data} go={go} />}
+                  {tab === 4 && (
+                    <Help
+                      data={data}
+                      busy={busy}
+                      ask={(message) =>
+                        run(async () => {
+                          const sent = await call<Data['enquiries'][number]>(
+                            'enquiries',
+                            'POST',
+                            session.session,
+                            { message }
+                          );
+                          setData(
+                            (prev) =>
+                              prev && { ...prev, enquiries: [sent, ...prev.enquiries].slice(0, 20) }
+                          );
+                        })
+                      }
+                    />
+                  )}
+                  {tab === 1 && (
                     <>
                       <h2>Recent orders</h2>
                       {data.orders.length ? (
@@ -328,7 +374,7 @@ export default function Portal({ link }: { link: string }) {
                       )}
                     </>
                   )}
-                  {tab === 1 && (
+                  {tab === 2 && (
                     <>
                       <h2>Prescriptions</h2>
                       {!data.prescriptions.length && <p>No prescriptions on file yet.</p>}
@@ -392,7 +438,7 @@ export default function Portal({ link }: { link: string }) {
                       ))}
                     </>
                   )}
-                  {tab === 2 && (
+                  {tab === 3 && (
                     <>
                       <h2>Recent purchases</h2>
                       {!data.bills.length && <p>No purchases on file yet.</p>}
@@ -418,62 +464,71 @@ export default function Portal({ link }: { link: string }) {
                       ))}
                     </>
                   )}
-                  {tab === 3 && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const form = new FormData(e.currentTarget);
-                        const fields = {
-                          city: form.get('city'),
-                          email: form.get('email'),
-                          address: form.get('address'),
-                        };
-                        void run(async () => {
-                          await call('me', 'PUT', session.session, fields);
-                          await load(session);
-                          setSaved(true);
-                        });
-                      }}
-                    >
-                      <h2>Contact details</h2>
-                      <p>To change your name or mobile number, contact the shop.</p>
-                      <label>
-                        Email
-                        <input
-                          type="email"
-                          name="email"
-                          maxLength={254}
-                          defaultValue={data.profile.email || ''}
-                        />
-                      </label>
-                      <label>
-                        City
-                        <input name="city" maxLength={100} defaultValue={data.profile.city || ''} />
-                      </label>
-                      <label>
-                        Address
-                        <textarea
-                          name="address"
-                          maxLength={300}
-                          defaultValue={data.profile.address || ''}
-                        />
-                      </label>
-                      <button disabled={busy} className="solid">
-                        Save changes
-                      </button>
-                      {saved && <p role="status">Profile saved.</p>}
-                    </form>
+                  {tab === 5 && (
+                    <>
+                      <h2>Settings</h2>
+                      <article className="settings-brand">
+                        <div>
+                          <Glasses size={28} /> KMJ Optical
+                        </div>
+                        <p>
+                          {data.profile.name} · {data.shop.name}
+                        </p>
+                        <button onClick={logout}>
+                          <LogOut size={16} /> Sign out
+                        </button>
+                      </article>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const form = new FormData(e.currentTarget);
+                          const fields = {
+                            city: form.get('city'),
+                            email: form.get('email'),
+                            address: form.get('address'),
+                          };
+                          void run(async () => {
+                            await call('me', 'PUT', session.session, fields);
+                            await load(session);
+                            setSaved(true);
+                          });
+                        }}
+                      >
+                        <h2>Contact details</h2>
+                        <p>To change your name or mobile number, contact the shop.</p>
+                        <label>
+                          Email
+                          <input
+                            type="email"
+                            name="email"
+                            maxLength={254}
+                            defaultValue={data.profile.email || ''}
+                          />
+                        </label>
+                        <label>
+                          City
+                          <input
+                            name="city"
+                            maxLength={100}
+                            defaultValue={data.profile.city || ''}
+                          />
+                        </label>
+                        <label>
+                          Address
+                          <textarea
+                            name="address"
+                            maxLength={300}
+                            defaultValue={data.profile.address || ''}
+                          />
+                        </label>
+                        <button disabled={busy} className="solid">
+                          Save changes
+                        </button>
+                        {saved && <p role="status">Profile saved.</p>}
+                      </form>
+                    </>
                   )}
                 </section>
-                <footer>
-                  <strong>{data.shop.name}</strong>
-                  <p>{data.shop.address}</p>
-                  {data.shop.phone && (
-                    <a href={'tel:' + data.shop.phone.replace(/[^+0-9]/g, '')}>
-                      <Phone size={16} /> {data.shop.phone}
-                    </a>
-                  )}
-                </footer>
               </>
             )}
           </>

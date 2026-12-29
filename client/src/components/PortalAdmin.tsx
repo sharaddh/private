@@ -1,3 +1,5 @@
+import PortalBanner from './PortalBanner';
+import PortalInbox from './PortalInbox';
 import { useState, useEffect } from 'react';
 import { Link2 } from 'lucide-react';
 import api from '../api';
@@ -137,8 +139,10 @@ export function PortalLink({ id }: { id: string }) {
   );
 }
 
-type Offer = { title: string; message: string; expiresAt: string };
+type Offer = { banner: string | null; title: string; message: string; expiresAt: string };
 export function PortalOffer() {
+  const [banner, setBanner] = useState<string | null>(null);
+  const [processing, setProcessing] = useState(false);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState('');
@@ -147,8 +151,10 @@ export function PortalOffer() {
     let valid = true;
     void api.get<Offer>(path).then((r) => {
       if (!valid) return;
-      if (r.success) setOffer(r.data ?? null);
-      else setNotice('Could not load the current offer. Reopen this section to retry.');
+      if (r.success) {
+        setOffer(r.data ?? null);
+        setBanner(r.data?.banner ?? null);
+      } else setNotice('Could not load the current offer. Reopen this section to retry.');
       setBusy(false);
     });
     return () => {
@@ -163,13 +169,17 @@ export function PortalOffer() {
     const payload = fields && {
       title: String(fields.get('title')).trim(),
       message: String(fields.get('message')).trim(),
+      banner,
       end: String(fields.get('end')),
     };
     const r = payload ? await api.put(path, payload) : await api.del(path);
     setBusy(false);
+    if (r.success && !form) setBanner(null);
     if (r.success)
       setOffer(
-        payload ? { title: payload.title, message: payload.message, expiresAt: payload.end } : null
+        payload
+          ? { banner, title: payload.title, message: payload.message, expiresAt: payload.end }
+          : null
       );
     setNotice(
       r.success
@@ -180,59 +190,74 @@ export function PortalOffer() {
     );
   }
   return (
-    <form
-      key={offer?.expiresAt || 'new'}
-      className="space-y-4 text-th-text bg-th-card rounded-xl p-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void save(e.currentTarget);
-      }}
-    >
-      <PortalAddress />
-      <h2 className="font-bold text-xl">Customer portal offer</h2>
-      <p className="text-th-muted">
-        One announcement appears for signed-in customers at this branch until the end date. No
-        messages are sent.
-      </p>
-      <label className="block">
-        Headline
-        <input required className={input} name="title" maxLength={90} defaultValue={offer?.title} />
-      </label>
-      <label className="block">
-        Offer details
-        <textarea
-          className={input}
-          required
-          name="message"
-          maxLength={500}
-          rows={4}
-          defaultValue={offer?.message}
+    <>
+      <PortalInbox />
+      <form
+        key={offer?.expiresAt || 'new'}
+        className="space-y-4 text-th-text bg-th-card rounded-xl p-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(e.currentTarget);
+        }}
+      >
+        <PortalAddress />
+        <h2 className="font-bold text-xl">Customer portal offer</h2>
+        <p className="text-th-muted">
+          One announcement appears for signed-in customers at this branch until the end date. No
+          messages are sent.
+        </p>
+        <PortalBanner
+          value={banner}
+          change={setBanner}
+          disabled={busy || processing}
+          processing={setProcessing}
         />
-      </label>
-      <label className="block">
-        Show through (India time)
-        <input
-          className={input}
-          type="date"
-          required
-          name="end"
-          defaultValue={offer?.expiresAt.slice(0, 10)}
-        />
-      </label>
-      <div className="flex gap-2 flex-wrap">
-        <button disabled={busy} className={primary}>
-          Publish offer
-        </button>
-        <button
-          disabled={busy || !offer}
-          className={button}
-          type="button"
-          onClick={() => void save(null)}
-        >
-          Remove offer
-        </button>
-      </div>
-      <p role="status">{notice}</p>
-    </form>
+        <label className="block">
+          Headline
+          <input
+            required
+            className={input}
+            name="title"
+            maxLength={90}
+            defaultValue={offer?.title}
+          />
+        </label>
+        <label className="block">
+          Offer details
+          <textarea
+            className={input}
+            required
+            name="message"
+            maxLength={500}
+            rows={4}
+            defaultValue={offer?.message}
+          />
+        </label>
+        <label className="block">
+          Show through (India time)
+          <input
+            className={input}
+            type="date"
+            required
+            name="end"
+            defaultValue={offer?.expiresAt.slice(0, 10)}
+          />
+        </label>
+        <div className="flex gap-2 flex-wrap">
+          <button disabled={busy || processing} className={primary}>
+            Publish offer
+          </button>
+          <button
+            disabled={busy || processing || !offer}
+            className={button}
+            type="button"
+            onClick={() => void save(null)}
+          >
+            Remove offer
+          </button>
+        </div>
+        <p role="status">{notice}</p>
+      </form>
+    </>
   );
 }

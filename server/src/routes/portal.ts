@@ -1,7 +1,7 @@
 import { Router, type Request } from "express";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { prisma } from "../db/prisma";
+import { Prisma, prisma } from "../db/prisma";
 import { authenticate, requireRole } from "../middleware/auth";
 import { branchScope } from "../middleware/branch";
 import { asyncHandler as handle } from "../middleware/asyncHandler";
@@ -13,6 +13,35 @@ import { recordChange } from "../services/sync.service";
 import { invalidateEntities } from "../middleware/cache";
 
 const router = Router();
+
+const enquiryFields = {
+  id: true,
+  message: true,
+  reply: true,
+  createdAt: true,
+  repliedAt: true,
+} as const;
+const question = z.string().trim().min(1).max(1000);
+const bannerImage = z
+  .string()
+  .max(180000)
+  .regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/)
+  .refine((value) => {
+    const bytes = Buffer.from(value.slice(23), "base64");
+    if (bytes.length < 128 || bytes.readUInt16BE(bytes.length - 2) !== 0xffd9) return false;
+    // Accept only the 2:1 JPEG format produced by the banner editor.
+    for (let pos = 2; pos + 9 < bytes.length;) {
+      if (bytes[pos] !== 255) return false;
+      const marker = bytes[pos + 1],
+        length = bytes.readUInt16BE(pos + 2);
+      if (length < 2 || pos + 2 + length > bytes.length) return false;
+      if (marker === 0xc0 || marker === 0xc2)
+        return bytes.readUInt16BE(pos + 5) === 480 && bytes.readUInt16BE(pos + 7) === 960;
+      if (marker === 0xda) return false;
+      pos += 2 + length;
+    }
+    return false;
+  });
 
 // Older records hold a single reading directly on each eye. Newer visits
 // record distance, near and PC separately. Only expose optical measurements.
@@ -168,7 +197,7 @@ router.get(
     const { name, email, city, address, branch } = customer;
     const where = { branchId, customerId };
     const orderBy = [{ createdAt: "desc" as const }, { id: "desc" as const }];
-    const [orders, bills, prescriptions, offer] = await Promise.all([
+    const [orders, bills, prescriptions, offer, enquiries, shopSettings] = await Promise.all([
       prisma.order.findMany({
         where,
         orderBy,
@@ -203,12 +232,21 @@ router.get(
       }),
       prisma.portalOffer.findFirst({
         where: { branchId, expiresAt: { gt: new Date() } },
-        select: { title: true, message: true, expiresAt: true },
+        select: { title: true, message: true, expiresAt: true, banner: true },
+      }),
+      prisma.portalEnquiry.findMany({ where, orderBy, take: 20, select: enquiryFields }),
+      prisma.settings.findUnique({
+        where: { branchId },
+        select: { shopPhone: true, shopAddress: true },
       }),
     ]);
     res.json({
       profile: { name, email, city, address },
-      shop: { name: branch.name, phone: branch.phone, address: branch.address },
+      shop: {
+        name: branch.name,
+        phone: branch.phone.trim() || shopSettings?.shopPhone || "",
+        address: branch.address.trim() || shopSettings?.shopAddress || "",
+      },
       orders,
       bills,
       prescriptions: prescriptions.map((rx) => ({
@@ -217,6 +255,7 @@ router.get(
         leftEye: readings(rx.leftEye),
       })),
       offer,
+      enquiries,
     });
   })
 );
@@ -237,6 +276,28 @@ router.put(
       ])
     );
     res.json({ success: true });
+  })
+);
+
+router.post(
+  "/enquiries",
+  handle(async (req, res) => {
+    const { customerId, branchId } = await current(req);
+    const { message } = z.object({ message: question }).strict().parse(req.body);
+    try {
+      const data = await prisma.portalEnquiry.create({
+        data: { customerId, branchId, message },
+        select: enquiryFields,
+      });
+      res.status(201).json(data);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")
+        throw new AppError(
+          409,
+          "You already have a question waiting for a reply. Refresh to see it."
+        );
+      throw e;
+    }
   })
 );
 
@@ -300,17 +361,18 @@ router.put(
   "/admin/offer",
   handle(async (req, res) => {
     const branchId = requireBranchId();
-    const { title, message, end } = z
+    const { title, message, end, banner } = z
       .object({
         title: z.string().trim().min(1).max(90),
         message: z.string().trim().min(1).max(500),
         end: z.iso.date(),
+        banner: bannerImage.nullable().optional(),
       })
       .strict()
       .parse(req.body);
     const expiresAt = istEndOfDay(end);
     if (expiresAt <= new Date()) throw new AppError(400, "Choose today or a future end date.");
-    const data = { title, message, expiresAt };
+    const data = { title, message, expiresAt, banner };
     await prisma.portalOffer.upsert({
       where: { branchId },
       create: { branchId, ...data },
@@ -323,6 +385,47 @@ router.delete(
   "/admin/offer",
   handle(async (_req, res) => {
     await prisma.portalOffer.deleteMany({ where: { branchId: requireBranchId() } });
+    res.json({ success: true });
+  })
+);
+router.get(
+  "/admin/enquiries",
+  handle(async (req, res) => {
+    const branchId = requireBranchId();
+    const { page, filter } = z
+      .object({
+        page: z.coerce.number().int().positive().max(100000).default(1),
+        filter: z.enum(["open", "answered"]).default("open"),
+      })
+      .parse(req.query);
+    const rows = await prisma.portalEnquiry.findMany({
+      where: {
+        branchId,
+        customer: { branchId },
+        repliedAt: filter === "open" ? null : { not: null },
+      },
+      orderBy:
+        filter === "open"
+          ? [{ createdAt: "asc" }, { id: "asc" }]
+          : [{ repliedAt: "desc" }, { id: "desc" }],
+      select: { ...enquiryFields, customer: { select: { name: true, id: true } } },
+      take: 11,
+      skip: (page - 1) * 10,
+    });
+    res.json({ success: true, data: { rows: rows.slice(0, 10), more: rows.length > 10 } });
+  })
+);
+router.put(
+  "/admin/enquiries/:id",
+  handle(async (req, res) => {
+    const branchId = requireBranchId();
+    const { reply } = z.object({ reply: question }).strict().parse(req.body);
+    const result = await prisma.portalEnquiry.updateMany({
+      where: { branchId, customer: { branchId }, id: req.params.id, repliedAt: null },
+      data: { reply, repliedAt: new Date() },
+    });
+    if (!result.count)
+      throw new AppError(409, "This question is no longer open. Refresh the inbox.");
     res.json({ success: true });
   })
 );

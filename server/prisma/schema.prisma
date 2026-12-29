@@ -121,6 +121,7 @@ model Camera {
 // ===========================================================================
 
 model Customer {
+  enquiries PortalEnquiry[]
   portalAccess PortalAccess?
   id                 String    @id @default(uuid()) @map("_id")
   branchId           String
@@ -1393,10 +1394,26 @@ model PortalAccess {
 }
 
 model PortalOffer {
+  banner String?
   branchId String @id
   branch Branch @relation(fields:[branchId],references:[id],onDelete:Cascade)
   title String
   message String
   expiresAt DateTime
   @@map("portal_offers")
+}
+
+model PortalEnquiry {
+  id          String    @id @default(uuid())
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  branchId    String
+  message     String
+  reply       String?
+  createdAt   DateTime  @default(now())
+  repliedAt   DateTime?
+
+  @@index([branchId, repliedAt, createdAt])
+  @@index([branchId, customerId, createdAt])
+  @@map("portal_enquiries")
 }

@@ -16,11 +16,20 @@ Private links issued before this change retain their original expiry. When movin
 
 ## Customer view
 
+- **Home** shows the branch offer, recent order status, latest prescription date and last bill total. Tap the banner to view the full offer.
 - **Orders** shows up to 20 recent orders. Select **Refresh** for the current stage.
 - **Prescription** shows up to ten recent prescriptions. Only optical readings and PD are included. Staff notes and recorded problems stay private.
 - **Purchases** shows up to 20 recent active bills, their items, totals and the balance on each bill.
-- **Profile** allows changes to email, city and address. The shop handles identity changes. Issue a new code after changing the registered name or phone.
+- **Settings** contains the KMJ logo, sign-out button and profile. Customers can make changes to email, city and address. The shop handles identity changes. Issue a new code after changing the registered name or phone.
+
+## Help and customer enquiries
+
+**Help** shows the public shop details. Call and WhatsApp open the phone or chat app using the branch phone, falling back to the configured shop phone. Ten-digit numbers use India’s +91 calling code. Check that the public number accepts WhatsApp messages. Directions opens Google Maps using the shop address. Shortcuts appear only when the relevant details are available.
+
+Customers can send one open question at a time. In the owner app, open **Settings → Customer portal → Customer enquiries**. Select **Refresh** to check for new messages. Use **Post reply** to answer an open question. Replies appear inside the portal. Customers can refresh, read their reply in **Help** and ask another question. The portal shows the latest 20 questions. Owners can page through open and answered questions. No SMS or WhatsApp notifications are sent.
 
 ## Publish a branch offer
 
-In **Settings → Customer portal**, enter the headline, details and last day, then select **Publish offer**. Publishing replaces the previous announcement for the selected branch. Customers see the current offer when they sign in or refresh. It stops appearing on new reads after the end date in India. Select **Remove offer** to end it early. This does not create a WhatsApp campaign or change checkout prices.
+In **Settings → Customer portal**, drop or select an optional JPG, PNG or WebP file up to 10 MB. The preview shows the centre crop at 960 × 480 pixels. Keep important text away from the lower right corner where the offer button appears. Use **Clear image** followed by **Publish offer** to keep the message without the photo.
+
+Enter the headline, details and last day, then select **Publish offer**. Publishing replaces the previous announcement for the selected branch. Customers see the current offer when they sign in or refresh. It stops appearing on new reads after the end date in India. Select **Remove offer** to end it early. This does not create a WhatsApp campaign or change checkout prices.
