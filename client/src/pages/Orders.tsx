@@ -354,7 +354,9 @@ export default function Orders() {
                           onClick={() => move(o, undo, true)}
                         >
                           <Split size={13} />
-                          {undo ? uiT('Undo some', 'कुछ वापस लें') : uiT('Move some', 'कुछ आगे बढ़ाएं')}
+                          {undo
+                            ? uiT('Undo some', 'कुछ वापस लें')
+                            : uiT('Move some', 'कुछ आगे बढ़ाएं')}
                         </button>
                       ) : null;
                     })}
@@ -444,7 +446,10 @@ export default function Orders() {
           </p>
           <p className="text-sm my-3 text-th-secondary">
             {modal.back
-              ? uiT('Messages already sent cannot be recalled.', 'भेजे गए संदेश वापस नहीं लिए जा सकते।')
+              ? uiT(
+                  'Messages already sent cannot be recalled.',
+                  'भेजे गए संदेश वापस नहीं लिए जा सकते।'
+                )
               : uiT(
                   'Completing a stage may notify the customer.',
                   'चरण पूरा होने पर ग्राहक को संदेश मिल सकता है।'

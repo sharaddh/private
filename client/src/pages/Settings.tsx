@@ -482,7 +482,10 @@ function SettingsContent() {
         }
         onChange={(e) => setQuery(e.target.value)}
       />
-      <button aria-label={uiT('Refresh list', 'सूची रीफ़्रेश करें')} onClick={() => void loadDirectory()}>
+      <button
+        aria-label={uiT('Refresh list', 'सूची रीफ़्रेश करें')}
+        onClick={() => void loadDirectory()}
+      >
         <RefreshCw size={16} />
       </button>
     </div>
@@ -686,7 +689,9 @@ function SettingsContent() {
                               <span className="text-xs text-th-secondary">{b.code}</span>
                               {(current || !b.isActive) && (
                                 <span className="settings-badge">
-                                  {current ? uiT('Current', 'वर्तमान') : uiT('Inactive', 'निष्क्रिय')}
+                                  {current
+                                    ? uiT('Current', 'वर्तमान')
+                                    : uiT('Inactive', 'निष्क्रिय')}
                                 </span>
                               )}
                             </div>
@@ -1090,7 +1095,10 @@ function SettingsContent() {
                           {uiT('Branch Logo', 'शाखा लोगो')}
                         </p>
                         <p className="text-xs text-th-secondary mt-0.5">
-                          {uiT('Appears on dashboard and bills', 'डैशबोर्ड और बिल पर दिखाई देता है')}
+                          {uiT(
+                            'Appears on dashboard and bills',
+                            'डैशबोर्ड और बिल पर दिखाई देता है'
+                          )}
                         </p>
                         <button
                           type="button"

@@ -11,7 +11,9 @@ export default function SettingsHeader({
   const { uiT } = useTranslate();
   return (
     <header className="flex items-center justify-between gap-3 mb-4 pt-2">
-      <h1 className="text-2xl font-bold tracking-tight text-th-text">{uiT('Settings', 'सेटिंग्स')}</h1>
+      <h1 className="text-2xl font-bold tracking-tight text-th-text">
+        {uiT('Settings', 'सेटिंग्स')}
+      </h1>
       {currentBranch && (isStaff || branches.length === 1) && (
         <span className="flex min-w-0 items-center gap-2 text-sm text-th-secondary">
           <Store size={16} className="shrink-0" />

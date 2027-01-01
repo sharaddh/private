@@ -193,13 +193,15 @@ function BranchDashboard() {
           </strong>
           {d.overdue > 0 && (
             <Link to="/delivery?view=all&period=late">
-              {d.overdue} {t(d.overdue === 1 ? 'overdue order' : 'overdue orders', 'देरी वाले ऑर्डर')}
+              {d.overdue}{' '}
+              {t(d.overdue === 1 ? 'overdue order' : 'overdue orders', 'देरी वाले ऑर्डर')}
               <ChevronRight size={15} />
             </Link>
           )}
           {d.deliveredDueCount > 0 && (
             <Link to="/bills?payment=delivered-due">
-              {visitCurrency(d.deliveredDueAmount)} {t('due after delivery', 'डिलीवरी के बाद बकाया')}
+              {visitCurrency(d.deliveredDueAmount)}{' '}
+              {t('due after delivery', 'डिलीवरी के बाद बकाया')}
               <ChevronRight size={15} />
             </Link>
           )}

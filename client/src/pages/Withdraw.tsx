@@ -182,7 +182,9 @@ export default function Withdraw() {
 
       {lastRef && (
         <div className="card bg-th-surface rounded-lg p-4 flex items-center justify-between gap-3 border border-[#1ed760]/40">
-          <p className="text-sm text-th-text">{uiT('Withdrawal recorded', 'निकासी दर्ज हो गई')} ✓</p>
+          <p className="text-sm text-th-text">
+            {uiT('Withdrawal recorded', 'निकासी दर्ज हो गई')} ✓
+          </p>
           <Link
             to="/inventory/withdraw/history"
             className="btn-primary btn-sm flex items-center gap-1.5"
@@ -214,7 +216,9 @@ export default function Withdraw() {
         )}
 
         {!searching && searched && results.length === 0 && (
-          <p className="text-sm text-th-muted py-3">{uiT('No items found', 'कोई आइटम नहीं मिला')}</p>
+          <p className="text-sm text-th-muted py-3">
+            {uiT('No items found', 'कोई आइटम नहीं मिला')}
+          </p>
         )}
 
         {results.length > 0 && (

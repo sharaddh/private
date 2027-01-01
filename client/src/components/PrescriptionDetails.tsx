@@ -43,7 +43,9 @@ export default function PrescriptionDetails({
                 value={value[key] ?? ''}
                 readOnly={calculated}
                 title={
-                  calculated ? uiT('Right PD + left PD in mm', 'दायाँ PD + बायाँ PD (mm)') : undefined
+                  calculated
+                    ? uiT('Right PD + left PD in mm', 'दायाँ PD + बायाँ PD (mm)')
+                    : undefined
                 }
                 className={
                   inputClass +

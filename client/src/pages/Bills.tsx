@@ -157,7 +157,9 @@ function BillDirectory({
     const receipt = generateThermalReceipt(bill, customer, settings || {});
     const w = window.open('', '_blank');
     if (!w) {
-      toast.error(uiT('Allow pop-ups to print the receipt.', 'प्रिंट करने के लिए पॉप-अप की अनुमति दें।'));
+      toast.error(
+        uiT('Allow pop-ups to print the receipt.', 'प्रिंट करने के लिए पॉप-अप की अनुमति दें।')
+      );
       return;
     }
     w.document.write(`<!DOCTYPE html>

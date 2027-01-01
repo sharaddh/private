@@ -200,7 +200,10 @@ function Counter() {
       navigate('/customers/' + res.data._id + '/create-visit');
     } catch {
       toast.error(
-        uiT('Unable to register. Check your connection and try again.', 'पंजीकरण नहीं हुआ। कनेक्शन जाँचें।')
+        uiT(
+          'Unable to register. Check your connection and try again.',
+          'पंजीकरण नहीं हुआ। कनेक्शन जाँचें।'
+        )
       );
     } finally {
       creating.current = false;
@@ -595,7 +598,10 @@ function Counter() {
                   <Loader2 size={16} className="animate-spin" />
                 ) : (
                   query && (
-                    <button aria-label={uiT('Clear search', 'खोज हटाएं')} onClick={() => search('')}>
+                    <button
+                      aria-label={uiT('Clear search', 'खोज हटाएं')}
+                      onClick={() => search('')}
+                    >
                       <X size={17} />
                     </button>
                   )

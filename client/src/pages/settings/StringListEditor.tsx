@@ -67,7 +67,8 @@ export default function StringListEditor({ section }: { section: keyof typeof se
       } else {
         const res = await api.post<{ created: boolean }>(path, { field, value });
         if (!res.success) throw new Error(res.message);
-        if (!res.data?.created) throw new Error(uiT('Already in this list.', 'यह पहले से सूची में है।'));
+        if (!res.data?.created)
+          throw new Error(uiT('Already in this list.', 'यह पहले से सूची में है।'));
         setDraft('');
       }
       reset();

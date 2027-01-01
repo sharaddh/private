@@ -133,7 +133,9 @@ function ReviewItems({
       </table>
       {pricing.lines > 0 && (
         <div className="flex justify-between items-baseline gap-2 border-t border-th-border py-2.5 px-3 sm:px-4">
-          <span className="text-th-secondary">{uiT('After item discounts', 'आइटम छूट के बाद')}</span>
+          <span className="text-th-secondary">
+            {uiT('After item discounts', 'आइटम छूट के बाद')}
+          </span>
           <strong className="tabular-nums">{cash(pricing.afterItems)}</strong>
         </div>
       )}
@@ -183,7 +185,9 @@ export default function ConfirmationDashboard(props: Props) {
   const direct = visitType === 'direct_sell';
   const billed = billItems.length > 0;
   const purpose =
-    !billed && usePrescription ? uiT('Prescription only', 'केवल पर्चा') : visitLabel(visitType, uiT);
+    !billed && usePrescription
+      ? uiT('Prescription only', 'केवल पर्चा')
+      : visitLabel(visitType, uiT);
   return (
     <div
       className={
@@ -202,7 +206,10 @@ export default function ConfirmationDashboard(props: Props) {
               {visitDoctor && <span>{visitDoctor}</span>}
             </div>
             {!direct && (
-              <EditButton label={uiT('Edit visit', 'विज़िट बदलें')} onClick={() => edit('service')} />
+              <EditButton
+                label={uiT('Edit visit', 'विज़िट बदलें')}
+                onClick={() => edit('service')}
+              />
             )}
           </div>
           {visitRemarks && (

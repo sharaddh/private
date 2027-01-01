@@ -89,7 +89,9 @@ export function RecordBalance({
     <div className="record-balance text-xs text-th-secondary tabular-nums">
       {due == null ? (
         <span>
-          {customer ? uiT('No visits', 'कोई विज़िट नहीं') : uiT('No linked bill', 'बिल नहीं जुड़ा है')}
+          {customer
+            ? uiT('No visits', 'कोई विज़िट नहीं')
+            : uiT('No linked bill', 'बिल नहीं जुड़ा है')}
         </span>
       ) : (
         <strong

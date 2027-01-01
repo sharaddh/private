@@ -480,7 +480,10 @@ export function VisitCheckout({
           'लेंस का विवरण भरें या खाली लेंस हटाएँ।'
         );
       if (orderAccessories.some((a) => !a.name.trim()))
-        return uiT('Enter an accessory name or remove the row.', 'एक्सेसरी का नाम भरें या पंक्ति हटाएँ।');
+        return uiT(
+          'Enter an accessory name or remove the row.',
+          'एक्सेसरी का नाम भरें या पंक्ति हटाएँ।'
+        );
       if (!hasOrder && !hasRx && !manualItems.length)
         return uiT(
           'Add a product or go back to enter a prescription or choose Service.',
@@ -757,7 +760,10 @@ export function VisitCheckout({
     return (
       <div className="p-6 space-y-3">
         <p>
-          {uiT('Unable to load this visit. Check the customer and branch.', 'ग्राहक और शाखा जाँचें।')}
+          {uiT(
+            'Unable to load this visit. Check the customer and branch.',
+            'ग्राहक और शाखा जाँचें।'
+          )}
         </p>
         <button onClick={restart} className="underline">
           {uiT('Try again', 'फिर कोशिश करें')}
@@ -992,7 +998,8 @@ export function VisitCheckout({
                   className="text-th-accent text-sm font-medium"
                   onClick={() => setDeliveryAddress(customer.address || '')}
                 >
-                  {uiT('Use saved delivery address', 'सहेजे गए पते का उपयोग करें')} · {customer.address}
+                  {uiT('Use saved delivery address', 'सहेजे गए पते का उपयोग करें')} ·{' '}
+                  {customer.address}
                 </button>
               )}
               {(!direct || billItems.length > 0) && (

@@ -250,7 +250,10 @@ function DeliveryList({ target }: { target?: string }) {
             <input
               type="search"
               aria-label={uiT('Search deliveries', 'डिलीवरी खोजें')}
-              placeholder={uiT('Name, phone, order, bill or brand', 'नाम, फ़ोन, ऑर्डर, बिल या ब्रांड')}
+              placeholder={uiT(
+                'Name, phone, order, bill or brand',
+                'नाम, फ़ोन, ऑर्डर, बिल या ब्रांड'
+              )}
               className="bg-transparent flex-1 min-w-0 outline-none text-sm [&::-webkit-search-cancel-button]:hidden"
               value={input}
               maxLength={100}

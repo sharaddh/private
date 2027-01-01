@@ -96,7 +96,9 @@ export default function VisitTypeSection({
             <Activity size={18} className="text-th-accent" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-th-text">{uiT('Visit Type', 'यात्रा प्रकार')}</h2>
+            <h2 className="text-base font-bold text-th-text">
+              {uiT('Visit Type', 'यात्रा प्रकार')}
+            </h2>
           </div>
         </div>
 

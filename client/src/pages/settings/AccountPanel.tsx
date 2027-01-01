@@ -123,7 +123,9 @@ function PasswordEditor() {
                 type={show ? 'text' : 'password'}
                 autoComplete="new-password"
                 label={
-                  i ? uiT('Confirm password', 'पासवर्ड दोहराएँ') : uiT('New password', 'नया पासवर्ड')
+                  i
+                    ? uiT('Confirm password', 'पासवर्ड दोहराएँ')
+                    : uiT('New password', 'नया पासवर्ड')
                 }
               />
             ))}

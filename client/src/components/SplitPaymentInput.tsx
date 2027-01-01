@@ -271,7 +271,8 @@ export default function SplitPaymentInput({
           role="status"
         >
           <span className="tabular-nums">
-            {uiT('Allocated', 'आवंटित')} {money(state.total)} {uiT('of', 'में से')} {money(collectable)}
+            {uiT('Allocated', 'आवंटित')} {money(state.total)} {uiT('of', 'में से')}{' '}
+            {money(collectable)}
           </span>
           {!over && state.remaining > 0 && (
             <span className="tabular-nums">

@@ -614,7 +614,9 @@ export default function NewVisit() {
                       <div className="font-medium text-th-text">{c.name}</div>
                       <div className="text-xs text-th-secondary">
                         {c.mobile}
-                        {c.lastVisit ? ` · ${uiT('Last visit:', 'अंतिम विज़िट:')}${c.lastVisit}` : ''}
+                        {c.lastVisit
+                          ? ` · ${uiT('Last visit:', 'अंतिम विज़िट:')}${c.lastVisit}`
+                          : ''}
                       </div>
                     </button>
                   ))}

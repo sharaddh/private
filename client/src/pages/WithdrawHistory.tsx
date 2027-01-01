@@ -73,7 +73,10 @@ export default function WithdrawHistory() {
         <div>
           <h1 className="page-title">{uiT('Withdrawal History', 'निकासी इतिहास')}</h1>
           <p className="text-sm text-muted-500 mt-1">
-            {uiT('Record of stock withdrawn from inventory.', 'इन्वेंट्री से निकाले गए स्टॉक का रिकॉर्ड।')}
+            {uiT(
+              'Record of stock withdrawn from inventory.',
+              'इन्वेंट्री से निकाले गए स्टॉक का रिकॉर्ड।'
+            )}
           </p>
         </div>
         <button
@@ -148,7 +151,9 @@ export default function WithdrawHistory() {
                   <td className="px-4 py-3">
                     <div className="flex flex-col gap-0.5">
                       {!w.items?.length && (
-                        <span>{uiT('Item details unavailable', 'आइटम का विवरण उपलब्ध नहीं है')}</span>
+                        <span>
+                          {uiT('Item details unavailable', 'आइटम का विवरण उपलब्ध नहीं है')}
+                        </span>
                       )}
                       {w.items?.slice(0, 3).map((it) => (
                         <span key={it.sku} className="text-xs text-th-secondary whitespace-nowrap">

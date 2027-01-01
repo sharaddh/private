@@ -117,7 +117,10 @@ function Product({
         <button
           type="button"
           onClick={() => remove(index)}
-          aria-label={uiT('Remove ' + name + ' ' + (index + 1), name + ' ' + (index + 1) + ' हटाएँ')}
+          aria-label={uiT(
+            'Remove ' + name + ' ' + (index + 1),
+            name + ' ' + (index + 1) + ' हटाएँ'
+          )}
           className="mt-5 flex shrink-0 h-10 w-8 sm:w-9 items-center justify-center rounded-md text-th-secondary hover:bg-red-500/10 hover:text-red-500"
         >
           <X size={17} />

@@ -131,7 +131,10 @@ function InventorySearch({ add, direct }: { direct?: boolean; add: (item: Manual
       />
       {loaded && !matches.length && (
         <p role="status" className="mt-1 text-xs text-th-secondary">
-          {uiT('No stock match. Use Add item for a manual entry.', 'स्टॉक नहीं मिला। आइटम जोड़ें चुनें।')}
+          {uiT(
+            'No stock match. Use Add item for a manual entry.',
+            'स्टॉक नहीं मिला। आइटम जोड़ें चुनें।'
+          )}
         </p>
       )}
       {failed && (
@@ -404,7 +407,10 @@ export default function BillingPanel({
                     : undefined;
                 const errId = 'bill-error-' + n;
                 const error = row.invalidQty
-                  ? uiT('Enter a whole quantity of at least 1.', 'मात्रा कम से कम 1 और पूर्ण अंक में भरें।')
+                  ? uiT(
+                      'Enter a whole quantity of at least 1.',
+                      'मात्रा कम से कम 1 और पूर्ण अंक में भरें।'
+                    )
                   : over
                     ? uiT(
                         'Only ' + available + ' in stock across all rows.',
@@ -437,7 +443,10 @@ export default function BillingPanel({
                         />
                       ) : (
                         <div
-                          title={uiT('Edit product details on the Order step', 'ऑर्डर में विवरण बदलें')}
+                          title={uiT(
+                            'Edit product details on the Order step',
+                            'ऑर्डर में विवरण बदलें'
+                          )}
                         >
                           <BillProductName item={item} />
                         </div>

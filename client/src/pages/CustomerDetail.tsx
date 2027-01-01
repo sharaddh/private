@@ -1367,7 +1367,9 @@ function CustomerProfile() {
             aria-label={uiT('Edit profile', 'प्रोफ़ाइल संपादित करें')}
           >
             <Edit3 size={16} />
-            <span className="hidden sm:inline">{uiT('Edit profile', 'प्रोफ़ाइल संपादित करें')}</span>
+            <span className="hidden sm:inline">
+              {uiT('Edit profile', 'प्रोफ़ाइल संपादित करें')}
+            </span>
           </button>
           <button className={primary} onClick={create}>
             <Plus size={18} />

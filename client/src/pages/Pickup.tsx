@@ -327,7 +327,10 @@ function PickupCounter() {
       newPreview.error
     ) {
       setMessage(
-        uiT('Check item names, quantities, prices and discount.', 'आइटम, मात्रा, मूल्य और छूट जाँचें।')
+        uiT(
+          'Check item names, quantities, prices and discount.',
+          'आइटम, मात्रा, मूल्य और छूट जाँचें।'
+        )
       );
       return;
     }
@@ -360,7 +363,9 @@ function PickupCounter() {
         setBill(res.data!);
         setSplits(singleRow('Cash', res.data!.pendingAmount || 0));
         setShowCreateBill(false);
-        setMessage(`✓ ${uiT('Bill created', 'बिल बनाया गया')} ${uiT('successfully', 'सफलतापूर्वक')}`);
+        setMessage(
+          `✓ ${uiT('Bill created', 'बिल बनाया गया')} ${uiT('successfully', 'सफलतापूर्वक')}`
+        );
         setBills((prev) => [res.data!, ...prev.filter((b) => b._id !== res.data!._id)]);
         globalToast.success(uiT('Bill created', 'बिल बनाया गया'));
       } else {

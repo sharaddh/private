@@ -331,7 +331,10 @@ export default function CommunicationsOverview({
                   void save(
                     { campaignSendEnabled: value },
                     value
-                      ? t('Enable announcements for all branches?', 'सभी शाखाओं में घोषणाएँ चालू करें?')
+                      ? t(
+                          'Enable announcements for all branches?',
+                          'सभी शाखाओं में घोषणाएँ चालू करें?'
+                        )
                       : undefined
                   )
                 }
@@ -379,7 +382,10 @@ export default function CommunicationsOverview({
             </dl>
             {worker?.windowEnabled && !worker.windowOpen && (
               <p className="text-sm text-th-warning">
-                {t('Other updates wait until the next window.', 'अन्य अपडेट अगले समय पर भेजे जाएँगे।')}
+                {t(
+                  'Other updates wait until the next window.',
+                  'अन्य अपडेट अगले समय पर भेजे जाएँगे।'
+                )}
               </p>
             )}
             <button

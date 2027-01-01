@@ -44,7 +44,9 @@ export default function BalanceReminder({ id, number }: { id: string; number: st
       if (res.success && res.data?.queued) setQueued(true);
       else setError(res.message || t('Could not queue reminder.', 'रिमाइंडर कतार में नहीं जुड़ा।'));
     } catch {
-      setError(t('Check WhatsApp messages before retrying.', 'दोबारा भेजने से पहले WhatsApp जाँचें।'));
+      setError(
+        t('Check WhatsApp messages before retrying.', 'दोबारा भेजने से पहले WhatsApp जाँचें।')
+      );
     } finally {
       setSending(false);
     }

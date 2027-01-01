@@ -119,7 +119,10 @@ export default function PickupDiscount({
         {error ? (
           <p className="text-sm text-red-700 dark:text-red-400">
             {error === 'format'
-              ? uiT('Enter a number with up to two decimal places.', 'दो दशमलव तक की संख्या दर्ज करें।')
+              ? uiT(
+                  'Enter a number with up to two decimal places.',
+                  'दो दशमलव तक की संख्या दर्ज करें।'
+                )
               : error === 'limit'
                 ? uiT('Maximum discount', 'अधिकतम छूट') + ' ' + (percent ? '100%' : money(base))
                 : uiT('Discount must be at least ₹0.01.', 'छूट कम से कम ₹0.01 होनी चाहिए।')}

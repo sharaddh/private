@@ -332,11 +332,16 @@ function BranchReports() {
       </nav>
       {exportError && (
         <p role="alert">
-          {uiT('Export failed. Refresh the report and retry.', 'निर्यात विफल। रिपोर्ट रीफ़्रेश करें।')}
+          {uiT(
+            'Export failed. Refresh the report and retry.',
+            'निर्यात विफल। रिपोर्ट रीफ़्रेश करें।'
+          )}
         </p>
       )}
       {invalid ? (
-        <p role="alert">{uiT('End date must be on or after the start date.', 'अंतिम तिथि जाँचें।')}</p>
+        <p role="alert">
+          {uiT('End date must be on or after the start date.', 'अंतिम तिथि जाँचें।')}
+        </p>
       ) : loading ? (
         <p role="status" className="text-sm text-th-secondary">
           {uiT('Loading report…', 'रिपोर्ट लोड हो रही है…')}
@@ -416,7 +421,10 @@ function BranchReports() {
                 <section>
                   <h2>{uiT('Payments received', 'प्राप्त भुगतान')}</h2>
                   <small>
-                    {uiT('Includes payments on earlier bills.', 'पुराने बिलों के भुगतान भी शामिल हैं।')}
+                    {uiT(
+                      'Includes payments on earlier bills.',
+                      'पुराने बिलों के भुगतान भी शामिल हैं।'
+                    )}
                   </small>
                   {[...(salesData.methods || [])]
                     .sort((a, b) => b.amount - a.amount)
@@ -449,7 +457,10 @@ function BranchReports() {
               <dl className="report-metrics">
                 <Metric name={uiT('Customers', 'ग्राहक')} value={total} />
                 <Metric name={uiT('One visit', 'एक विज़िट')} value={report.customers.firstVisit} />
-                <Metric name={uiT('Returning', 'वापसी ग्राहक')} value={report.customers.returning} />
+                <Metric
+                  name={uiT('Returning', 'वापसी ग्राहक')}
+                  value={report.customers.returning}
+                />
               </dl>
               {!!topCustomers.length && (
                 <details>

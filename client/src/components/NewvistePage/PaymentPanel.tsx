@@ -242,7 +242,9 @@ export default function PaymentPanel({
               variant="tiles"
               showMaxButton={!pricing.invalid}
               amountPlaceholder={
-                direct ? uiT('Amount paid', 'भुगतान राशि') : uiT('Advance Collected', 'अग्रिम एकत्र')
+                direct
+                  ? uiT('Amount paid', 'भुगतान राशि')
+                  : uiT('Advance Collected', 'अग्रिम एकत्र')
               }
             />
           </div>
@@ -260,7 +262,10 @@ export default function PaymentPanel({
                   {uiT('Delivery Setup', 'डिलीवरी सेटअप')}
                 </h2>
                 <p className="text-xs text-th-secondary">
-                  {uiT('Schedule when the order will be ready', 'शेड्यूल करें कि ऑर्डर कब तैयार होगा')}
+                  {uiT(
+                    'Schedule when the order will be ready',
+                    'शेड्यूल करें कि ऑर्डर कब तैयार होगा'
+                  )}
                 </p>
               </div>
             </div>

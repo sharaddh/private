@@ -83,7 +83,8 @@ export default function CustomerReminder({
         phone: contact.phone,
       });
       if (res.success && res.data?.queued) setQueued(true);
-      else setError(res.message || uiT('Could not queue reminder.', 'रिमाइंडर कतार में नहीं जुड़ा।'));
+      else
+        setError(res.message || uiT('Could not queue reminder.', 'रिमाइंडर कतार में नहीं जुड़ा।'));
     } catch {
       setError(
         uiT(

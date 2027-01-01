@@ -39,7 +39,9 @@ export default function DashboardTasks() {
       if (action === 'save' || (action === 'delete' && id === editing)) reset();
       refetch();
     } catch {
-      toast.error(t('Could not update task. Please retry.', 'काम अपडेट नहीं हुआ। फिर प्रयास करें।'));
+      toast.error(
+        t('Could not update task. Please retry.', 'काम अपडेट नहीं हुआ। फिर प्रयास करें।')
+      );
     } finally {
       setSaving(false);
     }
