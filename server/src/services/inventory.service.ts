@@ -241,6 +241,7 @@ export interface StockItemRef {
 }
 
 export interface OrderStockRef {
+  extraFrames?: unknown;
   frame?: string | null;
   lens?: string | null;
   accessories?: string[];
@@ -257,6 +258,8 @@ function collectStockRefs(order: OrderStockRef): Array<{ code: string; qty: numb
         qty: Math.max(1, Math.trunc(Number(it.quantity) || 1)),
       }));
   }
+  // Visits with an explicit product list persist only inventory that was actually debited.
+  if (Array.isArray(order.extraFrames)) return [];
   const qty = Number(order.quantity) > 0 ? Math.trunc(Number(order.quantity)) : 1;
   const refs: Array<{ code: string; qty: number }> = [];
   if (order.frame) refs.push({ code: order.frame, qty });
@@ -286,12 +289,16 @@ export function resolveStockRefs(order: OrderStockRef): Array<{ code: string; qt
 
 type StockDb = Prisma.TransactionClient;
 
-async function findStockItem(db: StockDb, branchId: string, code: string) {
+async function findStockItem(db: StockDb, branchId: string, code: string, exact = false) {
+  if (exact)
+    return db.inventory.findFirst({
+      where: { branchId, sku: { equals: code, mode: "insensitive" } },
+    });
   const item = await db.inventory.findFirst({ where: { branchId, sku: code } });
   if (item) return item;
   // Legacy behaviour: orders sometimes carry a model name instead of a SKU.
   return db.inventory.findFirst({
-    where: { branchId, model: { contains: code, mode: "insensitive" } },
+    where: { branchId, model: { equals: code, mode: "insensitive" } },
   });
 }
 
@@ -304,13 +311,14 @@ async function applyStockDelta(
   code: string,
   delta: number,
   db: StockDb = prisma as unknown as StockDb,
-  branchId?: string
+  branchId?: string,
+  exact = false
 ): Promise<number> {
   const amount = Number.isFinite(delta) ? Math.trunc(delta) : 0;
   if (!code || amount === 0) return 0;
 
   const scopedBranchId = branchId ?? requireBranchId();
-  const item = await findStockItem(db, scopedBranchId, code);
+  const item = await findStockItem(db, scopedBranchId, code, exact);
   if (!item) return 0;
 
   if (amount < 0) {
@@ -355,7 +363,7 @@ export async function decrementStockForOrder(
 ): Promise<AppliedStockRef[]> {
   const applied: AppliedStockRef[] = [];
   for (const ref of resolveStockRefs(order)) {
-    const qty = await applyStockDelta(ref.code, -ref.qty, db, branchId);
+    const qty = await applyStockDelta(ref.code, -ref.qty, db, branchId, !!order.stockItems?.length);
     if (qty > 0) applied.push({ sku: ref.code, quantity: qty });
   }
   return applied;
@@ -369,7 +377,7 @@ export async function assertStockAvailable(
   const client = db ?? (prisma as unknown as StockDb);
   const scopedBranchId = branchId ?? requireBranchId();
   for (const ref of resolveStockRefs(order)) {
-    const item = await findStockItem(client, scopedBranchId, ref.code);
+    const item = await findStockItem(client, scopedBranchId, ref.code, !!order.stockItems?.length);
     if (item && (item.quantity || 0) < ref.qty) {
       const name = item.brand || item.model || item.sku;
       throw new AppError(
@@ -386,7 +394,7 @@ export async function restoreStockForOrder(
   branchId?: string
 ): Promise<void> {
   for (const ref of resolveStockRefs(order)) {
-    await applyStockDelta(ref.code, ref.qty, db, branchId);
+    await applyStockDelta(ref.code, ref.qty, db, branchId, !!order.stockItems?.length);
   }
 }
 

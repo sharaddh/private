@@ -40,6 +40,15 @@ describe('nonZeroRows', () => {
 });
 
 describe('splitTotal', () => {
+  it('keeps split totals and change precise to the paisa', () => {
+    const rows = [
+      { mode: 'Cash', amount: 0.1 },
+      { mode: 'UPI', amount: 0.2 },
+    ];
+    expect(splitTotal(rows)).toBe(0.3);
+    expect(isOverAllocated(rows, 0.3)).toBe(false);
+    expect(allocation([rows[1]], 0.3).remaining).toBe(0.1);
+  });
   it('sums every row, zero rows included', () => {
     expect(
       splitTotal([

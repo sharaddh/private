@@ -6,7 +6,9 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { signAccess } from "../utils/jwt";
 import branches from "./branches";
 import cameras from "./cameras";
+import customers from "./customers";
 import warehouse from "./warehouse";
+import workspace from "./workspace";
 
 // Exercise the real router and auth chain, stopping before any controller I/O.
 vi.mock("../middleware/asyncHandler", () => ({
@@ -29,7 +31,9 @@ beforeAll(async () => {
   app.use("/api/communications", communications);
   app.use("/api/branches", branches);
   app.use("/api/cameras", cameras);
+  app.use("/api/customers", customers);
   app.use("/api/warehouse", warehouse);
+  app.use("/api/workspace", workspace);
   server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -52,6 +56,9 @@ async function status(route: string, role?: string) {
       method === "GET"
         ? undefined
         : JSON.stringify({
+            ...(path === "/workspace/options"
+              ? { field: "frameBrand", previous: "Existing", value: "New" }
+              : {}),
             name: "Test",
             code: "T",
             dbName: "test",
@@ -64,7 +71,12 @@ async function status(route: string, role?: string) {
 }
 
 it.each([
+  "PUT /workspace/options",
   "GET /communications/status",
+  "GET /communications/bills/id/balance-reminder",
+  "POST /communications/bills/id/balance-reminder",
+  "GET /communications/customers/id/reminders",
+  "POST /communications/customers/id/reminders",
   "GET /communications/audit",
   "POST /branches",
   "PUT /branches/id",
@@ -75,6 +87,7 @@ it.each([
   "POST /cameras",
   "PATCH /cameras/id",
   "DELETE /cameras/id",
+  "DELETE /customers/id",
   ...[
     "GET inventory/stats",
     "GET inventory",
@@ -113,3 +126,13 @@ it("allows staff and owners to view warehouse lens stock", async () => {
   expect(await status(route, "staff")).toBe(204);
   expect(await status(route, "owner")).toBe(204);
 });
+
+it.each(["GET /workspace/catalog", "POST /workspace/options"])(
+  "allows staff and owners to use visit suggestions via %s",
+  async (route) => {
+    expect(await status(route)).toBe(401);
+    expect(await status(route, "warehouse")).toBe(403);
+    expect(await status(route, "staff")).toBe(204);
+    expect(await status(route, "owner")).toBe(204);
+  }
+);

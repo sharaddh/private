@@ -119,6 +119,8 @@ export interface Prescription {
   rightEye: { dv: Partial<EyeData>; nv: Partial<EyeData>; pc?: Record<string, unknown> };
   leftEye: { dv: Partial<EyeData>; nv: Partial<EyeData>; pc?: Record<string, unknown> };
   pd?: string;
+  pdRight?: string;
+  pdLeft?: string;
   nearPD?: string;
   problems?: string;
   notes?: string;
@@ -200,6 +202,7 @@ export interface BillItem {
 }
 
 export interface Bill {
+  discountDetails?: import('../components/DiscountSummary').DiscountEntry[];
   _id: string;
   customerId: string | { _id: string; name: string; mobile: string; address?: string };
   customer?: { name?: string; mobile?: string };
@@ -232,6 +235,7 @@ export interface Payment {
   customerId: string | { _id: string; name: string; mobile: string };
   customer?: { name?: string; mobile?: string };
   billId?: string;
+  bill?: { billNumber: string } | null;
   amount: number;
   paymentMode: PaymentMode;
   paymentDate: string;
@@ -527,7 +531,13 @@ export interface DashboardData {
   recentOrders: Order[];
   todayDeliveries: Order[];
   pendingDeliveries: Order[];
-  pendingBills: Bill[];
+  pendingBills: (Bill & {
+    order?: { actualDeliveryDate?: string };
+    visit?: { orders: { actualDeliveryDate?: string }[] };
+  })[];
+  deliveredDueCount: number;
+  deliveredDueAmount: number;
+  overdue: number;
   incompleteOrders: Order[];
   todayOrders: number;
   weekOrders: number;

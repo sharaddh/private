@@ -171,3 +171,29 @@ describe("bill collectPaymentSchema — splits", () => {
     ).toThrow();
   });
 });
+
+describe("collection date inputs", () => {
+  it("keeps dates for delivery and both balance collection routes", () => {
+    const date = "2024-02-29";
+    expect(
+      statusUpdateSchema.parse({ status: "Delivered", actualDeliveryDate: date }).actualDeliveryDate
+    ).toBe(date);
+    expect(
+      orderCollectPaymentSchema.parse({ collectPayment: 20, collectionDate: date }).collectionDate
+    ).toBe(date);
+    expect(
+      billCollectPaymentSchema.parse({ amount: 20, collectionDate: date }).collectionDate
+    ).toBe(date);
+  });
+  it.each(["2025-02-29", "2099-05-01", "", "not-a-date"])("rejects %s", (date) => {
+    expect(
+      statusUpdateSchema.safeParse({ status: "Delivered", actualDeliveryDate: date }).success
+    ).toBe(false);
+    expect(
+      orderCollectPaymentSchema.safeParse({ collectPayment: 20, collectionDate: date }).success
+    ).toBe(false);
+    expect(billCollectPaymentSchema.safeParse({ amount: 20, collectionDate: date }).success).toBe(
+      false
+    );
+  });
+});

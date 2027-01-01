@@ -1,3 +1,4 @@
+import { collectionInstant } from "./collectionDate";
 import { captureCounterConsent } from "../whatsapp/counterConsent";
 import type { JwtPayload } from "../types";
 import { Order } from "../models/order";
@@ -62,6 +63,9 @@ interface UpdateOrderData {
   accessories?: string[];
   quantity?: number;
   deliveryDate?: string;
+  labAssigned?: string;
+  labExpectedDate?: string;
+  labRemarks?: string;
   status?: string;
   classification?: string;
   rightLensStatus?: string;
@@ -71,6 +75,7 @@ interface UpdateOrderData {
 }
 
 interface StatusUpdateData {
+  actualDeliveryDate?: string;
   status: string;
   collectPayment?: number;
   paymentMode?: string;
@@ -81,6 +86,8 @@ interface StatusUpdateData {
 }
 
 interface OrderFilters {
+  orderId?: string;
+  deliveryView?: boolean;
   search?: string;
   customerId?: string;
   status?: string;
@@ -249,6 +256,9 @@ const UPDATE_WHITELIST = [
   "accessories",
   "quantity",
   "deliveryDate",
+  "labAssigned",
+  "labExpectedDate",
+  "labRemarks",
   "status",
   "classification",
   "rightLensStatus",
@@ -262,7 +272,13 @@ export async function updateOrder(orderId: string, updates: UpdateOrderData): Pr
   const filtered: Record<string, unknown> = {};
   for (const key of UPDATE_WHITELIST) {
     if (key in updates && key !== "status") {
-      filtered[key] = (updates as Record<string, unknown>)[key];
+      const value = updates[key];
+      filtered[key] =
+        key === "deliveryDate" || key === "labExpectedDate"
+          ? value
+            ? new Date(String(value))
+            : null
+          : value;
     }
   }
 
@@ -363,6 +379,7 @@ export async function getOrderById(orderId: string): Promise<OrderResult> {
 export function buildOrderWhere(filters: OrderFilters): Record<string, unknown> {
   const where: Record<string, unknown> = {};
 
+  if (filters.orderId) where.id = filters.orderId;
   const query = filters.search?.trim().slice(0, 100);
   if (query) {
     const contains = (value: string) => ({
@@ -387,6 +404,41 @@ export function buildOrderWhere(filters: OrderFilters): Record<string, unknown> 
           ]
         : []),
       { bills: { some: { billNumber: contains(query) } } },
+      ...(filters.deliveryView
+        ? [
+            {
+              visit: {
+                bills: { some: { orderId: null, status: "Active", billNumber: contains(query) } },
+              },
+            },
+            { frameColor: contains(query) },
+            { frameSize: contains(query) },
+            { lensType: contains(query) },
+            { frame: contains(query) },
+            { lens: contains(query) },
+            { coating: contains(query) },
+            { lensIndex: contains(query) },
+            ...(query.includes(" ")
+              ? [
+                  {
+                    AND: query
+                      .split(/\s+/)
+                      .slice(0, 6)
+                      .map((part) => ({
+                        OR: [
+                          "frameBrand",
+                          "frameModel",
+                          "frameColor",
+                          "lensBrand",
+                          "lensType",
+                          "coating",
+                        ].map((key) => ({ [key]: contains(part) })),
+                      })),
+                  },
+                ]
+              : []),
+          ]
+        : []),
       { frameBrand: contains(query) },
       { frameModel: contains(query) },
       { lensBrand: contains(query) },
@@ -437,34 +489,59 @@ export async function getOrderStatusCounts(filters: OrderFilters): Promise<Recor
 export async function listOrders(filters: OrderFilters): Promise<PaginatedResult<OrderResult>> {
   const where = buildOrderWhere(filters);
 
+  const orderBy = filters.deliveryView
+    ? filters.dateField === "actualDeliveryDate"
+      ? [{ actualDeliveryDate: { sort: "desc", nulls: "last" } }, { id: "desc" }]
+      : [{ deliveryDate: { sort: "asc", nulls: "last" } }, { id: "asc" }]
+    : [{ createdAt: "desc" }, { id: "desc" }];
+
   const result = (await paginateFind(
     (args) =>
       Order.findMany({
         ...args,
-        include: { customer: { select: { name: true, mobile: true } } },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        include: {
+          customer: { select: { name: true, mobile: true } },
+          ...(filters.customerId
+            ? {
+                deliveries: {
+                  where: { branchId: requireBranchId(), customerId: filters.customerId },
+                  orderBy: { createdAt: "desc" as const },
+                  take: 1,
+                  select: {
+                    address: true,
+                    status: true,
+                    expectedDeliveryDate: true,
+                    actualDeliveryDate: true,
+                  },
+                },
+              }
+            : {}),
+        },
       }),
     (w) => Order.count({ where: w }),
     { page: filters.page, limit: filters.limit, cursor: filters.cursor },
-    { where, orderBy: [{ createdAt: "desc" }, { id: "desc" }] }
+    { where, orderBy }
   )) as unknown as PaginatedResult<OrderResult>;
 
   if (result.data.length) {
     const uniqueVisitIds = [...new Set(result.data.flatMap((o) => (o.visitId ? [o.visitId] : [])))];
     // Batch-fetch prescriptions per visit (avoids N+1). Only the columns the
     // client renders (eye data) are selected to keep response egress low.
-    const prescriptions = await Prescription.findMany({
-      where: { visitId: { in: uniqueVisitIds } },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true,
-        visitId: true,
-        rightEye: true,
-        leftEye: true,
-        pd: true,
-        notes: true,
-      },
-    });
+    const prescriptions =
+      filters.deliveryView || !uniqueVisitIds.length
+        ? []
+        : await Prescription.findMany({
+            where: { visitId: { in: uniqueVisitIds } },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            select: {
+              id: true,
+              visitId: true,
+              rightEye: true,
+              leftEye: true,
+              pd: true,
+              notes: true,
+            },
+          });
     const rxByVisit = new Map(prescriptions.reverse().map((p: any) => [String(p.visitId), p]));
 
     // Batch-fetch bill per order via visitId (avoids N+1). Only the fields the
@@ -544,12 +621,18 @@ export async function updateOrderStatus(
 
   const oldStatus = order.status;
   const fullTransition = newForwarded >= qty;
+  if (
+    statusData.actualDeliveryDate !== undefined &&
+    (!fullTransition || statusData.status !== "Delivered")
+  ) {
+    throw new AppError(400, "Set the delivery date only at final delivery");
+  }
   const updateData: Record<string, unknown> = {};
   if (fullTransition) {
     updateData.status = statusData.status;
     updateData.forwardedCount = 0;
     if (statusData.status === "Delivered") {
-      updateData.actualDeliveryDate = new Date();
+      updateData.actualDeliveryDate = collectionInstant(statusData.actualDeliveryDate);
     }
   } else {
     updateData.forwardedCount = newForwarded;
@@ -609,7 +692,8 @@ export async function updateOrderStatus(
         tx,
         { order: fresh },
         statusData,
-        `Collected on delivery (order ${order.id})`
+        `Collected on delivery (order ${order.id})`,
+        fresh.actualDeliveryDate ?? undefined
       );
     }
     return { updatedOrder: fresh, delivery, receipt };

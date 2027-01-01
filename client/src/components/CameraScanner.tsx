@@ -3,6 +3,7 @@ import jsQR from 'jsqr';
 import { X, Camera, CameraOff, Search, RefreshCw, AlertTriangle } from 'lucide-react';
 
 interface CameraScannerProps {
+  embedded?: boolean;
   onScan: (code: string) => void;
   onClose: () => void;
 }
@@ -24,7 +25,7 @@ function playBeep() {
   }
 }
 
-export default function CameraScanner({ onScan, onClose }: CameraScannerProps) {
+export default function CameraScanner({ onScan, onClose, embedded = false }: CameraScannerProps) {
   const [error, setError] = useState('');
   const [scanInput, setScanInput] = useState('');
   const [useCamera, setUseCamera] = useState(true);
@@ -199,33 +200,37 @@ export default function CameraScanner({ onScan, onClose }: CameraScannerProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-      onClick={onClose}
+      className={
+        embedded ? undefined : 'fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4'
+      }
+      onClick={embedded ? undefined : onClose}
     >
       <div
         className="overflow-hidden max-w-sm w-full bg-th-surface rounded-[8px]"
         onClick={(e) => e.stopPropagation()}
-        style={{ boxShadow: 'var(--shadow-elevated)' }}
+        style={embedded ? undefined : { boxShadow: 'var(--shadow-elevated)' }}
       >
-        <div className="flex items-center justify-between px-5 pt-4 pb-2">
-          <div className="flex items-center gap-2">
-            {useCamera ? (
-              <Camera size={18} className="text-[#1ed760]" />
-            ) : (
-              <Search size={18} className="text-[#1ed760]" />
-            )}
-            <h3 className="text-[20px] font-bold text-th-text">Scan QR Code</h3>
+        {!embedded && (
+          <div className="flex items-center justify-between px-5 pt-4 pb-2">
+            <div className="flex items-center gap-2">
+              {useCamera ? (
+                <Camera size={18} className="text-[#1ed760]" />
+              ) : (
+                <Search size={18} className="text-[#1ed760]" />
+              )}
+              <h3 className="text-[20px] font-bold text-th-text">Scan QR Code</h3>
+            </div>
+            <button
+              onClick={onClose}
+              title="Close (Esc)"
+              aria-label="Close scanner"
+              className="p-1.5 hover:bg-th-elevated rounded-[9999px] text-th-secondary"
+            >
+              <X size={18} />
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            title="Close (Esc)"
-            aria-label="Close scanner"
-            className="p-1.5 hover:bg-th-elevated rounded-[9999px] text-th-secondary"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <div className="px-5 pb-2">
+        )}
+        <div className={embedded ? 'pb-2' : 'px-5 pb-2'}>
           <p className="text-[18px] text-th-secondary">
             {useCamera ? 'Point the QR code toward the camera.' : 'Enter the SKU manually below.'}
           </p>
@@ -263,16 +268,16 @@ export default function CameraScanner({ onScan, onClose }: CameraScannerProps) {
         )}
 
         {!useCamera && (
-          <div className="px-5 py-6 space-y-3">
+          <div className={embedded ? 'space-y-3' : 'px-5 py-6 space-y-3'}>
             {error && (
               <div className="flex items-center gap-2 text-[18px] text-[#f59e0b] bg-[#f59e0b]/10 px-4 py-3 rounded-[8px]">
                 <AlertTriangle size={16} className="flex-shrink-0" />
                 <span>{error}</span>
               </div>
             )}
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
-                className="flex-1 text-[20px] tracking-wider font-mono px-4 py-2.5 rounded-lg bg-th-elevated text-th-text placeholder-th-muted focus:outline-none focus:border-[#1ed760] transition-all duration-200"
+                className="min-w-0 flex-1 text-base tracking-wider font-mono px-4 py-2.5 rounded-lg bg-th-elevated text-th-text placeholder-th-muted focus:outline-none focus:border-[#1ed760] transition-all duration-200"
                 style={{ border: 'rgb(124,124,124) 0px 0px 0px 1px inset' }}
                 placeholder="Type or scan SKU..."
                 value={scanInput}
@@ -287,7 +292,7 @@ export default function CameraScanner({ onScan, onClose }: CameraScannerProps) {
               <button
                 type="button"
                 onClick={handleManualSubmit}
-                className="flex items-center gap-1.5 px-4 bg-[#1ed760] hover:bg-[#1ed760]/90 text-black font-semibold rounded-lg uppercase tracking-wider text-[18px] transition-all duration-200"
+                className="flex justify-center items-center gap-1.5 px-4 min-h-11 bg-th-text text-th-surface font-semibold rounded-lg"
               >
                 <Search size={16} /> Lookup
               </button>

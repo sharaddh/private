@@ -1,3 +1,4 @@
+import { istDateKey } from "../utils/date";
 import { AppError } from "../middleware/errorHandler";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
@@ -131,7 +132,7 @@ export async function processDueReminders(limit = 20): Promise<number> {
         entityId: reminder.billId,
         customerId: reminder.customerId,
         branchId: reminder.branchId,
-        eventVersion: `reminder:${reminder.id}`,
+        eventVersion: "balance:" + istDateKey(new Date()),
         payload: {
           billId: reminder.billId,
           billNumber: reminder.bill.billNumber,
@@ -143,7 +144,7 @@ export async function processDueReminders(limit = 20): Promise<number> {
         where: { id: reminder.id },
         data: { status: "completed", outboxId: outbox.id },
       });
-      queued += 1;
+      if (outbox.created) queued += 1;
     } catch (err) {
       await prisma.whatsAppReminder.update({
         where: { id: reminder.id },

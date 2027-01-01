@@ -1,5 +1,8 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import DateRangePicker from '../components/DateRangePicker';
+import { useEffect, useState, useMemo } from 'react';
 import {
+  billAge,
+  billProgress,
   loadReport,
   exportRows,
   csvCell,
@@ -8,26 +11,33 @@ import {
   type ReportTab,
   type ReportData,
 } from '../services/report.service';
-import PageSkeleton from '../components/PageSkeleton';
-import ShineCard from '../components/ShineCard';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { visitCurrency as money } from '../utils/visit';
+import { shopDay, formatShopDate } from '../utils/date';
+import './bills.css';
+import './reports.css';
+
 import {
   Users,
   TrendingUp,
   Clock,
   Package,
-  AlertTriangle,
+  Search,
+  RefreshCw,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  ArrowRight,
   Download,
-  ShoppingCart,
-  Calendar,
 } from 'lucide-react';
 import { useTranslate } from '../context/TranslateContext';
-import type { Customer, Bill, InventoryItem } from '../types';
-import { todayStr } from '../utils/date';
+import type { Customer } from '../types';
 
 const TABS: { key: ReportTab; label: string; icon: typeof Users }[] = [
-  { key: 'customers', label: 'Customers', icon: Users },
   { key: 'sales', label: 'Sales', icon: TrendingUp },
   { key: 'pending', label: 'Pending', icon: Clock },
+  { key: 'customers', label: 'Customers', icon: Users },
   { key: 'inventory', label: 'Inventory', icon: Package },
 ];
 
@@ -38,9 +48,30 @@ const DATE_PRESETS = [
   { label: 'This Quarter' },
   { label: 'This Year' },
   { label: 'All' },
+  { label: 'Yesterday' },
 ];
 
 export default function Reports() {
+  const { currentBranchId } = useAuth();
+  return <BranchReports key={currentBranchId} />;
+}
+function BranchReports() {
+  const [term, setTerm] = useState('');
+  const [search, setSearch] = useState('');
+  const searchable = (tab: ReportTab) => tab === 'customers' || tab === 'pending';
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(term.trim()), term ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [term]);
+  function changeTab(tab: ReportTab) {
+    setTab(tab);
+    setPage(1);
+    setTerm('');
+    setSearch('');
+    setExportError(false);
+  }
+  const today = shopDay();
+
   const { uiT } = useTranslate();
   const tabLabels: Record<string, string> = {
     Customers: 'ग्राहक',
@@ -50,6 +81,7 @@ export default function Reports() {
   };
   const presetLabels: Record<string, string> = {
     Today: 'आज',
+    Yesterday: 'कल',
     'This Week': 'इस सप्ताह',
     'This Month': 'इस महीने',
     'This Quarter': 'इस तिमाही',
@@ -68,20 +100,28 @@ export default function Reports() {
 
   const dateRange = useMemo(
     () =>
-      customStart || customEnd ? { start: customStart, end: customEnd } : reportRange(datePreset),
-    [customStart, customEnd, datePreset]
+      customStart || customEnd
+        ? { start: customStart, end: customEnd }
+        : reportRange(datePreset, new Date(today)),
+    [customStart, customEnd, datePreset, today]
   );
-  const key = JSON.stringify([activeTab, dateRange, page, retry]);
+  const key = JSON.stringify([activeTab, dateRange, page, retry, search]);
   const invalid =
     (activeTab === 'sales' || activeTab === 'pending') &&
     !!dateRange.end &&
     dateRange.start > dateRange.end;
   useEffect(() => {
-    if (invalid) return;
+    if (invalid || term.trim() !== search) return;
     let active = true;
-    loadReport(activeTab, dateRange, page)
+    loadReport(activeTab, dateRange, page, pageSize, search)
       .then((data) => {
-        if (active) setResult({ key, data });
+        if (!active) return;
+        const last = Math.max(
+          1,
+          Math.ceil((data.customers?.total ?? data.pending?.total ?? 0) / pageSize)
+        );
+        if (page > last) setPage(last);
+        else setResult({ key, data });
       })
       .catch(() => {
         if (active) setResult({ key });
@@ -89,8 +129,8 @@ export default function Reports() {
     return () => {
       active = false;
     };
-  }, [key, activeTab, page, invalid, dateRange]);
-  const loading = result?.key !== key;
+  }, [key, activeTab, page, invalid, dateRange, search, term]);
+  const loading = term.trim() !== search || result?.key !== key;
   const report = loading || invalid ? undefined : result?.data;
   const salesData = report?.sales;
   const customerData = report?.customers?.rows || [];
@@ -121,7 +161,7 @@ export default function Reports() {
                 uiT('Total Spent', 'कुल खर्च'),
                 uiT('Pending Amount', 'बाकी राशि'),
               ],
-              ...(await exportRows(activeTab, dateRange, total)).map((c) => [
+              ...(await exportRows(activeTab, dateRange, total, search)).map((c) => [
                 c.name || '',
                 c.mobile || '',
                 c.totalVisits || 0,
@@ -137,12 +177,12 @@ export default function Reports() {
                 uiT('Pending', 'बाकी'),
                 uiT('Days', 'दिन'),
               ],
-              ...(await exportRows(activeTab, dateRange, total)).map((b) => [
+              ...(await exportRows(activeTab, dateRange, total, search)).map((b) => [
                 b.billNumber || '',
                 b.customer?.name || '—',
                 b.totalAmount,
                 b.pendingAmount,
-                Math.floor((Date.now() - new Date(b.createdAt).getTime()) / 86400000),
+                billAge(b.createdAt, today),
               ]),
             ];
       const csv = data.map((row) => row.map(csvCell).join(',')).join('\r\n');
@@ -151,7 +191,7 @@ export default function Reports() {
       );
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'reports-' + activeTab + '-' + todayStr() + '.csv';
+      a.download = 'reports-' + activeTab + '-' + today + '.csv';
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
@@ -160,605 +200,435 @@ export default function Reports() {
       setExporting(false);
     }
   }
+  const ranged = activeTab === 'sales' || activeTab === 'pending';
+  const preset = DATE_PRESETS[datePreset]?.label;
+  const progress = salesData && billProgress(salesData);
+  const displayDate =
+    customStart || customEnd
+      ? [customStart || '…', customEnd || '…'].join(' – ')
+      : uiT(preset, presetLabels[preset]);
+  function customerRows(customers: Customer[]) {
+    return (
+      <div>
+        {customers.map((c) => (
+          <Link className="report-row" key={c._id} to={'/customers/' + encodeURIComponent(c._id)}>
+            <div>
+              <strong>{c.name}</strong>
+              <small>{c.mobile}</small>
+            </div>
+            <div>
+              <small>{uiT('Visits', 'विज़िट')}</small>
+              {c.totalVisits || 0}
+            </div>
+            <div>
+              <small>{uiT('Spent', 'खर्च')}</small>
+              {money(c.totalSpent || 0)}
+            </div>
+            <div>
+              <small>{uiT('Pending', 'बकाया')}</small>
+              <span className={c.pendingAmount ? 'report-warning' : ''}>
+                {money(c.pendingAmount || 0)}
+              </span>
+            </div>
+          </Link>
+        ))}
+      </div>
+    );
+  }
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="page-title">{uiT('Reports', 'रिपोर्ट')}</h1>
-          <p className="page-subtitle">
-            {uiT('Business insights and analytics.', 'व्यापार जानकारी और विश्लेषण।')}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          {activeTab === 'customers' && customerData?.length > 0 && (
-            <button
-              disabled={exporting}
-              onClick={download}
-              aria-label={uiT('Export customers CSV', 'ग्राहक CSV निर्यात')}
-              className="btn-secondary btn-sm flex items-center gap-1.5"
-            >
-              <Download size={14} />{' '}
-              {exporting ? uiT('Exporting…', 'निर्यात जारी…') : uiT('Export CSV', 'CSV निर्यात')}
-            </button>
-          )}
-          {activeTab === 'pending' && pendingData?.length > 0 && (
-            <button
-              disabled={exporting}
-              onClick={download}
-              aria-label={uiT('Export pending bills CSV', 'बाकी बिल CSV निर्यात')}
-              className="btn-secondary btn-sm flex items-center gap-1.5"
-            >
-              <Download size={14} />{' '}
-              {exporting ? uiT('Exporting…', 'निर्यात जारी…') : uiT('Export CSV', 'CSV निर्यात')}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="border-b border-th-border">
-        <div className="flex gap-1 overflow-x-auto">
-          {TABS.map((t) => {
-            const Icon = t.icon;
-            const isActive = activeTab === t.key;
-            return (
-              <button
-                key={t.key}
-                onClick={() => {
-                  setPage(1);
-                  setTab(t.key);
-                  setExportError(false);
-                }}
-                aria-label={uiT(t.label, tabLabels[t.label] || t.label)}
-                aria-pressed={isActive}
-                className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors shrink-0 ${
-                  isActive
-                    ? 'border-[#1ed760] text-[#1ed760]'
-                    : 'border-transparent text-th-muted hover:text-th-secondary'
-                }`}
-              >
-                <Icon size={16} /> {uiT(t.label, tabLabels[t.label] || t.label)}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Date Filters (Sales + Pending) */}
-      {(activeTab === 'sales' || activeTab === 'pending') && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Calendar size={14} className="text-th-muted" />
-          {DATE_PRESETS.map((p, i) => (
-            <button
-              key={p.label}
-              onClick={() => handlePresetClick(i)}
-              aria-label={uiT(p.label, presetLabels[p.label] || p.label)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-all ${
-                datePreset === i && !customStart
-                  ? 'bg-[#1ed760]/10 border-[#1ed760]/30 text-[#1ed760]'
-                  : 'bg-th-elevated border-th-border text-th-secondary hover:border-[#555]'
-              }`}
-            >
-              {uiT(p.label, presetLabels[p.label] || p.label)}
-            </button>
-          ))}
-          <span className="text-th-border text-xs px-1">|</span>
-          <input
-            type="date"
-            value={customStart}
-            aria-label={uiT('Start date', 'प्रारंभ तिथि')}
-            onChange={(e) => {
-              setCustomStart(e.target.value);
-              setPage(1);
-              setDatePreset(-1);
-            }}
-            className="text-xs bg-th-elevated border border-th-border rounded-lg px-2.5 py-1.5 text-th-secondary focus:outline-none"
-          />
-          <span className="text-th-muted text-xs">to</span>
-          <input
-            type="date"
-            value={customEnd}
-            aria-label={uiT('End date', 'अंतिम तिथि')}
-            onChange={(e) => {
-              setCustomEnd(e.target.value);
-              setPage(1);
-              setDatePreset(-1);
-            }}
-            className="text-xs bg-th-elevated border border-th-border rounded-lg px-2.5 py-1.5 text-th-secondary focus:outline-none"
-          />
-          {(customStart || customEnd) && (
-            <button
-              onClick={() => {
-                setCustomStart('');
-                setCustomEnd('');
+    <div className="bill-directory reports space-y-4 pt-2 pb-6 text-th-text">
+      <header className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-auto text-2xl font-bold tracking-tight">{uiT('Reports', 'रिपोर्ट')}</h1>
+        {searchable(activeTab) && (
+          <div className="bill-control bill-search">
+            <Search size={16} className="shrink-0 text-th-secondary" />
+            <input
+              type="search"
+              className="min-w-0 flex-1 bg-transparent outline-none font-normal"
+              maxLength={100}
+              aria-label={uiT('Search reports', 'रिपोर्ट खोजें')}
+              placeholder={
+                activeTab === 'pending'
+                  ? uiT('Bill number, name or phone', 'बिल नंबर, नाम या फोन')
+                  : uiT('Name or phone', 'नाम या फोन')
+              }
+              value={term}
+              onChange={(e) => {
+                setTerm(e.target.value);
                 setPage(1);
-                setDatePreset(2);
               }}
-              aria-label={uiT('Clear date range', 'तिथि सीमा साफ़ करें')}
-              className="text-xs text-th-muted hover:text-[#e74c3c] px-2"
-            >
-              Clear
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* ──────────────── CUSTOMERS ──────────────── */}
+            />
+            {term && (
+              <button
+                aria-label={uiT('Clear search', 'खोज हटाएं')}
+                onClick={() => {
+                  setTerm('');
+                  setPage(1);
+                }}
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+        )}
+        {ranged && (
+          <DateRangePicker
+            label={displayDate}
+            startDate={dateRange.start}
+            endDate={dateRange.end}
+            allowOpenRange
+            presets={[0, 6, 1, 2, 3, 4, 5].map((i) => ({
+              label: uiT(DATE_PRESETS[i].label, presetLabels[DATE_PRESETS[i].label]),
+              active: !customStart && !customEnd && datePreset === i,
+              select: () => handlePresetClick(i),
+            }))}
+            onChange={(start, end) => {
+              setCustomStart(start);
+              setCustomEnd(end);
+              setPage(1);
+            }}
+          />
+        )}
+        {searchable(activeTab) && (
+          <button
+            className="bill-control"
+            disabled={exporting || !total || loading}
+            onClick={download}
+            aria-label={
+              activeTab === 'customers'
+                ? uiT('Export customers CSV', 'ग्राहक CSV निर्यात')
+                : uiT('Export pending bills CSV', 'बाकी बिल CSV निर्यात')
+            }
+          >
+            <Download size={16} />
+            <span className="report-export">
+              {exporting ? uiT('Exporting…', 'निर्यात जारी…') : uiT('Export CSV', 'CSV निर्यात')}
+            </span>
+          </button>
+        )}
+        <button
+          className="bill-control"
+          aria-label={uiT('Refresh report', 'रिपोर्ट रीफ़्रेश करें')}
+          onClick={() => {
+            setRetry((v) => v + 1);
+            setExportError(false);
+          }}
+        >
+          <RefreshCw size={16} className={loading && !invalid ? 'animate-spin' : ''} />
+        </button>
+      </header>
+      <nav className="report-tabs" aria-label={uiT('Reports', 'रिपोर्ट')}>
+        {TABS.map(({ key, label, icon: Icon }) => (
+          <button
+            className="bill-control"
+            aria-pressed={activeTab === key}
+            key={key}
+            onClick={() => changeTab(key)}
+          >
+            <Icon size={16} />
+            {uiT(label, tabLabels[label])}
+          </button>
+        ))}
+      </nav>
       {exportError && (
         <p role="alert">
-          {uiT(
-            'Export failed. Refresh the report and retry.',
-            'निर्यात विफल। रिपोर्ट रीफ़्रेश करें।'
-          )}
+          {uiT('Export failed. Refresh the report and retry.', 'निर्यात विफल। रिपोर्ट रीफ़्रेश करें।')}
         </p>
       )}
       {invalid ? (
-        <p role="alert">
-          {uiT(
-            'End date must be on or after the start date.',
-            'अंतिम तिथि प्रारंभ तिथि से पहले नहीं हो सकती।'
-          )}
-        </p>
+        <p role="alert">{uiT('End date must be on or after the start date.', 'अंतिम तिथि जाँचें।')}</p>
       ) : loading ? (
-        <PageSkeleton page="reports" />
+        <p role="status" className="text-sm text-th-secondary">
+          {uiT('Loading report…', 'रिपोर्ट लोड हो रही है…')}
+        </p>
       ) : !report ? (
-        <div role="alert">
-          {uiT('Report unavailable.', 'रिपोर्ट उपलब्ध नहीं है।')}{' '}
-          <button className="btn-secondary" onClick={() => setRetry((n) => n + 1)}>
-            {uiT('Try again', 'फिर कोशिश करें')}
-          </button>
-        </div>
+        <button className="bill-control" onClick={() => setRetry((v) => v + 1)}>
+          {uiT('Report unavailable. Try again', 'रिपोर्ट उपलब्ध नहीं है। फिर कोशिश करें')}
+        </button>
       ) : (
         <>
-          {activeTab === 'customers' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-th-text">{total.toLocaleString()}</p>
-                  <p className="text-sm text-th-secondary">
-                    {uiT('Total Customers', 'कुल ग्राहक')}
-                  </p>
-                </ShineCard>
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-[#1ed760]">
-                    {(report.customers?.firstVisit ?? 0).toLocaleString()}
-                  </p>
-                  <p className="text-sm text-th-secondary">{uiT('One visit', 'एक विज़िट')}</p>
-                </ShineCard>
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-[#1ed760]">
-                    {(report.customers?.returning ?? 0).toLocaleString()}
-                  </p>
-                  <p className="text-sm text-th-secondary">
-                    {uiT('Returning Customers', 'वापसी ग्राहक')}
-                  </p>
-                </ShineCard>
-              </div>
-
-              {topCustomers.length > 0 && (
-                <div className="card">
-                  <h3 className="section-title mb-4">
-                    {uiT('Top Customers by Spend', 'खर्च के अनुसार शीर्ष ग्राहक')}
-                  </h3>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-th-border">
-                          <th className="text-left py-2 px-3 text-th-muted font-medium">#</th>
-                          <th className="text-left py-2 px-3 text-th-muted font-medium">
-                            {uiT('Name', 'नाम')}
-                          </th>
-                          <th className="text-right py-2 px-3 text-th-muted font-medium">
-                            {uiT('Visits', 'विज़िट')}
-                          </th>
-                          <th className="text-right py-2 px-3 text-th-muted font-medium">
-                            {uiT('Total Spent', 'कुल खर्च')}
-                          </th>
-                          <th className="text-right py-2 px-3 text-th-muted font-medium">
-                            {uiT('Pending', 'बाकी')}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {topCustomers.slice(0, 10).map((c: Customer, i: number) => (
-                          <tr key={c._id} className="border-b border-th-card hover:bg-th-elevated">
-                            <td className="py-2 px-3 text-th-muted text-xs">{i + 1}</td>
-                            <td className="py-2 px-3 font-medium text-th-text">{c.name}</td>
-                            <td className="py-2 px-3 text-right text-th-secondary">
-                              {c.totalVisits || 0}
-                            </td>
-                            <td className="py-2 px-3 text-right text-[#1ed760] font-medium">
-                              ₹{(c.totalSpent || 0).toLocaleString()}
-                            </td>
-                            <td className="py-2 px-3 text-right">
-                              <span
-                                className={
-                                  (c.pendingAmount || 0) > 0
-                                    ? 'text-amber-400 font-medium'
-                                    : 'text-th-muted'
-                                }
-                              >
-                                {(c.pendingAmount || 0) > 0
-                                  ? `₹${(c.pendingAmount || 0).toLocaleString()}`
-                                  : '—'}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+          {salesData && progress && (
+            <>
+              <dl className="report-metrics">
+                <Metric
+                  name={uiT('Net sales', 'शुद्ध बिक्री')}
+                  value={money(salesData.totalRevenue)}
+                  hint={
+                    salesData.billCount +
+                    ' ' +
+                    uiT(salesData.billCount === 1 ? 'bill' : 'bills', 'बिल')
+                  }
+                />
+                <Metric
+                  name={uiT('Collected', 'कुल संग्रह')}
+                  value={money(salesData.totalCollection)}
+                  hint={
+                    salesData.paymentCount +
+                    ' ' +
+                    uiT(salesData.paymentCount === 1 ? 'payment' : 'payments', 'भुगतान')
+                  }
+                />
+                <Metric
+                  name={uiT('Outstanding', 'बकाया')}
+                  value={money(salesData.outstanding)}
+                  hint={uiT('On these bills', 'इन बिलों पर')}
+                />
+              </dl>
+              <div className="report-columns">
+                <section>
+                  <h2>{uiT('Bills issued', 'जारी बिल')}</h2>
+                  <div className="report-line">
+                    <span>{uiT('Paid on these bills', 'इन बिलों पर भुगतान')}</span>
+                    <strong>{money(progress.paid)}</strong>
                   </div>
-                </div>
-              )}
-
-              <div className="card">
-                <h3 className="section-title mb-4">
-                  {uiT('All Customers', 'सभी ग्राहक')} ({total})
-                </h3>
-                {!customerData || customerData.length === 0 ? (
-                  <p className="text-th-muted text-sm text-center py-8">
-                    {uiT('No customers yet.', 'अभी तक कोई ग्राहक नहीं।')}
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto max-h-96 overflow-y-auto">
-                    <table className="w-full text-sm">
-                      <thead className="sticky top-0 bg-th-surface">
-                        <tr className="border-b border-th-border">
-                          <th className="text-left py-2 px-3 text-th-muted font-medium">
-                            {uiT('Name', 'नाम')}
-                          </th>
-                          <th className="text-left py-2 px-3 text-th-muted font-medium">
-                            {uiT('Mobile', 'मोबाइल')}
-                          </th>
-                          <th className="text-right py-2 px-3 text-th-muted font-medium">
-                            {uiT('Visits', 'विज़िट')}
-                          </th>
-                          <th className="text-right py-2 px-3 text-th-muted font-medium">
-                            {uiT('Total Spent', 'कुल खर्च')}
-                          </th>
-                          <th className="text-right py-2 px-3 text-th-muted font-medium">
-                            {uiT('Pending', 'बाकी')}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {customerData?.map((c: Customer) => (
-                          <tr key={c._id} className="border-b border-th-card hover:bg-th-elevated">
-                            <td className="py-2 px-3 font-medium text-th-text">{c.name}</td>
-                            <td className="py-2 px-3 text-th-secondary">{c.mobile || '—'}</td>
-                            <td className="py-2 px-3 text-right text-th-secondary">
-                              {(c.totalVisits || 0).toLocaleString()}
-                            </td>
-                            <td className="py-2 px-3 text-right text-[#1ed760] font-medium">
-                              ₹{(c.totalSpent || 0).toLocaleString()}
-                            </td>
-                            <td className="py-2 px-3 text-right">
-                              <span
-                                className={
-                                  (c.pendingAmount || 0) > 0
-                                    ? 'text-amber-400 font-medium'
-                                    : 'text-th-muted'
-                                }
-                              >
-                                {(c.pendingAmount || 0) > 0
-                                  ? `₹${(c.pendingAmount || 0).toLocaleString()}`
-                                  : '—'}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  {progress.percent !== null && (
+                    <>
+                      <progress
+                        aria-label={uiT('Share paid', 'भुगतान प्रतिशत')}
+                        value={progress.percent}
+                        max={100}
+                      />
+                      <small>
+                        {progress.percent.toFixed(1)}% {uiT('paid to date', 'अब तक भुगतान')}
+                      </small>
+                    </>
+                  )}
+                  <div className="report-line">
+                    <span>{uiT('Average bill', 'औसत बिल')}</span>
+                    <strong>
+                      {salesData.billCount
+                        ? money(salesData.totalRevenue / salesData.billCount)
+                        : '—'}
+                    </strong>
                   </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ──────────────── SALES ──────────────── */}
-          {activeTab === 'sales' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-th-text">
-                    ₹{(salesData?.totalRevenue || 0).toLocaleString()}
-                  </p>
-                  <p className="text-xs text-th-secondary">
-                    {uiT('Total', 'कुल')} {uiT('Revenue', 'राजस्व')}
-                  </p>
-                </ShineCard>
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-[#1ed760]">
-                    ₹{(salesData?.totalCollection || 0).toLocaleString()}
-                  </p>
-                  <p className="text-xs text-th-secondary">
-                    {uiT('Total Collection', 'कुल संग्रह')}
-                  </p>
-                </ShineCard>
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-amber-400">
-                    ₹{(salesData?.outstanding ?? 0).toLocaleString()}
-                  </p>
-                  <p className="text-xs text-th-secondary">{uiT('Outstanding', 'बकाया')}</p>
-                </ShineCard>
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-[#1ed760]">
-                    {salesData && salesData.totalRevenue > 0
-                      ? `${((salesData.totalCollection / salesData.totalRevenue) * 100).toFixed(1)}%`
-                      : '—'}
-                  </p>
-                  <p className="text-xs text-th-secondary">
-                    {uiT('Collection Ratio', 'संग्रह अनुपात')}
-                  </p>
-                </ShineCard>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="card">
-                  <p className="text-xs text-th-secondary">{uiT('Total Bills', 'कुल बिल')}</p>
-                  <p className="text-xl font-bold text-th-text">{salesData?.billCount || 0}</p>
-                </div>
-                <div className="card">
-                  <p className="text-xs text-th-secondary">{uiT('Total Payments', 'कुल भुगतान')}</p>
-                  <p className="text-xl font-bold text-th-text">{salesData?.paymentCount || 0}</p>
-                </div>
-                <div className="card">
-                  <p className="text-xs text-th-secondary">
-                    {uiT('Avg Order Value', 'औसत ऑर्डर मूल्य')}
-                  </p>
-                  <p className="text-xl font-bold text-[#1ed760]">
-                    ₹
-                    {salesData && salesData.billCount > 0
-                      ? (salesData.totalRevenue / salesData.billCount).toLocaleString(undefined, {
-                          maximumFractionDigits: 0,
-                        })
-                      : 0}
-                  </p>
-                </div>
-                <div className="card">
-                  <p className="text-xs text-th-secondary">{uiT('Total Discount', 'कुल छूट')}</p>
-                  <p className="text-xl font-bold text-[#e74c3c]">
-                    ₹{(salesData?.totalDiscount || 0).toLocaleString()}
-                  </p>
-                </div>
-              </div>
-
-              {salesData?.billCount === 0 && (
-                <ShineCard className="card text-center py-8">
-                  <ShoppingCart size={32} className="mx-auto mb-2 text-th-muted" />
-                  <p className="text-sm text-th-muted">{uiT('No data', 'कोई डेटा नहीं')}</p>
-                </ShineCard>
-              )}
-            </div>
-          )}
-
-          {/* ──────────────── PENDING ──────────────── */}
-          {activeTab === 'pending' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-amber-400">{total}</p>
-                  <p className="text-sm text-th-secondary">{uiT('Pending Bills', 'बाकी बिल')}</p>
-                </ShineCard>
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-[#e74c3c]">
-                    ₹{(report.pending?.amount ?? 0).toLocaleString()}
-                  </p>
-                  <p className="text-sm text-th-secondary">
-                    {uiT('Total Pending Amount', 'कुल बाकी राशि')}
-                  </p>
-                </ShineCard>
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-[#1ed760]">
-                    ₹{(report.pending?.overdue ?? 0).toLocaleString()}
-                  </p>
-                  <p className="text-sm text-th-secondary">
-                    {uiT('Over 30 Days (Amount)', '30 दिन से अधिक (राशि)')}
-                  </p>
-                </ShineCard>
-              </div>
-
-              <div className="card">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="section-title">{uiT('Pending Payments', 'बाकी भुगतान')}</h3>
-                  <span className="text-xs text-th-muted">{total} bills</span>
-                </div>
-                {pendingData.length === 0 ? (
-                  <div className="text-center py-8">
-                    <Clock size={32} className="mx-auto mb-2 text-th-muted" />
-                    <p className="text-sm text-th-muted">
-                      {uiT('No pending payments.', 'कोई बाकी भुगतान नहीं।')}
-                    </p>
+                  <div className="report-line">
+                    <span>{uiT('Discounts', 'कुल छूट')}</span>
+                    <strong>{money(salesData.totalDiscount)}</strong>
                   </div>
-                ) : (
-                  <div className="overflow-x-auto max-h-96 overflow-y-auto">
-                    <table className="w-full text-sm">
-                      <thead className="sticky top-0 bg-th-surface">
-                        <tr className="border-b border-th-border">
-                          <th className="text-left py-2 px-3 text-th-muted font-medium">
-                            {uiT('Bill', 'बिल')}
-                          </th>
-                          <th className="text-left py-2 px-3 text-th-muted font-medium">
-                            {uiT('Customer', 'ग्राहक')}
-                          </th>
-                          <th className="text-right py-2 px-3 text-th-muted font-medium">
-                            {uiT('Total', 'कुल')}
-                          </th>
-                          <th className="text-right py-2 px-3 text-th-muted font-medium">
-                            {uiT('Pending', 'बाकी')}
-                          </th>
-                          <th className="text-right py-2 px-3 text-th-muted font-medium">
-                            {uiT('Days', 'दिन')}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {pendingData.map((b: Bill) => {
-                          const days = Math.floor(
-                            (Date.now() - new Date(b.createdAt).getTime()) / (1000 * 60 * 60 * 24)
-                          );
-                          const custName =
-                            b.customer?.name ||
-                            (typeof b.customerId === 'object' && b.customerId?.name
-                              ? b.customerId.name
-                              : '—');
-                          return (
-                            <tr
-                              key={b._id}
-                              className="border-b border-th-card hover:bg-th-elevated"
-                            >
-                              <td className="py-2 px-3 font-medium text-th-text">
-                                {b.billNumber || '—'}
-                              </td>
-                              <td className="py-2 px-3 text-th-secondary">{custName}</td>
-                              <td className="py-2 px-3 text-right text-th-secondary">
-                                ₹{(b.totalAmount || 0).toLocaleString()}
-                              </td>
-                              <td className="py-2 px-3 text-right text-amber-400 font-medium">
-                                ₹{(b.pendingAmount || 0).toLocaleString()}
-                              </td>
-                              <td className="py-2 px-3 text-right">
-                                <span
-                                  className={`font-medium ${days > 30 ? 'text-[#e74c3c]' : days > 7 ? 'text-amber-400' : 'text-th-muted'}`}
-                                >
-                                  {days}d
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ──────────────── INVENTORY ──────────────── */}
-          {activeTab === 'inventory' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-th-text">
-                    {(invData?.overview.totalItems || 0).toLocaleString()}
-                  </p>
-                  <p className="text-sm text-th-secondary">{uiT('Total Items', 'कुल आइटम')}</p>
-                </ShineCard>
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-[#e74c3c]">
-                    {(invData?.overview.lowStockCount || 0).toLocaleString()}
-                  </p>
-                  <p className="text-sm text-th-secondary">
-                    {uiT('Low Stock (≤5)', 'कम स्टॉक (<=5)')}
-                  </p>
-                </ShineCard>
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-[#1ed760]">
-                    ₹{(invData?.overview.totalValue || 0).toLocaleString()}
-                  </p>
-                  <p className="text-sm text-th-secondary">{uiT('Stock Value', 'स्टॉक मूल्य')}</p>
-                </ShineCard>
-                <ShineCard className="card text-center">
-                  <p className="text-3xl font-bold text-[#1ed760]">
-                    {(invData?.categoryBreakdown?.length || 0).toLocaleString()}
-                  </p>
-                  <p className="text-sm text-th-secondary">{uiT('Categories', 'श्रेणियाँ')}</p>
-                </ShineCard>
-              </div>
-
-              {invData?.categoryBreakdown && invData.categoryBreakdown.length > 0 && (
-                <div className="card">
-                  <h3 className="section-title mb-4">
-                    {uiT('Stock by Category', 'श्रेणी अनुसार स्टॉक')}
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {invData.categoryBreakdown.map(
-                      (cat: { _id: string; count: number; totalQuantity: number }) => (
-                        <div
-                          key={cat._id}
-                          className="flex items-center justify-between p-3 rounded-lg bg-th-elevated"
-                        >
-                          <div>
-                            <p className="text-sm font-medium text-th-text capitalize">
-                              {cat._id || uiT('Uncategorized', 'बिना श्रेणी')}
-                            </p>
-                            <p className="text-xs text-th-secondary">
-                              {cat.count} {uiT('items', 'आइटम')}
-                            </p>
-                          </div>
-                          <span className="text-sm font-semibold text-[#1ed760]">
-                            {cat.totalQuantity} {uiT('units', 'इकाई')}
+                  <button
+                    className="inline-flex items-center gap-2 text-th-accent font-semibold py-2"
+                    onClick={() => changeTab('pending')}
+                  >
+                    {uiT('View pending bills', 'बकाया बिल देखें')}
+                    <ArrowRight size={16} />
+                  </button>
+                </section>
+                <section>
+                  <h2>{uiT('Payments received', 'प्राप्त भुगतान')}</h2>
+                  <small>
+                    {uiT('Includes payments on earlier bills.', 'पुराने बिलों के भुगतान भी शामिल हैं।')}
+                  </small>
+                  {[...(salesData.methods || [])]
+                    .sort((a, b) => b.amount - a.amount)
+                    .map((m) => (
+                      <div key={m.mode}>
+                        <div className="report-line">
+                          <span>
+                            {m.mode} · {m.count}
                           </span>
+                          <strong>{money(m.amount)}</strong>
                         </div>
-                      )
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {invData?.lowStockItems && invData.lowStockItems.length > 0 && (
-                <div className="card border border-[#e74c3c]/30">
-                  <div className="flex items-center gap-2 mb-4">
-                    <AlertTriangle size={18} className="text-[#e74c3c]" />
-                    <h3 className="section-title text-[#e74c3c]">
-                      {uiT('Low Stock Alert', 'कम स्टॉक अलर्ट')} ({invData.lowStockItems.length}/
-                      {invData.overview.lowStockCount})
-                    </h3>
-                  </div>
-                  <div className="space-y-2">
-                    {invData.lowStockItems.map((item: InventoryItem) => (
-                      <div
-                        key={item._id}
-                        className="flex items-center justify-between p-3 rounded-lg bg-[#e74c3c]/5"
-                      >
-                        <div>
-                          <p className="text-sm font-medium text-th-text">
-                            {item.sku} {item.brand ? `- ${item.brand}` : ''}
-                          </p>
-                          <p className="text-xs text-th-secondary">{item.category || 'Frame'}</p>
-                        </div>
-                        <span className="text-sm font-bold text-[#e74c3c]">
-                          {item.quantity || 0} {uiT('left', 'शेष')}
-                        </span>
+                        <progress
+                          aria-label={m.mode}
+                          value={m.amount}
+                          max={salesData.totalCollection || 1}
+                        />
                       </div>
                     ))}
-                  </div>
+                  {!salesData.paymentCount && (
+                    <p className="py-4">
+                      {uiT('No payments in this period', 'इस अवधि में कोई भुगतान नहीं')}
+                    </p>
+                  )}
+                </section>
+              </div>
+            </>
+          )}
+          {report.customers && (
+            <>
+              <dl className="report-metrics">
+                <Metric name={uiT('Customers', 'ग्राहक')} value={total} />
+                <Metric name={uiT('One visit', 'एक विज़िट')} value={report.customers.firstVisit} />
+                <Metric name={uiT('Returning', 'वापसी ग्राहक')} value={report.customers.returning} />
+              </dl>
+              {!!topCustomers.length && (
+                <details>
+                  <summary className="cursor-pointer py-2 font-semibold">
+                    {uiT('Top customers by spend', 'खर्च के अनुसार शीर्ष ग्राहक')}
+                  </summary>
+                  {customerRows(topCustomers)}
+                </details>
+              )}
+              {total ? (
+                customerRows(customerData)
+              ) : (
+                <p>{uiT('No customers found', 'कोई ग्राहक नहीं मिला')}</p>
+              )}
+            </>
+          )}
+          {report.pending && (
+            <>
+              <dl className="report-metrics">
+                <Metric name={uiT('Pending bills', 'बाकी बिल')} value={total} />
+                <Metric name={uiT('Outstanding', 'बकाया')} value={money(report.pending.amount)} />
+                <Metric
+                  name={uiT('Over 30 days', '30 दिन से अधिक')}
+                  value={money(report.pending.overdue)}
+                />
+              </dl>
+              {!total ? (
+                <p>{uiT('No pending bills', 'कोई बकाया बिल नहीं')}</p>
+              ) : (
+                <div>
+                  {pendingData.map((b) => {
+                    const age = billAge(b.createdAt, today);
+                    return (
+                      <Link
+                        key={b._id}
+                        to={
+                          '/bills?' +
+                          new URLSearchParams({
+                            billId: b._id,
+                            ...(typeof b.customerId === 'string'
+                              ? { customerId: b.customerId }
+                              : {}),
+                          })
+                        }
+                        className="report-row"
+                      >
+                        <div>
+                          <strong>{b.customer?.name || '—'}</strong>
+                          <small>{b.customer?.mobile}</small>
+                        </div>
+                        <div>
+                          {b.billNumber}
+                          <small>{formatShopDate(b.createdAt)}</small>
+                        </div>
+                        <div>
+                          <small>{uiT('Bill total', 'कुल बिल')}</small>
+                          {money(b.totalAmount)}
+                        </div>
+                        <div>
+                          <strong className="report-warning">{money(b.pendingAmount)}</strong>
+                          <small>
+                            {age === 0
+                              ? uiT('Issued today', 'आज जारी')
+                              : age +
+                                ' ' +
+                                uiT(age === 1 ? 'day pending' : 'days pending', 'दिन से बकाया')}
+                          </small>
+                        </div>
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
-
-              {(!invData?.lowStockItems || invData.lowStockItems.length === 0) && (
-                <ShineCard className="card text-center py-8">
-                  <Package size={32} className="mx-auto mb-2 text-th-muted" />
-                  <p className="text-sm text-th-muted">
-                    {uiT('No inventory data available.', 'कोई इन्वेंट्री डेटा उपलब्ध नहीं।')}
-                  </p>
-                </ShineCard>
-              )}
-            </div>
+            </>
           )}
-          {(pages > 1 || page > 1) && (
-            <div className="flex items-center justify-between gap-2">
+          {invData && (
+            <>
+              <dl className="report-metrics">
+                <Metric
+                  name={uiT('Items', 'आइटम')}
+                  value={invData.overview.totalItems}
+                  hint={
+                    invData.overview.totalQuantity +
+                    ' ' +
+                    uiT(invData.overview.totalQuantity === 1 ? 'unit' : 'units', 'इकाई')
+                  }
+                />
+                <Metric
+                  name={uiT('Retail value', 'बिक्री मूल्य')}
+                  value={money(invData.overview.totalValue)}
+                />
+                <Metric
+                  name={uiT('Low stock', 'कम स्टॉक')}
+                  value={invData.overview.lowStockCount}
+                  hint={uiT('5 or fewer left', '5 या कम')}
+                />
+              </dl>
+              <div className="report-columns">
+                <section>
+                  <h2>
+                    {uiT('Categories', 'श्रेणियाँ')} · {invData.categoryBreakdown.length}
+                  </h2>
+                  {invData.categoryBreakdown.map((c) => (
+                    <div className="report-line" key={c._id}>
+                      <span>
+                        {c._id || uiT('Uncategorized', 'बिना श्रेणी')}
+                        <small>
+                          {c.count} {uiT(c.count === 1 ? 'item' : 'items', 'आइटम')}
+                        </small>
+                      </span>
+                      <strong>
+                        {c.totalQuantity} {uiT(c.totalQuantity === 1 ? 'unit' : 'units', 'इकाई')}
+                      </strong>
+                    </div>
+                  ))}
+                  {!invData.categoryBreakdown.length && (
+                    <p>{uiT('No inventory yet', 'कोई स्टॉक नहीं')}</p>
+                  )}
+                </section>
+                <section>
+                  <h2>
+                    {uiT('Low stock', 'कम स्टॉक')} · {invData.lowStockItems.length}/
+                    {invData.overview.lowStockCount}
+                  </h2>
+                  {invData.lowStockItems.map((item) => (
+                    <div className="report-line" key={item._id}>
+                      <span>
+                        {[item.brand, item.model].filter(Boolean).join(' ') || item.category}
+                        <small>
+                          {item.sku} · {item.category}
+                        </small>
+                      </span>
+                      <strong className="report-warning">
+                        {item.quantity} {uiT('left', 'शेष')}
+                      </strong>
+                    </div>
+                  ))}
+                  {!invData.lowStockItems.length && (
+                    <p>{uiT('No low stock items', 'कम स्टॉक वाले आइटम नहीं हैं')}</p>
+                  )}
+                </section>
+              </div>
+            </>
+          )}
+          {pages > 1 && (
+            <div className="flex gap-3 justify-center items-center text-sm">
               <button
-                className="btn-secondary"
-                disabled={page === 1}
+                className="bill-control"
+                aria-label={uiT('Previous', 'पिछला')}
+                disabled={page <= 1}
                 onClick={() => setPage(page - 1)}
               >
-                {uiT('Previous', 'पिछला')}
+                <ChevronLeft size={16} />
               </button>
-              <span>
-                {page} / {pages}
-              </span>
+              {page} / {pages}
               <button
-                className="btn-secondary"
+                className="bill-control"
+                aria-label={uiT('Next', 'अगला')}
                 disabled={page >= pages}
                 onClick={() => setPage(page + 1)}
               >
-                {uiT('Next', 'अगला')}
+                <ChevronRight size={16} />
               </button>
             </div>
           )}
         </>
+      )}
+    </div>
+  );
+}
+function Metric({ name, value, hint }: { name: string; value: number | string; hint?: string }) {
+  return (
+    <div>
+      <dt>{name}</dt>
+      <dd>{value}</dd>
+      {hint && (
+        <dd>
+          <small>{hint}</small>
+        </dd>
       )}
     </div>
   );

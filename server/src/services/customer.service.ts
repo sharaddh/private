@@ -15,6 +15,8 @@ import type { PaginatedResult } from "../types";
 interface CustomerFilters {
   search?: string;
   phone?: string;
+  hasBalance?: boolean;
+  noVisits?: boolean;
   isAyushman?: boolean;
   startDate?: string;
   endDate?: string;
@@ -45,7 +47,7 @@ interface UpdateCustomerData {
   name?: string;
   mobile?: string;
   email?: string;
-  age?: number;
+  age?: number | null;
   gender?: string;
   alternateMobile?: string;
   address?: string;
@@ -140,6 +142,9 @@ export async function listCustomers(
   if (filters.isAyushman !== undefined) {
     where.isAyushman = filters.isAyushman;
   }
+
+  if (filters.hasBalance) where.pendingAmount = { gt: 0 };
+  if (filters.noVisits) where.totalVisits = 0;
 
   if (filters.search) {
     const s = filters.search.trim();
@@ -253,28 +258,63 @@ export async function updateCustomer(
 }
 
 export async function deleteCustomer(id: string): Promise<void> {
-  const existing = await Customer.findUnique({ where: { id } });
-  if (!existing) {
-    throw new AppError(404, "Customer not found");
-  }
-
+  const branchId = requireBranchId();
+  const where = { branchId, customerId: id };
   await prisma.$transaction(async (tx) => {
+    // Serialize deletes before restoring stock. A concurrent delete must not restock twice.
+    const rows = await tx.$queryRaw<Array<{ _id: string }>>`
+      SELECT "_id" FROM customers WHERE "_id" = ${id} AND "branchId" = ${branchId} FOR UPDATE
+    `;
+    if (!rows.length) throw new AppError(404, "Customer not found");
+
+    // A worker claims a pending event as processing (campaign: queued). Remove unclaimed
+    // work first so it cannot be picked up between checking and deleting the customer.
+    await tx.whatsAppOutbox.deleteMany({ where: { ...where, status: { not: "processing" } } });
+    await tx.whatsAppCampaignRecipient.deleteMany({
+      where: { ...where, status: { not: "queued" } },
+    });
+    if (
+      (await tx.whatsAppOutbox.findFirst({ where, select: { id: true } })) ||
+      (await tx.whatsAppCampaignRecipient.findFirst({ where, select: { id: true } }))
+    ) {
+      throw new AppError(
+        409,
+        "WhatsApp is sending a message for this customer. Try again shortly."
+      );
+    }
+
+    // Reminders also reference bills. The independent phone-level STOP list survives,
+    // and the message log uses ON DELETE SET NULL for both customer and outbox.
+    await tx.whatsAppReminder.deleteMany({ where });
+    await tx.whatsAppConsentAudit.deleteMany({ where });
+    await tx.whatsAppPreference.deleteMany({ where });
+
     // Restore stock for this customer's orders before deleting them, mirroring
     // deleteOrder so inventory isn't permanently lost.
     const orders = await tx.order.findMany({
-      where: { customerId: id },
+      where,
       include: { stockItems: true },
     });
     for (const order of orders) {
       // Cancelled orders already restored their stock when they transitioned.
       // Restoring again here would inflate inventory.
       if (order.status === "Cancelled") continue;
-      await restoreStockForOrder(order as OrderStockRef, tx as any);
+      await restoreStockForOrder(order as OrderStockRef, tx, branchId);
     }
 
-    // Children first, deepest relations first (all RESTRICT, no cascade):
-    // bills -> items/stock items, orders -> stock items, then grandchildren.
-    const bills = await tx.bill.findMany({ where: { customerId: id }, select: { id: true } });
+    const bills = await tx.bill.findMany({
+      where,
+      select: { id: true, status: true, stockItems: true },
+    });
+    for (const bill of bills) {
+      if (bill.status !== "Cancelled" && bill.stockItems.length) {
+        const stockItems = bill.stockItems.map(({ sku, quantity }) => ({
+          sku: sku ?? undefined,
+          quantity,
+        }));
+        await restoreStockForOrder({ stockItems }, tx, branchId);
+      }
+    }
     if (bills.length) {
       const billIds = bills.map((b) => b.id);
       await tx.billItem.deleteMany({ where: { billId: { in: billIds } } });
@@ -284,18 +324,15 @@ export async function deleteCustomer(id: string): Promise<void> {
     const orderIds = orders.map((o) => o.id);
     if (orderIds.length) {
       await tx.orderStockItem.deleteMany({ where: { orderId: { in: orderIds } } });
-      // deliveries reference orderId as SET NULL, but delete them explicitly too
-      await tx.delivery.deleteMany({ where: { orderId: { in: orderIds } } });
     }
 
-    await tx.bill.deleteMany({ where: { customerId: id } });
-    await tx.order.deleteMany({ where: { customerId: id } });
-    await tx.prescription.deleteMany({ where: { customerId: id } });
-    await tx.payment.deleteMany({ where: { customerId: id } });
-    await tx.delivery.deleteMany({ where: { customerId: id } });
-    await tx.visit.deleteMany({ where: { customerId: id } });
-
-    await tx.customer.delete({ where: { id } });
+    await tx.payment.deleteMany({ where });
+    await tx.delivery.deleteMany({ where });
+    await tx.bill.deleteMany({ where });
+    await tx.order.deleteMany({ where });
+    await tx.prescription.deleteMany({ where });
+    await tx.visit.deleteMany({ where });
+    await tx.customer.delete({ where: { id, branchId } });
   });
 }
 
@@ -310,7 +347,7 @@ export async function getCustomerSummary(id: string): Promise<CustomerSummary> {
       Visit.count({ where: { customerId: id } }),
       Order.count({ where: { customerId: id } }),
       Bill.aggregate({
-        where: { customerId: id },
+        where: { customerId: id, status: "Active" },
         _sum: { totalAmount: true },
       }),
       Order.findFirst({ where: { customerId: id }, orderBy: { createdAt: "desc" } }),

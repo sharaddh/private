@@ -78,8 +78,8 @@ function Sender({ data }: { data: WhatsAppStatusPayload }) {
   return (
     <section className="wa-panel px-4 py-4 sm:px-5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <div className="flex min-w-0 flex-1 basis-48 items-center gap-3">
-          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-th-accent/10 text-th-accent">
+        <div className="flex min-w-0 flex-1 basis-36 items-center gap-3">
+          <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-th-accent/10 text-th-accent">
             <MessageCircle size={24} aria-hidden />
           </span>
           <div className="min-w-0">
@@ -99,7 +99,7 @@ function Sender({ data }: { data: WhatsAppStatusPayload }) {
           </span>
         )}
         <span
-          className={`inline-flex shrink-0 items-center gap-2 rounded-sm px-3 py-1 text-sm font-medium ${connected ? 'bg-th-accent/10 text-th-accent' : 'bg-th-warning/10 text-th-warning'}`}
+          className={`inline-flex shrink-0 items-center gap-2 rounded-md px-3 py-1 text-sm font-medium ${connected ? 'bg-th-accent/10 text-th-accent' : 'bg-th-warning/10 text-th-warning'}`}
         >
           <span className="size-2 rounded-full bg-current" />
           {label}
@@ -172,24 +172,28 @@ export default function CommunicationsOverview({
     {
       title: t('Submitted today', 'आज भेजे गए'),
       value: today?.submitted,
+      status: 'submitted_today',
       icon: Send,
       color: 'text-th-secondary',
     },
     {
       title: t('Delivered today', 'आज पहुँचे'),
       value: today?.delivered,
+      status: 'delivered_today',
       icon: CheckCheck,
       color: 'text-th-accent',
     },
     {
       title: t('Failed today', 'आज विफल'),
       value: today?.failed,
+      status: 'failed_today',
       icon: AlertCircle,
       color: today?.failed ? 'text-[var(--wa-error)]' : 'text-th-secondary',
     },
     {
       title: t('In queue', 'कतार में'),
       value: queue?.pending,
+      status: 'queued',
       icon: Clock3,
       color: queue?.pending ? 'text-th-warning' : 'text-th-secondary',
     },
@@ -215,22 +219,22 @@ export default function CommunicationsOverview({
   return (
     <>
       <Sender data={data} />
-      <dl className="wa-panel grid grid-cols-2 overflow-hidden md:grid-cols-4">
-        {metrics.map(({ title, value, icon: Icon, color }, index) => (
-          <div
-            key={title}
-            className={`flex flex-col gap-1 border-th-border p-4 sm:px-5 ${index > 1 ? 'border-t md:border-t-0' : ''} ${index % 2 ? 'border-l' : index ? 'md:border-l' : ''}`}
-          >
-            <dt className="flex items-center gap-2 text-sm text-th-secondary">
-              <Icon className={`shrink-0 ${color}`} size={17} aria-hidden />
+      <div className="wa-metrics">
+        {metrics.map(({ title, value, icon: Icon, color, status }) => (
+          <button key={status} className="wa-panel" onClick={() => onMessages(status)}>
+            <span className="flex items-center gap-2 text-th-secondary">
+              <Icon size={16} className={color} />
               {title}
-            </dt>
-            <dd className="text-2xl font-bold tabular-nums tracking-tight sm:text-3xl">
-              {value?.toLocaleString('en-IN') ?? '—'}
-            </dd>
-          </div>
+            </span>
+            <span className="mt-1 flex justify-between items-center">
+              <strong className="text-2xl tracking-tight tabular-nums">
+                {value?.toLocaleString('en-IN') ?? '—'}
+              </strong>
+              <ArrowRight size={16} className="text-th-secondary" />
+            </span>
+          </button>
         ))}
-      </dl>
+      </div>
       {(paused || !!queue?.failed || (!enabled && data.provider === 'meta' && !!settings)) && (
         <div className="wa-panel flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
           <AlertCircle size={19} className="text-th-warning" />
@@ -267,7 +271,7 @@ export default function CommunicationsOverview({
           )}
         </div>
       )}
-      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(340px,1fr)]">
+      <div className="wa-overview">
         <CommunicationsLogs compact refresh={refresh} onAll={() => onMessages()} />
         <div className="min-w-0 space-y-4">
           <section className="wa-panel px-4 pt-4 sm:px-5">
@@ -327,10 +331,7 @@ export default function CommunicationsOverview({
                   void save(
                     { campaignSendEnabled: value },
                     value
-                      ? t(
-                          'Enable announcements for all branches?',
-                          'सभी शाखाओं में घोषणाएँ चालू करें?'
-                        )
+                      ? t('Enable announcements for all branches?', 'सभी शाखाओं में घोषणाएँ चालू करें?')
                       : undefined
                   )
                 }
@@ -378,10 +379,7 @@ export default function CommunicationsOverview({
             </dl>
             {worker?.windowEnabled && !worker.windowOpen && (
               <p className="text-sm text-th-warning">
-                {t(
-                  'Other updates wait until the next window.',
-                  'अन्य अपडेट अगले समय पर भेजे जाएँगे।'
-                )}
+                {t('Other updates wait until the next window.', 'अन्य अपडेट अगले समय पर भेजे जाएँगे।')}
               </p>
             )}
             <button

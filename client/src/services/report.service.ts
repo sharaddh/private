@@ -1,3 +1,4 @@
+import { shopDay, daysBetween } from '../utils/date';
 import api from '../api';
 import { buildQueryString } from './base';
 import type { Bill, Customer, InventoryItem } from '../types';
@@ -7,6 +8,7 @@ export type Range = { start: string; end: string };
 export const pageSize = 50;
 export function reportRange(index: number, now = new Date()): Range {
   if (index < 0 || index === 5) return { start: '', end: '' };
+  if (index === 6) return { start: shopDay(-1, now), end: shopDay(-1, now) };
   const day = new Date(now.getTime() + 330 * 60000);
   const end = day.toISOString().slice(0, 10);
   if (index === 1) day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
@@ -17,6 +19,7 @@ export function reportRange(index: number, now = new Date()): Range {
 }
 
 export interface Sales {
+  methods?: { mode: string; count: number; amount: number }[];
   totalRevenue: number;
   totalCollection: number;
   outstanding: number;
@@ -25,7 +28,12 @@ export interface Sales {
   totalDiscount: number;
 }
 interface Inventory {
-  overview: { totalItems: number; totalValue: number; lowStockCount: number };
+  overview: {
+    totalQuantity: number;
+    totalItems: number;
+    totalValue: number;
+    lowStockCount: number;
+  };
   lowStockItems: InventoryItem[];
   categoryBreakdown: { _id: string; count: number; totalQuantity: number }[];
 }
@@ -48,12 +56,13 @@ export async function loadReport(
   tab: ReportTab,
   range: Range,
   page: number,
-  limit = pageSize
+  limit = pageSize,
+  search = ''
 ): Promise<ReportData> {
   const dates = { startDate: range.start, endDate: range.end };
   if (tab === 'sales') return { sales: await read('revenue' + buildQueryString(dates)) };
   if (tab === 'inventory') return { inventory: await read('inventory') };
-  const query = buildQueryString({ page, limit, ...(tab === 'pending' ? dates : {}) });
+  const query = buildQueryString({ page, limit, search, ...(tab === 'pending' ? dates : {}) });
   if (tab === 'customers') return { customers: await read('rows/customers' + query) };
   return { pending: await read('rows/pending' + query) };
 }
@@ -62,12 +71,13 @@ export async function loadReport(
 export async function exportRows<K extends 'customers' | 'pending'>(
   tab: K,
   range: Range,
-  total: number
+  total: number,
+  search = ''
 ) {
   const rows: (Customer | Bill)[] = [];
   const branch = localStorage.getItem('currentBranchId');
   for (let page = 1; rows.length < total; page++) {
-    const part = (await loadReport(tab, range, page, 200))[tab];
+    const part = (await loadReport(tab, range, page, 200, search))[tab];
     if (
       !part?.rows.length ||
       part.total !== total ||
@@ -85,4 +95,15 @@ export function csvCell(value: string | number) {
   if (typeof value === 'number') return String(value);
   const text = /^\s*[=+@-]/.test(value) ? "'" + value : value;
   return '"' + text.replace(/"/g, '""') + '"';
+}
+
+export function billAge(createdAt: string, today = shopDay()) {
+  return Math.max(0, daysBetween(shopDay(0, new Date(createdAt)), today));
+}
+export function billProgress(sales: Sales) {
+  const paid = Math.max(0, sales.totalRevenue - sales.outstanding);
+  return {
+    paid,
+    percent: sales.totalRevenue > 0 ? Math.min(100, (paid / sales.totalRevenue) * 100) : null,
+  };
 }

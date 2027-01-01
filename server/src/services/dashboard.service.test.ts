@@ -186,6 +186,12 @@ beforeEach(() => {
         },
       ]);
     }
+    if (text.includes("SELECT tabs.bucket")) {
+      return Promise.resolve([
+        { ...makeOrder({ status: "Ready" }), bucket: "pendingDeliveries" },
+        { ...makeOrder({ id: "draft-1", visitId: "visit-draft" }), bucket: "incompleteOrders" },
+      ]);
+    }
     if (text.includes('FROM "bills"')) {
       return Promise.resolve([
         { _id: "2026-11-23", total: 200, count: 2 },
@@ -324,6 +330,39 @@ describe("getStats — response contract", () => {
 });
 
 describe("getStats — query bounds and projections", () => {
+  it("limits dashboard previews and skips chart queries while keeping branch totals", async () => {
+    vi.mocked(prisma.bill.aggregate).mockResolvedValueOnce({
+      _count: 3,
+      _sum: { pendingAmount: 700 },
+    } as never);
+    const result = await ctx.run({ branchId }, () => getStats("desk"));
+    expect(result.deliveredDueCount).toBe(3);
+    expect(result.deliveredDueAmount).toBe(700);
+    expect(result.pendingAmount).toBe(8500);
+    expect(result.pendingPayments).toBe(17);
+    expect(result.pendingDeliveries[0].status).toBe("Ready");
+    expect(prisma.bill.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          branchId,
+          status: "Active",
+          pendingAmount: { gt: 0 },
+          AND: expect.any(Array),
+        }),
+        take: 5,
+        select: expect.objectContaining({ billNumber: true }),
+      })
+    );
+    expect(prisma.prescription.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { branchId, visitId: { in: ["visit-draft"] } },
+      })
+    );
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(prisma.inventory.groupBy).not.toHaveBeenCalled();
+    expect(prisma.payment.groupBy).not.toHaveBeenCalled();
+  });
+
   it("bounds and projects every row-returning preview list", async () => {
     await runStats();
 

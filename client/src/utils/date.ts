@@ -58,3 +58,41 @@ export function daysBetween(a: string | Date, b: string | Date): number {
   const dateB = new Date(b);
   return Math.floor((dateB.getTime() - dateA.getTime()) / msPerDay);
 }
+
+// Collections are reported by the shop's calendar even on a device outside India.
+const IST_OFFSET_MS = 330 * 60_000;
+const DAY_MS = 86_400_000;
+export function shopDay(offset = 0, now = new Date()): string {
+  return new Date(now.getTime() + IST_OFFSET_MS + offset * DAY_MS).toISOString().slice(0, 10);
+}
+export function formatShopDate(value: string) {
+  return new Date(value).toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+export function formatCollectionTime(value: string): string {
+  const date = new Date(value);
+  if (!value || !Number.isFinite(date.getTime())) return '—';
+  // Backdated receipts store the start of the shop day without a known time.
+  if ((date.getTime() + IST_OFFSET_MS) % DAY_MS === 0) return formatShopDate(value);
+  return date.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+export function validCollectionDay(value: string) {
+  return (
+    !!value &&
+    value <= shopDay() &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value
+  );
+}

@@ -1,3 +1,4 @@
+import { money } from './visit';
 import type { CanonicalPaymentMode } from '../constants/paymentModes';
 
 /**
@@ -26,7 +27,7 @@ export function nonZeroRows(rows: SplitRow[]): SplitRow[] {
 
 /** Sum of the rows. The single figure every downstream total is derived from. */
 export function splitTotal(rows: SplitRow[]): number {
-  return rows.reduce((sum, r) => (Number.isFinite(r.amount) ? sum + r.amount : sum), 0);
+  return money(rows.reduce((sum, r) => (Number.isFinite(r.amount) ? sum + r.amount : sum), 0));
 }
 
 /** The primary tender — what the legacy single-mode field carries. */
@@ -71,7 +72,7 @@ export function allocation(rows: SplitRow[], collectable: number): Allocation {
   const total = splitTotal(rows);
   return {
     total,
-    remaining: Math.max(0, collectable - total),
+    remaining: Math.max(0, money(collectable - total)),
     over: isOverAllocated(rows, collectable),
     split: isSplitActive(rows),
   };

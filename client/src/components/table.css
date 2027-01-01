@@ -1,0 +1,83 @@
+.data-table {
+  container: ledger / inline-size;
+}
+.data-table table {
+  border-collapse: separate;
+  border-spacing: 0 7px;
+  overflow-wrap: anywhere;
+}
+.data-table :is(.table-sort, .cell-label) {
+  display: none;
+}
+@container ledger (width > 780px) {
+  .data-table th {
+    padding: 2px 14px;
+  }
+  .data-table td {
+    padding: 12px 14px;
+    background: var(--bg-surface);
+    border-block: 1px solid var(--border-subtle);
+  }
+  .data-table td:first-child {
+    border-left: 1px solid var(--border-subtle);
+    border-radius: 9px 0 0 9px;
+  }
+  .data-table td:last-child {
+    border-right: 1px solid var(--border-subtle);
+    border-radius: 0 9px 9px 0;
+  }
+  .data-table td:only-child {
+    border-radius: 9px;
+  }
+  .data-table .table-actions {
+    width: 1%;
+  }
+}
+.data-table .table-actions button {
+  flex-shrink: 0;
+}
+@container ledger (max-width: 780px) {
+  .data-table .table-sort {
+    display: block;
+  }
+  .data-table thead {
+    display: none;
+  }
+  .data-table :is(table, tbody) {
+    display: block;
+  }
+  .data-table tbody tr {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 9px;
+    padding: 14px;
+    display: grid;
+    gap: 8px;
+  }
+  .data-table tbody tr + tr {
+    margin-top: 10px;
+  }
+  .data-table tbody tr td {
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+  .data-table td:not(:first-child, .table-actions) {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    text-align: right;
+    gap: 12px;
+  }
+  .data-table td:not(:first-child) .cell-label {
+    display: block;
+    flex-shrink: 0;
+  }
+  .data-table tbody tr .table-actions {
+    display: block;
+    border-top: 1px solid var(--border-subtle);
+    padding-top: 6px;
+    border-radius: 0;
+  }
+}

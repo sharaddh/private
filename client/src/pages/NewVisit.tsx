@@ -22,7 +22,8 @@ import CameraScanner from '../components/CameraScanner';
 import SmartSuggestInput from '../components/smart/SmartSuggestInput';
 import CatalogSelect from '../components/CatalogSelect';
 import { CATALOG_OPTION_HINDI, useFormCatalog } from '../hooks/useFormCatalog';
-import PowerSelect, { type PowerKind } from '../components/smart/PowerSelect';
+import PrescriptionEditor from '../components/PrescriptionEditor';
+import PowerSelect from '../components/smart/PowerSelect';
 import { useCustomerFieldSuggestions } from '../hooks/useCustomerSuggestions';
 import { cleanEyeSet } from '../utils/rx';
 import { todayStr, toDateKey } from '../utils/date';
@@ -48,15 +49,6 @@ const PAYMENT_MODE_LABELS: Record<string, string> = {
   Insurance: 'बीमा',
 };
 const GENDER_OPTIONS = ['Male', 'Female', 'Other'];
-const POWER_FIELD_KIND: Record<string, PowerKind> = {
-  sph: 'sph',
-  cyl: 'cyl',
-  axis: 'axis',
-  prism: 'prism',
-  add: 'add',
-  h: 'prism',
-  v: 'prism',
-};
 const VISIT_TYPES = [
   { value: 'new', label: 'New Glasses' },
   { value: 'frame_change', label: 'Frame Change' },
@@ -69,7 +61,7 @@ const VISIT_TYPES = [
 export default function NewVisit() {
   const toast = useToast();
   const { uiT } = useTranslate();
-  const formCatalog = useFormCatalog();
+  const { catalog: formCatalog } = useFormCatalog();
   const [phoneSearch, setPhoneSearch] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [selectedCustomer, setSelectedCustomer] = useState<any>(null);
@@ -622,9 +614,7 @@ export default function NewVisit() {
                       <div className="font-medium text-th-text">{c.name}</div>
                       <div className="text-xs text-th-secondary">
                         {c.mobile}
-                        {c.lastVisit
-                          ? ` · ${uiT('Last visit:', 'अंतिम विज़िट:')}${c.lastVisit}`
-                          : ''}
+                        {c.lastVisit ? ` · ${uiT('Last visit:', 'अंतिम विज़िट:')}${c.lastVisit}` : ''}
                       </div>
                     </button>
                   ))}
@@ -863,60 +853,11 @@ export default function NewVisit() {
 
               {usePrescription && (
                 <div className="space-y-4">
-                  {(['rightEye', 'leftEye'] as const).map((side) => {
-                    const label =
-                      side === 'rightEye'
-                        ? uiT('Right Eye (R/E)', 'दायाँ आँख (R/E)')
-                        : uiT('Left Eye (L/E)', 'बायाँ आँख (L/E)');
-                    const data = prescription[side];
-                    return (
-                      <div key={side}>
-                        <h4 className="text-sm font-semibold text-th-secondary mb-2">{label}</h4>
-                        <div className="grid grid-cols-3 gap-3">
-                          {(['dv', 'nv', 'pc'] as const).map((type) => {
-                            const typeLabel =
-                              type === 'dv'
-                                ? uiT('Distance Vision', 'दूर दृष्टि')
-                                : type === 'nv'
-                                  ? uiT('Near Vision', 'निकट दृष्टि')
-                                  : uiT('Prism', 'प्रिज़्म');
-                            const fields =
-                              type === 'pc'
-                                ? ['h', 'v', 'add']
-                                : ['sph', 'cyl', 'axis', 'prism', 'add'];
-                            return (
-                              <div key={type} className="border border-th-border rounded-sm p-3">
-                                <p className="text-[15px] font-semibold text-th-muted uppercase mb-1.5">
-                                  {typeLabel}
-                                </p>
-                                <div className="space-y-1">
-                                  {fields.map((f) => (
-                                    <div key={f} className="flex items-center gap-1.5">
-                                      <span className="text-[14px] font-medium text-th-muted w-6 uppercase">
-                                        {f}
-                                      </span>
-                                      <PowerSelect
-                                        kind={POWER_FIELD_KIND[f] ?? 'sph'}
-                                        className="w-full text-xs py-1 px-1.5 rounded-md border border-th-border bg-th-surface"
-                                        value={String((data[type] as any)?.[f] ?? '')}
-                                        onChange={(value) => {
-                                          const copy = { ...prescription };
-                                          if (!copy[side][type]) copy[side][type] = {};
-                                          (copy[side][type] as any)[f] = value;
-                                          setPrescription(copy);
-                                        }}
-                                        ariaLabel={`${typeLabel} ${f}`}
-                                      />
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
+                  <PrescriptionEditor
+                    prism
+                    rx={prescription}
+                    onChange={(side, eye) => setPrescription((p) => ({ ...p, [side]: eye }))}
+                  />
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-th-secondary mb-1">

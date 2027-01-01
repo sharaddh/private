@@ -167,7 +167,7 @@ export default function CommunicationsAutomation() {
         <>
           <section className="space-y-3">
             <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-              <Zap size={16} /> Order and payment updates
+              <Zap size={16} /> Order updates, payments and customer reminders
             </h3>
             <div className="wa-group wa-panel divide-y divide-th-border">
               {triggers
@@ -184,6 +184,11 @@ export default function CommunicationsAutomation() {
                       <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
                         <div>
                           <p className="text-sm font-semibold">{eventLabel(trigger.eventKey)}</p>
+                          {trigger.eventKey.startsWith('CUSTOMER_') && (
+                            <p className="text-xs text-th-secondary">
+                              Manual only. Enables verified languages on customer cards.
+                            </p>
+                          )}
                           {!selectedApproved && (
                             <p className="mt-1 text-sm text-th-warning">
                               {selected ? 'Verify template approval' : 'Select a template'}

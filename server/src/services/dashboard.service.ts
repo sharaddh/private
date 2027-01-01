@@ -1,3 +1,4 @@
+import { deliveredBalance } from "./deliveredBalance";
 import { utcTimestamp } from "../db/utcTimestamp";
 import { prisma, Prisma } from "../db/prisma";
 import { requireBranchId } from "../utils/scope";
@@ -79,6 +80,7 @@ type ScalarStatsRow = {
   monthBillCount: number;
   pendingBillCount: number;
   pendingAmount: number;
+  overdue: number;
   dueToday: number;
   deliveredToday: number;
   paymentCount: number;
@@ -106,6 +108,7 @@ const EMPTY_SCALARS: ScalarStatsRow = {
   monthBillCount: 0,
   pendingBillCount: 0,
   pendingAmount: 0,
+  overdue: 0,
   dueToday: 0,
   deliveredToday: 0,
   paymentCount: 0,
@@ -223,6 +226,7 @@ function scalarStatsRows(
         COUNT(*) FILTER(WHERE created_at BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)})::int AS "todayOrderCount",
         COUNT(*) FILTER(WHERE created_at BETWEEN ${utcTimestamp(weekStart)} AND ${utcTimestamp(weekEnd)})::int AS "weekOrderCount",
         COUNT(*) FILTER(WHERE created_at BETWEEN ${utcTimestamp(monthStart)} AND ${utcTimestamp(monthEnd)})::int AS "monthOrderCount",
+        COUNT(*) FILTER(WHERE status IN ('Draft','Ordered','In Lab','Ready') AND "deliveryDate" < ${utcTimestamp(dayStart)})::int AS "overdue",
         COUNT(*) FILTER(WHERE status='Ready' AND "deliveryDate" BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)})::int AS "dueToday",
         COUNT(*) FILTER(WHERE status='Delivered' AND "actualDeliveryDate" BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)})::int AS "deliveredToday"
       FROM orders WHERE "branchId" = ${branchId}
@@ -314,7 +318,8 @@ type PreviewLists = Record<
 
 // Bound each tab independently before fetching customer details. An order can
 // legitimately appear in more than one tab, including today's and pending.
-async function summaryOrders(branchId: string, dayStart: Date, dayEnd: Date) {
+async function summaryOrders(branchId: string, dayStart: Date, dayEnd: Date, desk = false) {
+  const previewLimit = desk ? 5 : RECENT_PREVIEW_LIMIT;
   const today = Prisma.sql`BETWEEN ${utcTimestamp(dayStart)} AND ${utcTimestamp(dayEnd)}`;
   const list = (
     bucket: keyof PreviewLists,
@@ -326,22 +331,35 @@ async function summaryOrders(branchId: string, dayStart: Date, dayEnd: Date) {
       WHERE "branchId"=${branchId} AND ${where} ORDER BY ${sort}, _id DESC LIMIT ${limit})`;
   const rows = await prisma.$queryRaw<(PreviewOrder & { bucket: keyof PreviewLists })[]>(Prisma.sql`
     SELECT tabs.bucket, o._id AS id, o."customerId", o."visitId", o.status, o."deliveryDate",
-      o.created_at AS "createdAt", o."frameBrand", o."lensBrand", o."lensType", o."lensIndex",
+      o.created_at AS "createdAt", o."frameBrand", o."frameModel", o.coating, o."lensBrand", o."lensType", o."lensIndex",
       o."rightLensStatus", o."leftLensStatus", json_build_object('name', c.name, 'mobile', c.mobile) AS customer
     FROM (
-      ${list("recentOrders", Prisma.sql`created_at ${today}`, RECENT_PREVIEW_LIMIT)}
+      ${list("recentOrders", Prisma.sql`created_at ${today}`, previewLimit)}
       UNION ALL
-      ${list("todayDeliveries", Prisma.sql`status='Ready' AND "deliveryDate" ${today}`, RECENT_PREVIEW_LIMIT, Prisma.sql`"deliveryDate" ASC, created_at DESC`)}
+      ${list("todayDeliveries", Prisma.sql`status='Ready' AND "deliveryDate" ${today}`, previewLimit, Prisma.sql`"deliveryDate" ASC, created_at DESC`)}
       UNION ALL
-      ${list("pendingDeliveries", Prisma.sql`status NOT IN ('Delivered','Cancelled')`, OPERATIONS_PREVIEW_LIMIT)}
+      ${
+        desk
+          ? list(
+              "pendingDeliveries",
+              Prisma.sql`status='Ready'`,
+              previewLimit,
+              Prisma.sql`"deliveryDate" ASC NULLS LAST, created_at DESC`
+            )
+          : list(
+              "pendingDeliveries",
+              Prisma.sql`status NOT IN ('Delivered','Cancelled')`,
+              OPERATIONS_PREVIEW_LIMIT
+            )
+      }
       UNION ALL
-      ${list("todayDeliveredOrders", Prisma.sql`status='Delivered' AND "actualDeliveryDate" ${today}`, DASHBOARD_PREVIEW_LIMIT, Prisma.sql`"actualDeliveryDate" DESC`)}
+      ${list("todayDeliveredOrders", Prisma.sql`status='Delivered' AND "actualDeliveryDate" ${today}`, desk ? 5 : DASHBOARD_PREVIEW_LIMIT, Prisma.sql`"actualDeliveryDate" DESC`)}
       UNION ALL
       ${list("incompleteOrders", Prisma.sql`status='Draft'`, DASHBOARD_PREVIEW_LIMIT)}
     ) tabs JOIN orders o ON o._id=tabs._id
     JOIN customers c ON c._id=o."customerId" AND c."branchId"=${branchId}
     ORDER BY tabs.bucket,
-      CASE WHEN tabs.bucket='todayDeliveries' THEN o."deliveryDate" END ASC,
+      CASE WHEN tabs.bucket='todayDeliveries' OR (${desk} AND tabs.bucket='pendingDeliveries') THEN o."deliveryDate" END ASC,
       CASE WHEN tabs.bucket='todayDeliveredOrders' THEN o."actualDeliveryDate" ELSE o.created_at END DESC, o._id DESC
   `);
   const lists: PreviewLists = {
@@ -402,7 +420,8 @@ async function fullOrders(branchId: string, dayStart: Date, dayEnd: Date) {
   };
 }
 
-export async function getStats(summary = false) {
+export async function getStats(summary: boolean | "desk" = false) {
+  const desk = summary === "desk";
   const branchId = requireBranchId();
   const { start: dayStart, end: dayEnd } = getDayRange();
   const { start: weekStart, end: weekEnd } = getWeekRange();
@@ -416,7 +435,8 @@ export async function getStats(summary = false) {
 
   const [
     scalarRows,
-    pendingBills,
+    bills,
+    balances,
     { recentOrders, todayDeliveries, pendingDeliveries, todayDeliveredOrders, incompleteOrders },
     dailySalesAgg,
     paymentsForModeSplit,
@@ -438,27 +458,56 @@ export async function getStats(summary = false) {
       prevMonthEnd
     ),
     prisma.bill.findMany({
-      where: { branchId, status: "Active", pendingAmount: { gt: 0 } },
-      orderBy: { createdAt: "desc" },
-      take: DASHBOARD_PREVIEW_LIMIT,
+      where: desk
+        ? deliveredBalance(branchId)
+        : { branchId, status: "Active", pendingAmount: { gt: 0 } },
+      orderBy: desk ? [{ pendingAmount: "desc" }, { id: "desc" }] : { createdAt: "desc" },
+      take: desk ? 5 : DASHBOARD_PREVIEW_LIMIT,
       select: {
         id: true,
         pendingAmount: true,
+        ...(desk
+          ? {
+              billNumber: true,
+              order: { select: { actualDeliveryDate: true } },
+              visit: {
+                select: {
+                  orders: {
+                    where: { status: "Delivered", branchId },
+                    orderBy: { actualDeliveryDate: "desc" },
+                    take: 1,
+                    select: { actualDeliveryDate: true },
+                  },
+                },
+              },
+            }
+          : {}),
         customer: { select: { name: true, mobile: true } },
       },
     }),
-    summary ? summaryOrders(branchId, dayStart, dayEnd) : fullOrders(branchId, dayStart, dayEnd),
-    dailySalesRows(branchId, thirtyDaysAgo, dayEnd),
-    paymentModeSplitRows(branchId, monthStart, monthEnd),
+    desk
+      ? prisma.bill.aggregate({
+          where: deliveredBalance(branchId),
+          _count: true,
+          _sum: { pendingAmount: true },
+        })
+      : null,
+    summary
+      ? summaryOrders(branchId, dayStart, dayEnd, desk)
+      : fullOrders(branchId, dayStart, dayEnd),
+    desk ? [] : dailySalesRows(branchId, thirtyDaysAgo, dayEnd),
+    desk ? [] : paymentModeSplitRows(branchId, monthStart, monthEnd),
     prisma.order.groupBy({ by: ["status"], where: { branchId }, _count: true }),
-    weeklyOrderTrendRows(branchId, thirtyDaysAgo, dayEnd),
-    dailyCollectionRows(branchId, thirtyDaysAgo, dayEnd),
-    prisma.inventory.groupBy({
-      by: ["category"],
-      where: { branchId },
-      _count: true,
-    }),
-    paymentModeSplitRows(branchId, dayStart, dayEnd),
+    desk ? [] : weeklyOrderTrendRows(branchId, thirtyDaysAgo, dayEnd),
+    desk ? [] : dailyCollectionRows(branchId, thirtyDaysAgo, dayEnd),
+    desk
+      ? []
+      : prisma.inventory.groupBy({
+          by: ["category"],
+          where: { branchId },
+          _count: true,
+        }),
+    desk ? [] : paymentModeSplitRows(branchId, dayStart, dayEnd),
   ]);
 
   const scalars = scalarRows[0] ?? EMPTY_SCALARS;
@@ -487,7 +536,7 @@ export async function getStats(summary = false) {
 
   const displayedVisitIds = Array.from(
     new Set(
-      [...recentOrders, ...incompleteOrders]
+      (desk ? incompleteOrders : [...recentOrders, ...incompleteOrders])
         .map((order) => order.visitId)
         .filter((visitId): visitId is string => Boolean(visitId))
     )
@@ -571,7 +620,14 @@ export async function getStats(summary = false) {
     recentOrders: recentOrdersWithRx,
     todayDeliveries,
     pendingDeliveries,
-    pendingBills,
+    pendingBills: bills,
+    ...(desk
+      ? {
+          deliveredDueCount: balances?._count ?? 0,
+          deliveredDueAmount: balances?._sum.pendingAmount ?? 0,
+          overdue: scalars.overdue,
+        }
+      : {}),
     incompleteOrders: incompleteOrdersWithRx,
     dailySales: mappedDailySales,
     paymentModeSplit: mapPaymentModeSplit(paymentsForModeSplit),

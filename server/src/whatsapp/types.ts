@@ -2,16 +2,28 @@ export type WhatsAppCategory = "utility" | "marketing";
 export type ConsentStatus = "unknown" | "opted_in" | "opted_out";
 export type ConsentCategory = "transactional" | "marketing";
 
+export const careEvents = [
+  "CUSTOMER_EYE_CHECKUP",
+  "CUSTOMER_PRESCRIPTION_REVIEW",
+  "CUSTOMER_FOLLOW_UP",
+] as const;
+export type CareEvent = (typeof careEvents)[number];
+export function isCareEvent(key: string): key is CareEvent {
+  return careEvents.some((k) => k === key);
+}
 export type WhatsAppEventKey =
+  | CareEvent
   | "ORDER_CREATED"
   | "ORDER_CONFIRMED"
   | "ORDER_PROCESSING"
+  | "ORDER_LENS_EXPIRY"
   | "ORDER_READY"
   | "ORDER_DELIVERED"
   | "ORDER_CANCELLED"
   | "PAYMENT_RECEIVED"
   | "PAYMENT_PARTIALLY_RECEIVED"
   | "PAYMENT_BALANCE_DUE"
+  | "PRESCRIPTION_DOCUMENT"
   | "INVOICE_GENERATED"
   | "MARKETING_CAMPAIGN";
 
@@ -22,7 +34,7 @@ export interface TemplateParameterDefinition {
 
 export interface WhatsAppEventDefinition {
   key: WhatsAppEventKey;
-  entityType: "order" | "payment" | "invoice" | "receipt" | "customer";
+  entityType: "order" | "payment" | "invoice" | "prescription" | "receipt" | "customer";
   category: WhatsAppCategory;
   description: string;
   defaultTemplateName: string;
@@ -32,6 +44,15 @@ export interface WhatsAppEventDefinition {
 }
 
 export const WHATSAPP_EVENTS: WhatsAppEventDefinition[] = [
+  ...careEvents.map((key): WhatsAppEventDefinition => ({
+    key,
+    entityType: "customer",
+    category: "marketing",
+    description: "Manual reminder from a customer card. Requires marketing permission.",
+    defaultTemplateName: "kmj_" + key.slice(9).toLowerCase() + "_reminder",
+    headerType: "none",
+    parameters: [{ key: "customer_name", label: "Customer name" }],
+  })),
   {
     key: "ORDER_CREATED",
     entityType: "order",
@@ -79,6 +100,19 @@ export const WHATSAPP_EVENTS: WhatsAppEventDefinition[] = [
     parameters: [
       { key: "customer_name", label: "Customer name" },
       { key: "order_number", label: "Order number" },
+    ],
+  },
+  {
+    key: "ORDER_LENS_EXPIRY",
+    entityType: "order",
+    category: "utility",
+    description: "Contact lens expiry date for a delivered order.",
+    defaultTemplateName: "kmj_contact_lens_expiry",
+    headerType: "none",
+    parameters: [
+      { key: "customer_name", label: "Customer name" },
+      { key: "order_number", label: "Order number" },
+      { key: "expiry_date", label: "Expiry date" },
     ],
   },
   {
@@ -146,6 +180,18 @@ export const WHATSAPP_EVENTS: WhatsAppEventDefinition[] = [
     ],
   },
   {
+    key: "PRESCRIPTION_DOCUMENT",
+    entityType: "prescription",
+    category: "utility",
+    description: "Send a prescription PDF on request from the customer profile.",
+    defaultTemplateName: "kmj_prescription_document",
+    headerType: "document",
+    parameters: [
+      { key: "customer_name", label: "Customer name" },
+      { key: "visit_date", label: "Prescription date" },
+    ],
+  },
+  {
     key: "INVOICE_GENERATED",
     entityType: "invoice",
     category: "utility",
@@ -182,7 +228,7 @@ export interface WhatsAppTemplateParameterMapping {
 
 export interface NotificationEventInput {
   eventType: WhatsAppEventKey;
-  entityType: "order" | "payment" | "invoice" | "receipt" | "customer";
+  entityType: "order" | "payment" | "invoice" | "prescription" | "receipt" | "customer";
   entityId: string;
   customerId: string;
   branchId: string;

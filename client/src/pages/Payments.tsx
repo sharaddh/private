@@ -1,190 +1,299 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Banknote,
+  Smartphone,
+  CreditCard,
+  Landmark,
+  Shield,
+  Receipt,
+  RefreshCw,
+  Search,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  Wallet,
+  ArrowUpDown,
+} from 'lucide-react';
 import ListError from '../components/ListError';
 import { useScopedList } from '../hooks/useScopedList';
-import React, { useState } from 'react';
-
-import Table from '../components/Table';
-import PageSkeleton from '../components/PageSkeleton';
 import DateRangePicker from '../components/DateRangePicker';
-import ShineCard from '../components/ShineCard';
-import { IndianRupee, Receipt, TrendingUp } from 'lucide-react';
-import { todayStr } from '../utils/date';
+import { visitCurrency as currency } from '../utils/visit';
+import { shopDay, formatShopDate } from '../utils/date';
 import { useTranslate } from '../context/TranslateContext';
-import type { Payment, PaymentMode } from '../types';
+import { useAuth } from '../context/AuthContext';
+import type { Payment } from '../types';
+import { filterPayments, paymentRow, type PaymentSort } from '../utils/paymentList';
+import { CANONICAL_PAYMENT_MODES } from '../constants/paymentModes';
+import './bills.css';
+import './payments.css';
 
+const size = 20;
+const icons: Record<string, typeof Wallet> = {
+  Cash: Banknote,
+  UPI: Smartphone,
+  Card: CreditCard,
+  'Bank Transfer': Landmark,
+  Insurance: Shield,
+};
 export default function Payments() {
+  const { currentBranchId } = useAuth();
+  return <PaymentDirectory key={currentBranchId} />;
+}
+function PaymentDirectory() {
   const { uiT } = useTranslate();
-  const [startDate, setStartDate] = useState<string>(todayStr());
-  const [endDate, setEndDate] = useState<string>(todayStr());
-  const { list, loading, failed, retry } = useScopedList<Payment>('/api/payments', {
-    startDate,
-    endDate,
-  });
-  function customerName(p: Payment): string {
-    if (typeof p.customer === 'object' && p.customer?.name) return p.customer.name;
-    if (typeof p.customerId === 'object' && p.customerId?.name) return p.customerId.name;
-    return '—';
-  }
-
-  function customerMobile(p: Payment): string {
-    if (typeof p.customer === 'object' && p.customer?.mobile) return p.customer.mobile;
-    if (typeof p.customerId === 'object' && p.customerId?.mobile) return p.customerId.mobile;
-    return '';
-  }
-
-  const PAYMENT_MODE_NORMALIZE: Record<string, string> = {
-    नकद: 'Cash',
-    कार्ड: 'Card',
-    बैंक: 'Bank Transfer',
-    बीमा: 'Insurance',
+  const today = shopDay();
+  const [range, setRange] = useState({ startDate: today, endDate: today });
+  const [query, setQuery] = useState('');
+  const [mode, setMode] = useState('');
+  const [sort, setSort] = useState<PaymentSort>('newest');
+  const [page, setPage] = useState(1);
+  const { list, loading, failed, retry } = useScopedList<Payment>('/api/payments', range);
+  const rows = useMemo(() => list.map(paymentRow), [list]);
+  const { matches, total, totals } = useMemo(
+    () => filterPayments(rows, query, mode, sort),
+    [rows, query, mode, sort]
+  );
+  const modes = [...new Set([...CANONICAL_PAYMENT_MODES, ...totals.keys(), mode])].filter(
+    (m) => m && (totals.has(m) || m === mode)
+  );
+  const singleMethod = !mode && modes.length === 1;
+  const pages = Math.max(1, Math.ceil(matches.length / size));
+  const current = Math.min(page, pages);
+  const start = (current - 1) * size;
+  const { startDate, endDate } = range;
+  const dateLabel =
+    startDate === endDate
+      ? startDate === today
+        ? uiT('Today', 'आज')
+        : startDate === shopDay(-1)
+          ? uiT('Yesterday', 'कल')
+          : formatShopDate(startDate)
+      : formatShopDate(startDate) + ' – ' + formatShopDate(endDate);
+  const labels: Record<string, string> = {
+    Cash: uiT('Cash', 'नकद'),
+    Card: uiT('Card', 'कार्ड'),
+    'Bank Transfer': uiT('Bank transfer', 'बैंक ट्रांसफ़र'),
+    Insurance: uiT('Insurance', 'बीमा'),
   };
-
-  const totalAmount: number = list.reduce((s, p) => s + (p.amount || 0), 0);
-  const modeBreakdown: Record<string, number> = list.reduce<Record<string, number>>((acc, p) => {
-    const raw: string = p.paymentMode || 'Cash';
-    const mode: string = PAYMENT_MODE_NORMALIZE[raw] || raw;
-    acc[mode] = (acc[mode] || 0) + (p.amount || 0);
-    return acc;
-  }, {});
-
-  if (failed) return <ListError retry={retry} />;
-  if (loading) return <PageSkeleton page="payments" />;
-
+  function choose(value: string) {
+    setMode(value);
+    setPage(1);
+  }
+  function search(value: string) {
+    setQuery(value);
+    setPage(1);
+  }
+  const sorts = {
+    newest: uiT('Newest first', 'नए पहले'),
+    oldest: uiT('Oldest first', 'पुराने पहले'),
+    highest: uiT('Highest amount', 'अधिक राशि'),
+    lowest: uiT('Lowest amount', 'कम राशि'),
+    customer: uiT('Customer A–Z', 'ग्राहक A–Z'),
+    customerDesc: uiT('Customer Z–A', 'ग्राहक Z–A'),
+    mode: uiT('Method A–Z', 'माध्यम A–Z'),
+    modeDesc: uiT('Method Z–A', 'माध्यम Z–A'),
+    notes: uiT('Notes A–Z', 'नोट्स A–Z'),
+    notesDesc: uiT('Notes Z–A', 'नोट्स Z–A'),
+  };
   return (
-    <div className="page-container max-w-full overflow-hidden">
-      <div className="flex items-center justify-between flex-wrap gap-3 mb-2">
-        <div>
-          <h1 className="page-title">{uiT('Payments', 'भुगतान')}</h1>
-          <p className="page-subtitle">
-            View all payments recorded from visits, orders, and deliveries.
-          </p>
+    <div className="bill-directory space-y-4 pb-6 pt-2 text-th-text">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-auto text-2xl font-bold tracking-tight">{uiT('Payments', 'भुगतान')}</h1>
+        <div className="bill-search bill-control">
+          <Search size={17} className="shrink-0 text-th-secondary" />
+          <input
+            type="search"
+            aria-label={uiT('Search payments', 'भुगतान खोजें')}
+            placeholder={uiT('Name, phone, bill, amount or note', 'नाम, फोन, बिल, राशि या नोट')}
+            className="min-w-0 flex-1 bg-transparent outline-none font-normal"
+            maxLength={100}
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+          {query && (
+            <button aria-label={uiT('Clear search', 'खोज हटाएँ')} onClick={() => search('')}>
+              <X size={17} />
+            </button>
+          )}
         </div>
-      </div>
-
-      <div className="mb-4">
         <DateRangePicker
-          startDate={startDate}
-          endDate={endDate}
-          onChange={(s: string, e: string) => {
-            setStartDate(s);
-            setEndDate(e);
+          label={dateLabel}
+          {...range}
+          onChange={(startDate, endDate) => {
+            setRange({ startDate, endDate });
+            setPage(1);
           }}
-          count={list.length}
-          label="payment"
         />
+        <button
+          className="bill-control"
+          aria-label={uiT('Refresh payments', 'भुगतान रीफ़्रेश करें')}
+          onClick={retry}
+          disabled={loading}
+        >
+          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+        </button>
       </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <ShineCard className="bg-th-surface rounded-lg p-4 flex items-center gap-4 shadow-lg">
-          <div className="w-10 h-10 rounded-sm bg-[#1ed760]/10 flex items-center justify-center flex-shrink-0">
-            <IndianRupee size={20} className="text-[#1ed760]" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-th-secondary uppercase tracking-wide">
-              {uiT('Total', 'कुल')} {uiT('Collected', 'एकत्रित')}
-            </p>
-            <p className="text-xl font-bold text-th-text">₹{totalAmount.toLocaleString('en-IN')}</p>
-          </div>
-        </ShineCard>
-        <ShineCard className="bg-th-surface rounded-lg p-4 flex items-center gap-4 shadow-lg">
-          <div className="w-10 h-10 rounded-sm bg-[#509bf5]/10 flex items-center justify-center flex-shrink-0">
-            <Receipt size={20} className="text-[#509bf5]" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-th-secondary uppercase tracking-wide">
-              Transactions
-            </p>
-            <p className="text-xl font-bold text-th-text">{list.length}</p>
-          </div>
-        </ShineCard>
-        <ShineCard className="bg-th-surface rounded-lg p-4 flex items-center gap-4 shadow-lg">
-          <div className="w-10 h-10 rounded-sm bg-[#af2896]/10 flex items-center justify-center flex-shrink-0">
-            <TrendingUp size={20} className="text-[#af2896]" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-th-secondary uppercase tracking-wide">
-              Mode Breakdown
-            </p>
-            <p className="text-sm font-semibold text-th-text truncate">
-              {Object.entries(modeBreakdown).map(([mode, amt]: [string, number]) => (
-                <span key={mode} className="mr-3">
-                  {mode}: ₹{amt.toLocaleString('en-IN')}
-                </span>
-              ))}
-            </p>
-          </div>
-        </ShineCard>
-      </div>
-
-      <div className="overflow-x-auto">
-        <Table
-          columns={[
-            {
-              key: 'customerId',
-              label: uiT('Customer', 'ग्राहक'),
-              render: (_v: unknown, row: Payment) => (
-                <div className="min-w-0">
-                  <p className="font-medium text-th-text truncate">{customerName(row)}</p>
-                  {customerMobile(row) && (
-                    <p className="text-[15px] text-th-secondary truncate">{customerMobile(row)}</p>
-                  )}
-                </div>
-              ),
-            },
-            {
-              key: 'amount',
-              label: uiT('Amount', 'राशि'),
-              render: (v: number) => (
-                <span className="font-semibold text-[#1ed760]">
-                  ₹{(v || 0).toLocaleString('en-IN')}
-                </span>
-              ),
-            },
-            {
-              key: 'paymentMode',
-              label: uiT('Mode', 'माध्यम'),
-              render: (v: PaymentMode) => {
-                const normalized = PAYMENT_MODE_NORMALIZE[v as string] || v;
-                return (
-                  <span
-                    className={`badge ${
-                      normalized === 'Cash'
-                        ? 'badge-green'
-                        : normalized === 'UPI'
-                          ? 'badge-blue'
-                          : normalized === 'Card'
-                            ? 'badge-purple'
-                            : 'badge-yellow'
-                    }`}
-                  >
-                    {normalized || 'Cash'}
+      {failed ? (
+        <ListError retry={retry} />
+      ) : loading ? (
+        <div role="status" className="text-sm text-th-secondary">
+          {uiT('Loading payments…', 'भुगतान लोड हो रहे हैं…')}
+        </div>
+      ) : (
+        <>
+          <div
+            className="payment-methods"
+            role="group"
+            aria-label={uiT('Filter by payment method', 'भुगतान माध्यम चुनें')}
+          >
+            {(singleMethod ? [''] : ['', ...modes]).map((m) => {
+              const Icon = icons[m] || Wallet;
+              return (
+                <button
+                  key={m}
+                  aria-pressed={mode === m}
+                  onClick={() => choose(mode === m ? '' : m)}
+                >
+                  <span>
+                    <Icon size={16} />
+                    {m
+                      ? labels[m] || m
+                      : singleMethod
+                        ? (labels[modes[0]] || modes[0]) +
+                          ' · ' +
+                          uiT('Total collected', 'कुल प्राप्त')
+                        : uiT('Total collected', 'कुल प्राप्त')}
                   </span>
-                );
-              },
-            },
-            {
-              key: 'paymentDate',
-              label: uiT('Date', 'तारीख'),
-              render: (v: string) =>
-                v
-                  ? new Date(v).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })
-                  : '—',
-            },
-            {
-              key: 'notes',
-              label: uiT('Notes', 'नोट्स'),
-              render: (v: string) => <span className="text-th-secondary">{v || '—'}</span>,
-            },
-          ]}
-          data={list}
-          searchPlaceholder={uiT('Search', 'खोजें') + ' payments...'}
-        />
-      </div>
+                  <strong>
+                    {currency(
+                      m
+                        ? totals.get(m) || 0
+                        : mode
+                          ? [...totals.values()].reduce((s, v) => s + v, 0)
+                          : total
+                    )}
+                  </strong>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="mr-auto text-sm tabular-nums" aria-live="polite">
+              <span className="text-th-secondary">
+                {matches.length} {uiT(matches.length === 1 ? 'payment' : 'payments', 'भुगतान')}
+              </span>
+            </div>
+            {(mode || query) && (
+              <button
+                className="text-sm font-semibold text-th-secondary hover:text-th-text py-2"
+                onClick={() => {
+                  choose('');
+                  search('');
+                }}
+              >
+                {uiT('Clear filters', 'फ़िल्टर हटाएँ')}
+              </button>
+            )}
+            <label className="bill-control">
+              <ArrowUpDown size={15} />
+              <select
+                aria-label={uiT('Sort payments', 'भुगतान क्रम')}
+                value={sort}
+                onChange={(e) => {
+                  setSort(e.target.value as PaymentSort);
+                  setPage(1);
+                }}
+                className="bg-th-surface text-th-text"
+              >
+                {Object.entries(sorts).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {!matches.length ? (
+            <p className="p-6 text-center text-sm text-th-secondary rounded-lg border border-th-border">
+              {mode || query
+                ? uiT('No matching payments', 'कोई मिलान नहीं')
+                : uiT('No payments in this period', 'इस अवधि में कोई भुगतान नहीं')}
+            </p>
+          ) : (
+            <div>
+              {matches
+                .slice(start, start + size)
+                .map(({ payment: p, name, mobile, customerId, bill, mode: m, date }) => {
+                  const Icon = icons[m] || Wallet;
+                  return (
+                    <article key={p._id} className="payment-row">
+                      <div className="payment-person">
+                        {customerId ? (
+                          <Link
+                            className="font-semibold hover:underline"
+                            to={'/customers/' + encodeURIComponent(customerId)}
+                          >
+                            {name}
+                          </Link>
+                        ) : (
+                          name
+                        )}
+                        {mobile && <p className="text-th-secondary text-[13px]">{mobile}</p>}
+                      </div>
+                      <div className="payment-reference">
+                        {p.billId && (
+                          <Link
+                            className="inline-flex gap-1.5 items-center font-medium hover:underline"
+                            to={'/bills?' + new URLSearchParams({ billId: p.billId, customerId })}
+                          >
+                            <Receipt size={15} className="text-th-secondary shrink-0" />
+                            {bill || uiT('Open bill', 'बिल खोलें')}
+                          </Link>
+                        )}
+                        <time
+                          className="block text-th-secondary text-[13px]"
+                          dateTime={p.paymentDate}
+                        >
+                          {date}
+                        </time>
+                      </div>
+                      <span className="payment-mode">
+                        <Icon size={16} className="shrink-0 text-th-secondary" />
+                        {labels[m] || m}
+                      </span>
+                      <strong className="payment-amount text-base">{currency(p.amount)}</strong>
+                      {p.notes?.trim() && (
+                        <p className="payment-notes text-th-secondary text-[13px]">{p.notes}</p>
+                      )}
+                    </article>
+                  );
+                })}
+            </div>
+          )}
+          {pages > 1 && (
+            <div className="flex gap-3 items-center justify-center text-sm">
+              <button
+                className="bill-control"
+                aria-label={uiT('Previous page', 'पिछला पृष्ठ')}
+                disabled={current === 1}
+                onClick={() => setPage(current - 1)}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              {current} / {pages}
+              <button
+                className="bill-control"
+                aria-label={uiT('Next page', 'अगला पृष्ठ')}
+                disabled={current === pages}
+                onClick={() => setPage(current + 1)}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -14,6 +14,17 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const dialog = ref.current;
+    if (!open || !dialog) return;
+    const previous = document.activeElement;
+    if (!dialog.contains(previous)) dialog.querySelector('button')?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected)
+        previous.focus({ preventScroll: true });
+    };
+  }, [open]);
+
+  useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
@@ -24,6 +35,22 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      if (e.key !== 'Tab' || !ref.current) return;
+      const targets = Array.from(
+        ref.current.querySelectorAll<HTMLElement>(
+          'button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], summary, [tabindex="0"]'
+        )
+      ).filter((el) => el.tabIndex >= 0 && el.getClientRects().length);
+      const first = targets[0],
+        last = targets[targets.length - 1];
+      if (!first) return;
+      if (
+        !ref.current.contains(document.activeElement) ||
+        document.activeElement === (e.shiftKey ? first : last)
+      ) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
     };
     if (open) document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
@@ -42,6 +69,9 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-fade-in">
       <div
         ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className={`bg-th-surface rounded-[8px] w-full ${sizeClasses[size]} max-h-[90vh] flex flex-col`}
         style={{ boxShadow: 'var(--shadow-elevated)' }}
       >
@@ -51,7 +81,7 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="p-1.5 hover:bg-th-elevated rounded-[9999px] text-th-secondary hover:text-th-text transition-colors"
+            className="p-1.5 hover:bg-th-elevated rounded-md text-th-secondary hover:text-th-text transition-colors"
           >
             <X size={18} />
           </button>

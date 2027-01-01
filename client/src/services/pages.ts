@@ -6,6 +6,7 @@ type Filters =
   | { customerId: string }
   | {
       status: string;
+      view?: 'delivery';
       customerId?: string;
       dateField?: string;
       startDate?: string;

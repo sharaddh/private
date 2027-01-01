@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { ArrowLeft, Phone, User, Loader2 } from 'lucide-react';
+import { ArrowLeft, ReceiptIndianRupee, Phone, User, Loader2 } from 'lucide-react';
 import { useTranslate } from '../../context/TranslateContext';
 
 interface Customer {
@@ -8,6 +8,7 @@ interface Customer {
 }
 
 interface Props {
+  children?: React.ReactNode;
   customer: Customer;
   id: string;
   navigate: (path: string) => void;
@@ -16,7 +17,15 @@ interface Props {
   saving: boolean;
 }
 
-export default function PageHeader({ customer, id, navigate, visitType, loading, saving }: Props) {
+export default function PageHeader({
+  children,
+  customer,
+  id,
+  navigate,
+  visitType,
+  loading,
+  saving,
+}: Props) {
   const { uiT } = useTranslate();
 
   const VISIT_TYPE_LABELS: Record<string, string> = {
@@ -26,34 +35,54 @@ export default function PageHeader({ customer, id, navigate, visitType, loading,
     contact_lens: uiT('Contact Lens', 'कॉन्टैक्ट लेंस'),
     service: uiT('Service', 'सेवा'),
     other: uiT('Other', 'अन्य'),
-    direct_sell: uiT('Direct Sell', 'डायरेक्ट बिक्री'),
+    direct_sell: uiT('Direct Sell', 'सीधी बिक्री'),
   };
 
+  const direct = visitType === 'direct_sell';
   return (
-    <header className="sticky rounded-xl top-0 z-40 backdrop-blur-xl bg-th-surface/90 border-b border-th-border shadow-sm">
-      <div className="h-20 px-5  flex items-center justify-between">
+    <header className="sticky rounded-lg top-0 z-40 bg-th-surface border border-th-border">
+      <div className="h-16 px-2 sm:px-4  flex items-center justify-between">
         {/* Left */}
 
-        <div className="flex items-center gap-4 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <motion.button
             whileTap={{ scale: 0.95 }}
             onClick={() => navigate(`/customers/${id}`)}
-            aria-label="Back to customer"
-            className="h-11 w-11 rounded-lg text-th-text flex items-center justify-center transition hover:bg-th-elevated"
+            disabled={saving}
+            aria-label={
+              id ? uiT('Back to customer', 'ग्राहक पर वापस') : uiT('Back to search', 'खोज पर वापस')
+            }
+            className="h-11 w-11 shrink-0 rounded-lg text-th-text flex items-center justify-center transition hover:bg-th-elevated"
           >
             <ArrowLeft size={18} />
           </motion.button>
 
-          <div className="h-12 w-12 rounded-lg bg-[#1ed760] text-black flex items-center justify-center font-bold text-lg">
-            {customer.name ? customer.name.charAt(0).toUpperCase() : <User size={20} />}
+          <div
+            className={
+              'h-10 w-10 shrink-0 rounded-lg flex items-center justify-center font-bold text-lg ' +
+              (direct
+                ? 'bg-[#fff1da] text-[#88400d] dark:bg-[#36291e] dark:text-[#ffca89]'
+                : 'bg-[#1ed760] text-black')
+            }
+          >
+            {direct ? (
+              <ReceiptIndianRupee size={21} />
+            ) : customer.name ? (
+              customer.name.charAt(0).toUpperCase()
+            ) : (
+              <User size={20} />
+            )}
           </div>
 
           <div className="min-w-0">
-            <h1 className="text-lg font-semibold text-th-text truncate">
-              {customer.name || uiT('Loading...', 'लोड हो रहा है...')}
+            <h1 className="text-lg font-bold text-th-text truncate">
+              {direct
+                ? VISIT_TYPE_LABELS.direct_sell
+                : customer.name || uiT('Loading...', 'लोड हो रहा है...')}
             </h1>
 
-            <div className="flex items-center gap-3 mt-1 text-sm text-th-secondary">
+            <div className="flex items-center gap-3 text-xs text-th-secondary">
+              {direct && customer.name}
               {customer.mobile && (
                 <span className="flex items-center gap-1">
                   <Phone size={14} />
@@ -68,8 +97,9 @@ export default function PageHeader({ customer, id, navigate, visitType, loading,
         {/* Right */}
 
         <div className="flex items-center gap-3">
-          {!loading && (
-            <span className="hidden md:flex items-center rounded-lg px-4 py-2 text-sm font-bold bg-[#1ed760]/10 text-th-accent shadow-[0_0_0_1px_#1ed760]">
+          {children}
+          {!loading && !direct && (
+            <span className="hidden md:flex items-center rounded-md px-3 py-2 text-sm font-semibold bg-th-elevated text-th-text">
               {VISIT_TYPE_LABELS[visitType]}
             </span>
           )}

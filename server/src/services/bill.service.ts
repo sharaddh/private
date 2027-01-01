@@ -1,3 +1,5 @@
+import { deliveredBalance } from "./deliveredBalance";
+import { money, reduction, type Discount } from "./visitPricing";
 import { prisma } from "../db/prisma";
 import { Prisma } from "@prisma/client";
 import { paginateFind, prismaDateRange, parseDateRange } from "../utils/pagination";
@@ -17,6 +19,7 @@ interface BillItemInput {
 }
 
 interface CreateBillData {
+  pickupDiscount?: Discount;
   orderId?: string;
   customerId: string;
   visitId?: string;
@@ -30,6 +33,7 @@ interface CreateBillData {
 }
 
 interface UpdateBillData {
+  pickupOffer?: Discount & { updatedAt: string };
   items?: BillItemInput[];
   discount?: number;
   tax?: number;
@@ -41,6 +45,10 @@ interface UpdateBillData {
 }
 
 interface BillFilters {
+  billId?: string;
+  search?: string;
+  payment?: string;
+  sort?: string;
   customerId?: string;
   startDate?: string;
   endDate?: string;
@@ -208,6 +216,9 @@ export async function createBill(
     advancePaid
   );
 
+  const pickupDetails = data.pickupDiscount ? reduction(subtotal, data.pickupDiscount) : 0;
+  if (data.pickupDiscount && (!data.orderId || pickupDetails !== discount || ayushmanAppliedFlag))
+    throw new AppError(400, "Check pickup discount");
   let bill: any = null;
   for (let attempt = 0; attempt < MAX_BILL_NUMBER_ATTEMPTS; attempt++) {
     try {
@@ -234,6 +245,13 @@ export async function createBill(
         const created = await tx.bill.create({
           data: {
             billNumber,
+            ...(pickupDetails
+              ? {
+                  discountDetails: [
+                    { scope: "pickup", ...data.pickupDiscount, amount: pickupDetails },
+                  ],
+                }
+              : {}),
             customerId,
             visitId: resolvedVisitId,
             orderId: data.orderId,
@@ -322,7 +340,22 @@ export async function updateBill(billId: string, updates: UpdateBillData): Promi
           unitPrice: it.unitPrice,
         })
       );
-    const discount = updates.discount !== undefined ? updates.discount : existing.discount;
+    const offer = updates.pickupOffer;
+    let discount = updates.discount !== undefined ? updates.discount : existing.discount;
+    const history = Array.isArray(existing.discountDetails) ? existing.discountDetails : [];
+    if (offer) {
+      if (
+        existing.status !== "Active" ||
+        existing.updatedAt.toISOString() !== offer.updatedAt ||
+        Object.keys(updates).length !== 1
+      )
+        throw new AppError(409, "Bill changed. Reload before applying discount.");
+      const amount = reduction(existing.pendingAmount, offer);
+      if (!amount) throw new AppError(400, "Enter a positive discount");
+      if (!history.length && discount) history.push({ scope: "visit", amount: discount });
+      history.push({ scope: "pickup", mode: offer.mode, value: offer.value, amount });
+      discount = money(discount + amount);
+    }
     const tax = updates.tax !== undefined ? updates.tax : existing.tax;
     const advancePaid =
       updates.advancePaid !== undefined ? updates.advancePaid : existing.advancePaid;
@@ -334,6 +367,8 @@ export async function updateBill(billId: string, updates: UpdateBillData): Promi
       advancePaid
     );
 
+    if (discount < 0 || totalAmount < advancePaid - 0.001)
+      throw new AppError(400, "Discount exceeds remaining balance");
     const newStatus = updates.status || existing.status;
 
     if (updates.items) {
@@ -353,14 +388,19 @@ export async function updateBill(billId: string, updates: UpdateBillData): Promi
     // cancel and reactivation cannot both win, so stock is restored/decremented
     // exactly once for the request that actually changed the status.
     const claimed = await tx.bill.updateMany({
-      where: { id: billId, branchId, status: oldStatus },
+      where: { id: billId, branchId, status: oldStatus, updatedAt: existing.updatedAt },
       data: {
         discount,
+        ...(offer
+          ? { discountDetails: history }
+          : discount !== existing.discount
+            ? { discountDetails: Prisma.DbNull }
+            : {}),
         tax,
         advancePaid,
         subtotal,
-        totalAmount,
-        pendingAmount,
+        totalAmount: money(totalAmount),
+        pendingAmount: money(pendingAmount),
         status: newStatus,
       } as any,
     });
@@ -381,8 +421,8 @@ export async function updateBill(billId: string, updates: UpdateBillData): Promi
     const pendingDiff = pendingAmount - oldPending;
 
     const customerData: Record<string, unknown> = {};
-    if (Math.abs(totalDiff) > 0.01) customerData.totalSpent = { increment: totalDiff };
-    if (Math.abs(pendingDiff) > 0.01) customerData.pendingAmount = { increment: pendingDiff };
+    if (Math.abs(totalDiff) >= 0.005) customerData.totalSpent = { increment: totalDiff };
+    if (Math.abs(pendingDiff) >= 0.005) customerData.pendingAmount = { increment: pendingDiff };
 
     if (Object.keys(customerData).length > 0) {
       await tx.customer.update({ where: { id: existing.customerId }, data: customerData });
@@ -415,13 +455,14 @@ export async function collectBillPayment(
   billId: string,
   amount: number,
   paymentMode: string,
-  splits?: unknown
+  splits?: unknown,
+  collectionDate?: string
 ): Promise<{ payment: unknown; bill: unknown; payments?: unknown[] }> {
   const receipt = await prisma.$transaction((tx) =>
     collectInTransaction(
       tx,
       { billId },
-      { collectPayment: amount, paymentMode, splits },
+      { collectPayment: amount, paymentMode, splits, collectionDate },
       "Payment collected"
     )
   );
@@ -489,6 +530,42 @@ export async function listBills(filters: BillFilters): Promise<PaginatedResult<B
     where.customerId = filters.customerId;
   }
 
+  if (filters.billId) where.id = filters.billId;
+  if (filters.payment === "delivered-due")
+    Object.assign(where, deliveredBalance(requireBranchId()));
+  if (filters.payment === "cancelled") where.status = "Cancelled";
+  if (filters.payment === "paid" || filters.payment === "due") {
+    where.status = "Active";
+    where.pendingAmount = filters.payment === "paid" ? { lte: 0 } : { gt: 0 };
+  }
+  const query = filters.search?.trim().slice(0, 100);
+  if (query) {
+    const contains = (value: string) => ({
+      contains: value.replace(/[\\%_]/g, "\\$&"),
+      mode: "insensitive",
+    });
+    const digits = query.replace(/\D/g, "");
+    const phone = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+    where.OR = [
+      { billNumber: contains(query) },
+      { customer: { name: contains(query) } },
+      { customer: { customerId: contains(query) } },
+      ...(phone && /^[+()\d\s-]+$/.test(query) ? [{ customer: { mobile: contains(phone) } }] : []),
+    ];
+  }
+  const sorts: Record<string, Prisma.BillOrderByWithRelationInput> = {
+    oldest: { createdAt: "asc" },
+    total: { totalAmount: "desc" },
+    due: { pendingAmount: "desc" },
+    subtotal: { subtotal: "desc" },
+    name: { customer: { name: "asc" } },
+    number: { billNumber: "asc" },
+  };
+  const sort =
+    filters.sort && Object.prototype.hasOwnProperty.call(sorts, filters.sort)
+      ? sorts[filters.sort]
+      : { createdAt: "desc" as const };
+
   const { start, end } = parseDateRange({
     startDate: filters.startDate,
     endDate: filters.endDate,
@@ -499,9 +576,22 @@ export async function listBills(filters: BillFilters): Promise<PaginatedResult<B
   }
 
   return paginateFind(
-    (args) => prisma.bill.findMany({ ...args, include: billInclude }),
+    (args) =>
+      prisma.bill.findMany({
+        ...args,
+        include: filters.customerId
+          ? {
+              ...billInclude,
+              payments: {
+                where: { branchId: requireBranchId(), customerId: filters.customerId },
+                select: { id: true, amount: true, paymentMode: true, paymentDate: true },
+                orderBy: { paymentDate: "desc" },
+              },
+            }
+          : billInclude,
+      }),
     (w) => prisma.bill.count({ where: w }),
     { page: filters.page, limit: filters.limit, cursor: filters.cursor },
-    { where, orderBy: [{ createdAt: "desc" }, { id: "desc" }] }
+    { where, orderBy: [sort, { id: "desc" }] }
   ) as unknown as Promise<PaginatedResult<BillResult>>;
 }

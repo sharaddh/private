@@ -3,9 +3,6 @@ import {
   SkeletonCard,
   SkeletonTable,
   SkeletonStats,
-  SkeletonList,
-  SkeletonChart,
-  SkeletonDonut,
   SkeletonForm,
   SkeletonHeader,
   SkeletonFilterPills,
@@ -17,119 +14,19 @@ export default function PageSkeleton({ page }: { page: string }) {
   switch (page) {
     case 'dashboard':
       return (
-        <div className="bg-th-base min-h-screen space-y-6 px-4 py-6">
-          <div className="flex items-center justify-between">
-            <div className="space-y-2">
-              <Skeleton className="h-7 w-56" delay={0} />
-              <Skeleton className="h-4 w-48" delay={60} />
-            </div>
-            <div className="flex gap-2">
-              <Skeleton className="h-10 w-28 rounded-lg" delay={80} />
-              <Skeleton className="h-10 w-20 rounded-lg" delay={120} />
-            </div>
-          </div>
-          <div className="bg-th-surface rounded-xl p-5 md:p-6 shadow-lg border border-th-border animate-skeleton-stagger">
-            <div className="flex items-center gap-6 flex-wrap">
-              <div className="space-y-1.5">
-                <Skeleton className="h-3 w-24" delay={0} />
-                <Skeleton className="h-6 w-20" delay={30} />
-              </div>
-              <div className="w-px h-8 bg-th-border hidden sm:block" />
-              <div className="space-y-1.5">
-                <Skeleton className="h-3 w-24" delay={60} />
-                <Skeleton className="h-6 w-20" delay={90} />
-              </div>
-              <div className="w-px h-8 bg-th-border hidden sm:block" />
-              <div className="space-y-1.5">
-                <Skeleton className="h-3 w-20" delay={120} />
-                <Skeleton className="h-6 w-12" delay={150} />
-              </div>
-              <div className="w-px h-8 bg-th-border hidden sm:block" />
-              <div className="space-y-1.5">
-                <Skeleton className="h-3 w-20" delay={180} />
-                <Skeleton className="h-6 w-12" delay={210} />
-              </div>
-              <div className="ml-auto">
-                <Skeleton className="h-4 w-28" delay={240} />
-              </div>
-            </div>
-          </div>
-          <div>
-            <Skeleton className="h-4 w-28 mb-3" delay={200} />
-            <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-2">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="bg-th-surface rounded-lg p-3 flex flex-col items-center gap-2 animate-skeleton-stagger"
-                  style={{ animationDelay: `${250 + i * 30}ms` }}
-                >
-                  <Skeleton className="w-10 h-10 rounded-xl" delay={250 + i * 30} />
-                  <Skeleton className="h-3 w-14" delay={280 + i * 30} />
-                  <Skeleton className="h-2 w-20" delay={310 + i * 30} />
-                </div>
-              ))}
-            </div>
-          </div>
-          <div>
-            <Skeleton className="h-4 w-28 mb-3" delay={500} />
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-3">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="bg-th-surface rounded-lg p-4 animate-skeleton-stagger"
-                  style={{ animationDelay: `${520 + i * 50}ms` }}
-                >
-                  <div className="flex items-center gap-3 mb-2">
-                    <Skeleton className="w-9 h-9 rounded-lg shrink-0" delay={520 + i * 50} />
-                    <div className="flex-1 space-y-1.5">
-                      <Skeleton className="h-3 w-16" delay={550 + i * 50} />
-                      <Skeleton className="h-5 w-12" delay={580 + i * 50} />
-                    </div>
-                  </div>
-                  <Skeleton className="h-3 w-20" delay={610 + i * 50} />
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-            <div className="lg:col-span-3">
-              <SkeletonChart />
-            </div>
-            <div className="lg:col-span-2">
-              <SkeletonDonut />
-            </div>
-          </div>
-          <div>
-            <Skeleton className="h-4 w-28 mb-3" delay={900} />
-            <div className="bg-th-surface rounded-lg p-4 space-y-3">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="flex items-center gap-3 animate-skeleton-stagger"
-                  style={{ animationDelay: `${920 + i * 60}ms` }}
-                >
-                  <Skeleton className="w-8 h-8 rounded-lg shrink-0" delay={920 + i * 60} />
-                  <Skeleton className="h-4 flex-1" delay={950 + i * 60} />
-                  <Skeleton className="h-4 w-16 shrink-0" delay={980 + i * 60} />
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <div
-                key={i}
-                className="bg-th-surface rounded-lg p-4 animate-skeleton-stagger"
-                style={{ animationDelay: `${1100 + i * 80}ms` }}
-              >
-                <Skeleton className="h-4 w-28 mb-3" delay={1100 + i * 80} />
-                <SkeletonList items={3} />
-              </div>
+        <div className="py-4 space-y-4">
+          <Skeleton className="h-12 w-full" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[0, 1, 2, 3].map((n) => (
+              <Skeleton key={n} delay={n * 40} className="h-24 rounded-lg" />
             ))}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Skeleton className="h-64 rounded-lg" />
+            <Skeleton className="h-64 rounded-lg" />
           </div>
         </div>
       );
-
     case 'orders':
       return (
         <div className="space-y-6">

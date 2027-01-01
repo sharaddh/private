@@ -15,7 +15,8 @@ class BillService extends ApiService {
   }
 
   async listFiltered(
-    params: PaginationParams & DateRangeParams & { status?: string }
+    params: PaginationParams &
+      DateRangeParams & { status?: string; payment?: string; billId?: string; customerId?: string }
   ): Promise<ApiResponse<PaginatedResponse<Bill>>> {
     const qs = buildQueryString(params);
     return api.get<PaginatedResponse<Bill>>(`${this.basePath}${qs}`);
@@ -27,6 +28,7 @@ class BillService extends ApiService {
     orderId?: string;
     items: BillItem[];
     discount?: number;
+    pickupDiscount?: import('../utils/visit').Offer;
     tax?: number;
     advancePaid?: number;
     notes?: string;

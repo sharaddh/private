@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCheck,
+  Check,
+  X,
   ChevronRight,
   CircleAlert,
   Clock3,
@@ -9,12 +11,17 @@ import {
   RefreshCw,
   Search,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import Modal from '../Modal';
 import { useTranslate } from '../../context/TranslateContext';
 import { communicationsService, type MessageLogEntry } from '../../services/communications.service';
 import { eventLabel } from './eventLabel';
 
 const statuses: Record<string, string> = {
+  queued: 'In queue',
+  submitted_today: 'Submitted today',
+  delivered_today: 'Delivered today',
+  failed_today: 'Failed today',
   submitted: 'Submitted',
   sent: 'Sent',
   delivered: 'Delivered',
@@ -50,19 +57,25 @@ function messageTitle(log: MessageLogEntry) {
   if (log.campaign?.name) return log.campaign.name;
   if (log.outbox?.eventType) return eventLabel(log.outbox.eventType);
   if (log.status === 'received') return 'Incoming message';
-  return log.templateName?.replace(/_/g, ' ') || log.contentPreview || 'WhatsApp message';
+  const title = log.templateName?.replace(/^kmj_/i, '').replace(/_/g, ' ');
+  return title
+    ? title.charAt(0).toUpperCase() + title.slice(1)
+    : log.contentPreview || 'WhatsApp message';
 }
 function Status({ value }: { value: string }) {
   const delivered = ['sent', 'delivered', 'read'].includes(value);
   const warning = ['skipped', 'retryable', 'submission_unknown'].includes(value);
   const failed = value === 'failed';
-  const Icon = delivered
-    ? CheckCheck
-    : warning || failed
-      ? CircleAlert
-      : value === 'received'
-        ? Inbox
-        : Clock3;
+  const Icon =
+    value === 'sent'
+      ? Check
+      : delivered
+        ? CheckCheck
+        : warning || failed
+          ? CircleAlert
+          : value === 'received'
+            ? Inbox
+            : Clock3;
   const tone = delivered
     ? 'bg-th-accent/10 text-th-accent'
     : warning
@@ -72,15 +85,21 @@ function Status({ value }: { value: string }) {
         : 'bg-th-elevated text-th-secondary';
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-semibold ${tone}`}
+      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold ${tone}`}
     >
       <Icon size={14} aria-hidden />
-      {statuses[value] || value.replace(/_/g, ' ')}
+      {value === 'pending'
+        ? 'Queued'
+        : value === 'processing'
+          ? 'Processing'
+          : statuses[value] || value.replace(/_/g, ' ')}
     </span>
   );
 }
 
 function MessageDetail({ message }: { message: MessageLogEntry }) {
+  const [openedAt] = useState(Date.now);
+  const { uiT: t } = useTranslate();
   const incoming = message.status === 'received';
   const skipped = message.status === 'skipped';
   const steps = [
@@ -99,7 +118,18 @@ function MessageDetail({ message }: { message: MessageLogEntry }) {
     <div className="space-y-5 text-sm [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="font-semibold text-base">{message.customer?.name || 'Unknown customer'}</p>
+          <p className="font-semibold text-base">
+            {message.customer?.id ? (
+              <Link
+                className="hover:underline"
+                to={'/customers/' + encodeURIComponent(message.customer.id)}
+              >
+                {message.customer.name}
+              </Link>
+            ) : (
+              message.customer?.name || 'Unknown customer'
+            )}
+          </p>
           <p className="text-th-secondary">
             {message.phoneMasked}
             {message.customer?.customerId && ' · ' + message.customer.customerId}
@@ -122,6 +152,23 @@ function MessageDetail({ message }: { message: MessageLogEntry }) {
           <p className="mt-1 capitalize text-th-secondary">{message.category}</p>
         )}
       </div>
+      {['pending', 'processing'].includes(message.status) && (
+        <div className="space-y-1">
+          <p>
+            {t('Attempts', 'प्रयास')} · {message.outbox?.attempts ?? 0}
+          </p>
+          {message.status === 'pending' && message.outbox?.availableAt && (
+            <p>
+              {new Date(message.outbox.availableAt).getTime() > openedAt
+                ? t('Eligible from', 'भेजने का समय') +
+                  ' ' +
+                  formatDate(message.outbox.availableAt, true) +
+                  ' IST'
+                : t('Waiting to be processed', 'प्रक्रिया की प्रतीक्षा में')}
+            </p>
+          )}
+        </div>
+      )}
       {(message.errorMessageSafe || message.errorCode || skipped) && (
         <div className="rounded-xl border border-th-warning/30 bg-th-warning/5 p-4">
           <p className="font-semibold text-th-warning">
@@ -175,7 +222,9 @@ export default function CommunicationsLogs({
 }: Props) {
   const { uiT: t } = useTranslate();
   const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(1);
+  const [checkedAt, setCheckedAt] = useState(0);
   const [logs, setLogs] = useState<MessageLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -184,11 +233,13 @@ export default function CommunicationsLogs({
   const [selected, setSelected] = useState('');
   const [detail, setDetail] = useState<MessageLogEntry | null>(null);
   const [detailFailed, setDetailFailed] = useState(false);
-  const sequence = useRef(0);
+  const sequence = useRef({ version: 0 });
   const detailSequence = useRef(0);
   const filter = Object.prototype.hasOwnProperty.call(statuses, status) ? status : '';
+  const queryKey = JSON.stringify([filter, applied, page, compact]);
+  const [loadedKey, setLoadedKey] = useState('');
   const load = useCallback(async () => {
-    const req = ++sequence.current;
+    const req = ++sequence.current.version;
     setLoading(true);
     setError(false);
     try {
@@ -200,22 +251,45 @@ export default function CommunicationsLogs({
         sort: 'createdAt',
         order: 'desc',
       });
-      if (req !== sequence.current) return;
+      if (req !== sequence.current.version) return;
       if (!res.success || !res.data) throw new Error();
-      setPages(Math.max(1, res.pages ?? 1));
+      const last = Math.max(1, res.pages ?? 1);
+      if (page > last) {
+        setPage(last);
+        return;
+      }
+      setTotal(res.total ?? res.data.length);
+      setPages(last);
+      setCheckedAt(Date.now());
       setLogs(res.data);
     } catch {
-      if (req === sequence.current) setError(true);
+      if (req === sequence.current.version) setError(true);
     } finally {
-      if (req === sequence.current) setLoading(false);
+      if (req === sequence.current.version) {
+        setLoadedKey(queryKey);
+        setLoading(false);
+      }
     }
-  }, [filter, applied, page, compact]);
+  }, [filter, applied, page, compact, queryKey]);
   useEffect(() => {
+    const requests = sequence.current;
     const timer = setTimeout(() => void load(), 0);
-    return () => {
+    return function invalidateRequest() {
       clearTimeout(timer);
+      requests.version++;
     };
   }, [load, refresh]);
+  useEffect(() => {
+    if (search.trim() === applied) return;
+    const timer = setTimeout(
+      () => {
+        setPage(1);
+        setApplied(search.trim());
+      },
+      search ? 280 : 0
+    );
+    return () => clearTimeout(timer);
+  }, [search, applied]);
   function applySearch() {
     const term = search.trim();
     if (page === 1 && term === applied) void load();
@@ -238,12 +312,16 @@ export default function CommunicationsLogs({
       if (req === detailSequence.current) setDetailFailed(true);
     }
   }
-  const filtered = !!filter || !!applied;
+  const filtered = !!filter || !!search;
+  const busy = loadedKey !== queryKey || loading || search.trim() !== applied;
   return (
-    <section className="wa-panel overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+    <section className={compact ? 'wa-panel wa-history wa-compact' : 'wa-history'}>
+      <div className="wa-history-head">
         <h2 className="text-base font-semibold">
           {compact ? t('Recent messages', 'हाल के संदेश') : t('Message history', 'संदेश का इतिहास')}
+          {!compact && !busy && !error && (
+            <span className="ml-2 font-medium text-th-secondary">{total}</span>
+          )}
         </h2>
         {compact ? (
           <button
@@ -254,7 +332,7 @@ export default function CommunicationsLogs({
             <ArrowRight size={16} />
           </button>
         ) : (
-          <button className="btn-ghost btn-sm" onClick={() => void load()} disabled={loading}>
+          <button className="btn-secondary btn-sm" onClick={() => void load()} disabled={busy}>
             <RefreshCw size={16} className={loading ? 'motion-safe:animate-spin' : ''} />
             {t('Refresh', 'रीफ़्रेश')}
           </button>
@@ -262,13 +340,13 @@ export default function CommunicationsLogs({
       </div>
       {!compact && (
         <form
-          className="flex flex-wrap items-center gap-2 px-4 pb-4 sm:px-5"
+          className="flex flex-wrap items-center gap-2 pb-3"
           onSubmit={(e) => {
             e.preventDefault();
             applySearch();
           }}
         >
-          <div className="relative min-w-0 grow basis-full md:basis-56">
+          <div className="relative min-w-0 flex-1 basis-64">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-th-secondary"
               size={17}
@@ -278,14 +356,14 @@ export default function CommunicationsLogs({
               type="search"
               maxLength={100}
               placeholder={t('Name, phone, bill, template', 'नाम, फ़ोन, बिल या टेम्पलेट')}
-              className="input-field !pl-10"
+              className="input-field w-full !pl-10"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
           <select
             aria-label={t('Message status', 'संदेश की स्थिति')}
-            className="input-field flex-1 basis-32 md:max-w-52"
+            className="input-field flex-1 basis-40 md:max-w-56"
             value={filter}
             onChange={(e) => {
               setPage(1);
@@ -299,9 +377,6 @@ export default function CommunicationsLogs({
               </option>
             ))}
           </select>
-          <button className="btn-primary btn-sm" disabled={loading}>
-            {t('Search', 'खोजें')}
-          </button>
           {filtered && (
             <button
               type="button"
@@ -313,23 +388,24 @@ export default function CommunicationsLogs({
                 onFilter?.('');
               }}
             >
+              <X size={15} />
               {t('Clear', 'हटाएँ')}
             </button>
           )}
         </form>
       )}
-      <div className="divide-y divide-th-border border-t border-th-border" aria-busy={loading}>
-        {error ? (
+      <div className="wa-entries" aria-busy={busy}>
+        {error && !busy ? (
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-2 p-5 text-sm"
           >
-            <span>Messages could not be loaded.</span>
+            <span>{t('Messages could not be loaded.', 'संदेश लोड नहीं हुए।')}</span>
             <button className="btn-secondary btn-sm" onClick={() => void load()}>
               Try again
             </button>
           </div>
-        ) : loading && logs.length === 0 ? (
+        ) : busy ? (
           <div role="status" className="p-5 text-sm text-th-secondary">
             Loading messages…
           </div>
@@ -349,49 +425,43 @@ export default function CommunicationsLogs({
               key={log.id}
               type="button"
               onClick={() => void openDetail(log.id)}
-              className="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-th-hover/60 sm:px-5"
+              className="wa-entry"
             >
-              <span
-                className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-th-elevated text-sm font-semibold text-th-secondary sm:flex"
-                aria-hidden
-              >
-                {log.customer?.name
-                  ?.trim()
-                  .split(/\s+/)
-                  .slice(0, 2)
-                  .map((w) => w[0])
-                  .join('')
-                  .toUpperCase() || '?'}
-              </span>
-              <span className="min-w-0 flex-1 text-sm">
-                <span className="flex flex-col items-start gap-x-2 gap-y-0.5 md:flex-row md:flex-wrap md:items-center">
-                  <strong className="font-semibold">
-                    {log.customer?.name || log.phoneMasked || 'Unknown customer'}
-                  </strong>
-                  {log.customer?.name && log.phoneMasked && !compact && (
-                    <span className="text-th-secondary">{log.phoneMasked}</span>
-                  )}
-                </span>
-                <span className="mt-0.5 block truncate text-th-secondary">{messageTitle(log)}</span>
-                {log.errorMessageSafe && !compact && (
-                  <span className="mt-1 block text-th-warning">{log.errorMessageSafe}</span>
+              <span className="wa-person">
+                <strong>
+                  {log.customer?.name || log.phoneMasked || t('Unknown customer', 'अज्ञात ग्राहक')}
+                </strong>
+                {log.customer?.name && log.phoneMasked && !compact && (
+                  <span className="block text-th-secondary text-[13px]">{log.phoneMasked}</span>
                 )}
               </span>
-              <span className="flex max-w-[48%] flex-col items-end gap-1 text-right">
+              <span className="wa-subject">
+                <span className="block">{messageTitle(log)}</span>
+                {log.errorMessageSafe && !compact && (
+                  <span className="block text-[13px] text-th-warning line-clamp-2">
+                    {log.errorMessageSafe}
+                  </span>
+                )}
+                {log.status === 'pending' &&
+                  log.outbox?.availableAt &&
+                  new Date(log.outbox.availableAt).getTime() > checkedAt && (
+                    <span className="block text-[13px]">
+                      {t('Eligible from', 'भेजने का समय')} {formatDate(log.outbox.availableAt)}
+                    </span>
+                  )}
+              </span>
+              <span className="wa-state">
                 <Status value={log.status} />
                 <time dateTime={log.createdAt} className="text-xs tabular-nums text-th-secondary">
                   {formatDate(log.createdAt)}
                 </time>
               </span>
-              <ChevronRight
-                size={16}
-                className="hidden shrink-0 text-th-muted group-hover:text-th-text sm:block"
-              />
+              <ChevronRight className="wa-arrow text-th-secondary" size={16} />
             </button>
           ))
         )}
       </div>
-      {!compact && !error && (pages > 1 || page > 1) && (
+      {!compact && !busy && !error && (pages > 1 || page > 1) && (
         <nav
           className="flex flex-wrap items-center justify-between gap-1 border-t border-th-border p-3 text-sm"
           aria-label="Message pages"

@@ -1,3 +1,4 @@
+import { textValue, serializeEye, type EyeDraft } from './nearVision';
 /**
  * Shared prescription formatting utilities.
  * Follows standard optometry notation:
@@ -5,7 +6,7 @@
  *   ADD +2.00   PD 62   VA 6/6
  */
 
-function fmtVal(v: number | string): string {
+export function fmtVal(v: number | string): string {
   const n = typeof v === 'string' ? parseFloat(v) : v;
   if (isNaN(n)) return String(v);
   return n > 0 ? `+${n.toFixed(2)}` : n.toFixed(2);
@@ -14,7 +15,7 @@ function fmtVal(v: number | string): string {
 /** Check if a single eye has any prescription data */
 export function hasEyeData(eye: any): boolean {
   if (!eye || typeof eye !== 'object') return false;
-  for (const sub of ['dv', 'nv', 'pc'] as const) {
+  for (const sub of ['dv', 'nv'] as const) {
     const section = eye[sub];
     if (section && typeof section === 'object') {
       for (const val of Object.values(section)) {
@@ -25,40 +26,35 @@ export function hasEyeData(eye: any): boolean {
   return false;
 }
 
-export function cleanEyeSet(e: any): Record<string, Record<string, any>> | undefined {
-  if (!e || typeof e !== 'object') return undefined;
-  const out: Record<string, Record<string, any>> = {};
-  for (const k of ['dv', 'nv', 'pc'] as const) {
-    if (e[k] && typeof e[k] === 'object') {
-      const vals = Object.entries(e[k]).filter(([_, v]) => v != null && v !== '');
-      if (vals.length) out[k] = Object.fromEntries(vals);
-    }
-  }
+export function cleanEyeSet(e: EyeDraft) {
+  // A new visit may be prefilled from an older record. Do not carry hidden PC fields forward.
+  const out = serializeEye({ dv: e?.dv, nv: e?.nv });
   return Object.keys(out).length ? out : undefined;
 }
 
-export function formatRxBrief(sph?: number, cyl?: number, axis?: number): string {
-  if (sph == null && cyl == null) return 'Plain';
-  const s = sph != null ? fmtVal(sph) : '—';
-  const c = cyl != null ? fmtVal(cyl) : '—';
-  const a = axis != null ? `×${axis}` : '';
-  return `${s} / ${c}${a ? ` ${a}` : ''}`;
+export function formatPower(value: unknown) {
+  const raw = textValue(value);
+  if (!raw) return '—';
+  return Number.isFinite(Number(raw)) ? fmtVal(Number(raw)) : raw;
+}
+export function formatAxis(value: unknown) {
+  const raw = textValue(value);
+  return raw && Number.isFinite(Number(raw)) ? raw + '°' : raw || '—';
 }
 
-/** Compact single-line: +1.00 | +2.00 × 50 */
+// Compact previews always identify the selected distance. Never mix DV and NV values.
 export function compactRx(
   dv?: Record<string, unknown>,
   nv?: Record<string, unknown>
 ): string | null {
-  if (!dv && !nv) return null;
-  const d = dv || nv;
-  if (!d) return null;
-  const sph = d.sph != null ? Number(d.sph) : null;
-  const cyl = d.cyl != null ? Number(d.cyl) : null;
-  const axis = d.axis != null ? Number(d.axis) : null;
-  if (sph == null && cyl == null) return null;
-  const s = sph != null ? fmtVal(sph) : '—';
-  if (cyl != null && axis != null) return `${s} | ${fmtVal(cyl)} × ${axis}`;
-  if (cyl != null) return `${s} | ${fmtVal(cyl)}`;
-  return s;
+  const has = (row?: Record<string, unknown>) =>
+    ['sph', 'cyl', 'axis', 'va'].some((key) => textValue(row?.[key]));
+  const row = has(dv) ? dv : has(nv) ? nv : null;
+  if (!row) return null;
+  const fields = [row === dv ? 'DV' : 'NV'];
+  if (textValue(row.sph)) fields.push('SPH ' + formatPower(row.sph));
+  if (textValue(row.cyl)) fields.push('CYL ' + formatPower(row.cyl));
+  if (textValue(row.axis)) fields.push('× ' + formatAxis(row.axis));
+  if (textValue(row.va)) fields.push('VA ' + textValue(row.va));
+  return fields.join(' ');
 }

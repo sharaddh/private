@@ -1,0 +1,29 @@
+{
+  "CUSTOMER_EYE_CHECKUP": {
+    "name": "kmj_eye_checkup_reminder",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma"],
+    "header": "आँखों की जाँच",
+    "body": "नमस्ते {{1}} जी, क्या आप KMJ Optical में अपनी आँखों की जाँच करवाना चाहेंगे? कृपया जवाब में अपनी पसंद का दिन और समय बताएं। हमारी टीम समय की पुष्टि करेगी।",
+    "footer": "KMJ Optical • संदेश बंद करने के लिए STOP लिखें",
+    "button": "पोर्टल खोलें"
+  },
+  "CUSTOMER_PRESCRIPTION_REVIEW": {
+    "name": "kmj_prescription_review_reminder",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma"],
+    "header": "चश्मे के नंबर की जाँच",
+    "body": "नमस्ते {{1}} जी, KMJ Optical में आप अपने चश्मे का नंबर दोबारा जँचवा सकते हैं। अगर आप जाँच करवाना चाहें तो कृपया जवाब में अपनी सुविधा का दिन और समय बताएं।",
+    "footer": "KMJ Optical • संदेश बंद करने के लिए STOP लिखें",
+    "button": "पोर्टल खोलें"
+  },
+  "CUSTOMER_FOLLOW_UP": {
+    "name": "kmj_follow_up_reminder",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma"],
+    "header": "अगली मुलाकात",
+    "body": "नमस्ते {{1}} जी, KMJ Optical आने के लिए धन्यवाद। क्या आप चश्मे की फिटिंग और आराम के बारे में हमारी टीम से मिलना चाहेंगे? समय तय करने के लिए इस संदेश का जवाब दें।",
+    "footer": "KMJ Optical • संदेश बंद करने के लिए STOP लिखें",
+    "button": "पोर्टल खोलें"
+  }
+}

@@ -47,6 +47,7 @@ model User {
 }
 
 model Branch {
+  visitOptions VisitOption[]
   portalOffer PortalOffer?
   id        String   @id @default(uuid()) @map("_id")
   name      String
@@ -192,6 +193,8 @@ model Visit {
 }
 
 model Prescription {
+  pdRight String?
+  pdLeft String?
   id         String   @id @default(uuid()) @map("_id")
   branchId   String
   customerId String
@@ -214,6 +217,9 @@ model Prescription {
 }
 
 model Order {
+  extraFrames Json?
+  accessoryDetails Json?
+  lensDetails Json?
   id                 String    @id @default(uuid()) @map("_id")
   branchId           String
   customerId         String
@@ -274,6 +280,7 @@ model OrderStockItem {
 }
 
 model Bill {
+  discountDetails Json?
   id               String   @id @default(uuid()) @map("_id")
   branchId         String
   billNumber       String
@@ -1421,4 +1428,13 @@ model PortalEnquiry {
   @@index([branchId, repliedAt, createdAt])
   @@index([branchId, customerId, createdAt])
   @@map("portal_enquiries")
+}
+
+model VisitOption {
+  branchId String
+  field String
+  value String
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  @@id([branchId, field, value])
+  @@map("visit_options")
 }

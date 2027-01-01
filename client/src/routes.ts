@@ -26,7 +26,7 @@ export const pages = [
   page('/communications', 'settings', () => import('./pages/Communications'), true),
   page('/cameras', 'cameras', () => import('./pages/Cameras'), false),
   page('/workspace', 'workspace', () => import('./pages/Workspace'), false),
-  page('/customers/:id/new-visit', 'newvisit', () => import('./pages/NewVisit'), false),
+  page('/customers/:id/new-visit', 'newvisit', () => import('./pages/CustomerNewVisit'), false),
   page(
     '/customers/:id/create-visit',
     'customerdetail',

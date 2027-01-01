@@ -24,7 +24,7 @@ export const updateCustomerSchema = z
     name: z.string().min(1).optional(),
     mobile: z.string().optional(),
     email: z.union([z.string().email().trim(), z.literal("")]).optional(),
-    age: z.number().int().min(0).max(150).optional(),
+    age: z.number().int().min(0).max(150).nullable().optional(),
     gender: z.string().optional(),
     alternateMobile: z.string().optional(),
     address: z.string().optional(),

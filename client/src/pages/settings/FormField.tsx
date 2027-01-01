@@ -13,10 +13,7 @@ interface FormFieldProps {
 export function FormField({ inputId, label, icon, error, helperText, children }: FormFieldProps) {
   return (
     <div className="space-y-1.5">
-      <label
-        htmlFor={inputId}
-        className="block text-xs font-semibold uppercase tracking-wider text-th-secondary"
-      >
+      <label htmlFor={inputId} className="block text-sm font-medium text-th-secondary">
         {label}
       </label>
       <div className="relative">
@@ -36,7 +33,7 @@ export function FormField({ inputId, label, icon, error, helperText, children }:
           {error}
         </motion.p>
       )}
-      {helperText && !error && <p className="text-xs text-th-muted">{helperText}</p>}
+      {helperText && !error && <p className="text-xs text-th-secondary">{helperText}</p>}
     </div>
   );
 }
@@ -54,7 +51,7 @@ export function Input({ icon, label, error, helperText, className = '', ...props
     <input
       id={inputId}
       {...props}
-      className={`w-full px-4 py-2.5 border border-th-border rounded-md focus:outline-none focus:border-[#1ed760] transition-all duration-300 bg-th-elevated text-th-text placeholder-th-muted ${icon ? 'pl-10' : ''} ${className}`}
+      className={`w-full px-4 py-2.5 border border-th-border rounded-md focus:outline-none focus:border-[#1ed760] transition-colors bg-th-elevated text-th-text placeholder-th-muted ${icon ? 'pl-10' : ''} ${className}`}
     />
   );
   if (label)
@@ -103,7 +100,7 @@ export function Textarea({
     <textarea
       id={inputId}
       {...props}
-      className={`w-full px-4 py-2.5 border border-th-border rounded-md focus:outline-none focus:border-[#1ed760] transition-all duration-300 bg-th-elevated text-th-text placeholder-th-muted resize-none ${icon ? 'pl-10' : ''} ${className}`}
+      className={`w-full px-4 py-2.5 border border-th-border rounded-md focus:outline-none focus:border-[#1ed760] transition-colors bg-th-elevated text-th-text placeholder-th-muted resize-none ${icon ? 'pl-10' : ''} ${className}`}
     />
   );
   if (label)
@@ -142,7 +139,7 @@ export function Select({
     <select
       id={inputId}
       {...props}
-      className={`w-full px-4 py-2.5 border border-th-border rounded-md focus:outline-none focus:border-[#1ed760] transition-all duration-300 bg-th-elevated text-th-text ${icon ? 'pl-10' : ''} ${className}`}
+      className={`w-full px-4 py-2.5 border border-th-border rounded-md focus:outline-none focus:border-[#1ed760] transition-colors bg-th-elevated text-th-text ${icon ? 'pl-10' : ''} ${className}`}
     >
       {children}
     </select>

@@ -1,0 +1,96 @@
+.payment-methods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 8px;
+}
+.payment-methods button,
+.payment-row {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 12px 16px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.payment-methods button {
+  text-align: left;
+}
+.payment-methods button:hover {
+  background: var(--bg-hover);
+}
+.payment-methods button[aria-pressed='true'] {
+  background: var(--text-base);
+  color: var(--bg-base);
+}
+.payment-methods span,
+.payment-mode {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.payment-methods button[aria-pressed='false'] span {
+  color: var(--text-secondary);
+}
+.payment-methods strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 17px;
+}
+.payment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.35fr) minmax(0, 1fr) minmax(120px, 0.8fr);
+  grid-template-areas: 'person reference mode amount';
+  align-items: center;
+  gap: 6px 16px;
+  font-size: 14px;
+}
+.payment-row:nth-child(even) {
+  background: var(--bg-record-alt);
+}
+.payment-row + .payment-row {
+  margin-top: 8px;
+}
+.payment-person {
+  grid-area: person;
+}
+.payment-reference {
+  grid-area: reference;
+}
+.payment-mode {
+  grid-area: mode;
+}
+.payment-amount {
+  grid-area: amount;
+  text-align: right;
+}
+.payment-notes {
+  grid-column: 1/-1;
+}
+@container bills (max-width:680px) {
+  .payment-methods {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .payment-methods button:first-child:nth-last-child(odd) {
+    grid-column: 1/-1;
+    grid-row: 1;
+  }
+  .payment-methods button,
+  .payment-row {
+    padding: 10px 12px;
+  }
+  .payment-row {
+    grid-template-columns: minmax(0, 1fr) minmax(86px, auto);
+    grid-template-areas: 'person amount' 'reference mode';
+    gap: 8px;
+    align-items: start;
+  }
+  .payment-mode {
+    justify-self: end;
+    max-width: 100px;
+  }
+  .payment-amount {
+    max-width: 125px;
+  }
+}

@@ -1,9 +1,22 @@
-import React, { useState, useEffect, useRef } from 'react';
+import ProductLines from '../components/ProductLines';
+import CollectionDateField from '../components/CollectionDateField';
+import { shopDay, validCollectionDay, formatShopDate } from '../utils/date';
+import OrderRecord from '../components/OrderRecord';
+import { RecordList } from '../components/RecordList';
+import DiscountSummary from '../components/DiscountSummary';
+import PickupDiscount from '../components/PickupDiscount';
+import { emptyDiscount, previewDiscount } from '../utils/pickupDiscount';
+import { money as round, visitCurrency as money, displayBillItem } from '../utils/visit';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api';
 import { readScopedRows } from '../services/pages';
 import { billService } from '../services';
-import ShineCard from '../components/ShineCard';
+import Modal from '../components/Modal';
+import { reference } from '../utils/orderStages';
+import { useAuth } from '../context/AuthContext';
+import { usePickupOrders } from '../hooks/usePickupOrders';
+import ListError from '../components/ListError';
 import { useToast } from '../context/ToastContext';
 import { useTranslate } from '../context/TranslateContext';
 import {
@@ -11,26 +24,21 @@ import {
   Phone,
   Check,
   ChevronRight,
+  ChevronLeft,
   Plus,
   Loader2,
-  Package,
-  Clock,
+  RefreshCw,
   X,
   User,
   FileText,
   Receipt,
-  Glasses,
-  Eye,
 } from 'lucide-react';
 import type { Customer, Order, Bill } from '../types';
 import SplitPaymentInput from '../components/SplitPaymentInput';
 import { isCanonicalPaymentMode } from '../constants/paymentModes';
 import {
   buildPaymentPayload,
-  isOverAllocated,
-  isSplitActive,
   nonZeroRows,
-  primaryRow,
   singleRow,
   splitTotal,
   type SplitRow,
@@ -53,6 +61,15 @@ function ListLoading() {
 }
 
 export default function Pickup() {
+  const { currentBranchId } = useAuth();
+  const [params] = useSearchParams();
+  return (
+    <PickupCounter
+      key={JSON.stringify([currentBranchId, params.get('orderId'), params.get('customerId')])}
+    />
+  );
+}
+function PickupCounter() {
   const { uiT } = useTranslate();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -61,11 +78,13 @@ export default function Pickup() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [readyOrders, setReadyOrders] = useState<Order[]>([]);
+
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [bill, setBill] = useState<Bill | null>(null);
   const [bills, setBills] = useState<Bill[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState(() =>
+    Boolean(searchParams.get('orderId') || searchParams.get('customerId'))
+  );
   // Tender rows are the source of truth for the collection; `collectAmount` and
   // `collectMode` below are derived from them.
   const [splits, setSplits] = useState<SplitRow[]>(singleRow());
@@ -75,55 +94,71 @@ export default function Pickup() {
   const [billItems, setBillItems] = useState<{ description: string; qty: number; price: number }[]>(
     [{ description: '', qty: 1, price: 0 }]
   );
-  const [billDiscount, setBillDiscount] = useState<number>(0);
+  const [newOffer, setNewOffer] = useState(emptyDiscount);
+  const [collectionDate, setCollectionDate] = useState(() => shopDay());
   const [showConfirmDeliver, setShowConfirmDeliver] = useState<boolean>(false);
   const request = useRef(0);
-  const [readyLoading, setReadyLoading] = useState(true);
-  const readyRequest = useRef(0);
+
   const billSubtotal = billItems.reduce((s, i) => s + i.qty * i.price, 0);
-  const billTotal = Math.max(0, billSubtotal - billDiscount);
+  const newPreview = previewDiscount(billSubtotal, newOffer);
+  const { saved: billDiscount, total: billTotal } = newPreview;
 
   /** The most this screen can collect. Zero until a bill is attached. */
   const collectable = bill?.pendingAmount ?? 0;
   const collectAmount = splitTotal(splits);
-  const collectMode = primaryRow(splits).mode;
-  const overAllocated = isOverAllocated(splits, collectable);
+  const [offer, setOffer] = useState(emptyDiscount);
+  const preview = previewDiscount(collectable, offer);
+  async function applyDiscount() {
+    if (!bill || !bill.updatedAt || creating || !preview.saved) return;
+    setCreating(true);
+    try {
+      const res = await api.put<Bill>('/api/bills/' + bill._id, {
+        pickupOffer: { ...preview.offer, updatedAt: bill.updatedAt },
+      });
+      if (!res.success || !res.data) {
+        setMessage(res.message || 'Reload the bill and retry');
+        return;
+      }
+      const next = res.data;
+      setBill(next);
+      setBills((prev) => prev.map((b) => (b._id === next._id ? next : b)));
+      setMessage('');
+      // Keep partial collections and payment modes. Cap the last tender first.
+      let available = next.pendingAmount;
+      setSplits(
+        splits.map((row) => {
+          const amount = Math.min(available, Math.max(0, row.amount || 0));
+          available = round(available - amount);
+          return { ...row, amount };
+        })
+      );
+      setOffer(emptyDiscount);
+      globalToast.success(uiT('Pickup discount saved', 'पिकअप छूट सहेजी गई'));
+    } catch {
+      setMessage(uiT('Refresh to check the bill', 'बिल रीफ़्रेश करें'));
+    } finally {
+      setCreating(false);
+    }
+  }
+  const [creating, setCreating] = useState(false);
+  const delivered = selectedOrder?.status === 'Delivered';
+  const invalid = splits.some((r) => !Number.isFinite(r.amount) || r.amount < 0);
+  const remaining = Math.max(0, collectable - collectAmount);
+  const overAllocated = collectAmount > collectable;
 
   const orderIdFromUrl = searchParams.get('orderId');
   const customerIdFromUrl = searchParams.get('customerId');
 
-  useEffect(() => {
-    fetchReadyOrders();
-    return () => {
-      readyRequest.current++;
-      request.current++;
-    };
-  }, []);
-  useEffect(() => {
+  const queue = usePickupOrders(phone, !selectedCustomer && !isLoading);
+  // PickupCounter remounts when the branch or either link parameter changes.
+  const [openInitialSelection] = useState(() => () => {
     if (orderIdFromUrl) loadOrderById(orderIdFromUrl);
     else if (customerIdFromUrl) loadSelection(customerIdFromUrl);
-  }, [orderIdFromUrl, customerIdFromUrl]);
-
-  async function fetchReadyOrders() {
-    const version = ++readyRequest.current;
-    setReadyLoading(true);
-    try {
-      const rows = await readScopedRows<Order>('/api/orders', { status: 'Ready' });
-      if (readyRequest.current === version) setReadyOrders(rows);
-    } catch {
-      if (readyRequest.current === version) {
-        setReadyOrders([]);
-        setMessage(
-          uiT(
-            'Could not load ready orders. Refresh to retry.',
-            'तैयार ऑर्डर लोड नहीं हुए। फिर प्रयास करें।'
-          )
-        );
-      }
-    } finally {
-      if (readyRequest.current === version) setReadyLoading(false);
-    }
-  }
+    return function cancelSelection() {
+      request.current++;
+    };
+  });
+  useEffect(openInitialSelection, [openInitialSelection]);
 
   function resetSelection() {
     request.current++;
@@ -140,20 +175,27 @@ export default function Pickup() {
   }
 
   async function searchCustomer() {
-    const num = phone.replace(/\D/g, '');
+    const num = phone.trim();
+    if (queue.loading || isLoading) return;
+    if (!queue.failed && queue.total === 1 && queue.rows.length === 1)
+      return pickReadyOrder(queue.rows[0]);
+
     if (num.length < 3) return;
     resetSelection();
     const version = request.current;
     setIsLoading(true);
     try {
       const res = await api.get<{ data: Customer[] }>(
-        '/api/customers?phone=' + encodeURIComponent(num)
+        '/api/customers?' +
+          (/^[+\d ()-]+$/.test(num)
+            ? 'phone=' + encodeURIComponent(num.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''))
+            : 'search=' + encodeURIComponent(num))
       );
       if (version !== request.current) return;
       if (!res.success || !res.data) throw new Error();
       setCustomers(res.data.data);
-      if (!res.data.data.length)
-        setMessage(uiT('No customer found with this number', 'इस नंबर से कोई ग्राहक नहीं मिला'));
+      if (!res.data.data.length && !ready.length)
+        setMessage(uiT('No matching customers', 'कोई ग्राहक नहीं मिला'));
     } catch {
       if (version === request.current)
         setMessage(uiT('Search failed. Try again.', 'खोज विफल। फिर प्रयास करें।'));
@@ -189,7 +231,12 @@ export default function Pickup() {
       if (!customerId || version !== request.current) throw new Error();
       const [customer, ready, rows] = await Promise.all([
         api.get<Customer>('/api/customers/' + encodeURIComponent(customerId)),
-        readScopedRows<Order>('/api/orders', { customerId, status: 'Ready' }),
+        readScopedRows<Order>('/api/orders', {
+          customerId,
+          status: 'Ready',
+          view: 'delivery',
+          dateField: 'deliveryDate',
+        }),
         readScopedRows<Bill>('/api/bills', { customerId }),
       ]);
       if (version !== request.current) return;
@@ -201,10 +248,11 @@ export default function Pickup() {
           (typeof b.customerId === 'object' ? b.customerId?._id : b.customerId) === customerId
       );
       setSelectedCustomer(customer.data);
-      setPhone(customer.data.mobile || '');
+
       setOrders(ready);
       setBills(active);
       if (order) selectOrder(order, active);
+      else if (ready.length === 1) selectOrder(ready[0], active);
       else if (!ready.length)
         setMessage(uiT('No orders ready for pickup', 'पिकअप के लिए कोई ऑर्डर तैयार नहीं'));
     } catch {
@@ -220,42 +268,38 @@ export default function Pickup() {
     }
   }
 
+  function billForOrder(o: Order, pool: Bill[]) {
+    return (
+      pool.find((b) => b.orderId === o._id) ??
+      pool.find((b) => !b.orderId && b.visitId === (o.visitId || o._id)) ??
+      null
+    );
+  }
+
   function selectOrder(o: Order, pool = bills) {
+    setOffer(emptyDiscount);
     setSelectedOrder(o);
     setMessage('');
     setShowCreateBill(false);
     setSplits(singleRow());
-    const b =
-      pool.find((b) => b.orderId === o._id) ??
-      pool.find((b) => !b.orderId && b.visitId === (o.visitId || o._id)) ??
-      null;
+    const b = billForOrder(o, pool);
     setBill(b);
     if (!b) {
       const items: { description: string; qty: number; price: number }[] = [];
-      if ((o as any).frame)
+      const qty = o.quantity || 1;
+      const frame = frameLabel(o);
+      if (frame) items.push({ description: frame, qty, price: o.framePrice || 0 });
+      if (o.lensBrand || o.lensType)
         items.push({
-          description: (o as any).frameBrand
-            ? `${(o as any).frame} (${o.frameBrand})`
-            : (o as any).frame,
-          qty: 1,
-          price: (o as any).framePrice || 0,
+          description: [o.lensBrand, o.lensType].filter(Boolean).join(' '),
+          qty,
+          price: o.lensPrice || 0,
         });
-      if (o.lensBrand)
-        items.push({
-          description: o.lensBrand ? `${o.lensBrand} ${o.lensType || ''}` : o.lensBrand,
-          qty: 1,
-          price: (o as any).lensPrice || 0,
-        });
-      if (o.coating)
-        items.push({ description: o.coating, qty: 1, price: (o as any).coatingPrice || 0 });
-      if ((o as any).accessories?.length) {
-        (o as any).accessories.forEach((a: string) =>
-          items.push({ description: a, qty: 1, price: 0 })
-        );
-      }
-      if (items.length === 0) items.push({ description: '', qty: 1, price: 0 });
+      if (o.coating) items.push({ description: o.coating, qty, price: o.coatingPrice || 0 });
+      o.accessories?.forEach((description) => items.push({ description, qty: 1, price: 0 }));
+      if (!items.length) items.push({ description: '', qty: 1, price: 0 });
       setBillItems(items);
-      setBillDiscount(0);
+      setNewOffer(emptyDiscount);
     } else {
       setSplits(singleRow('Cash', b.pendingAmount > 0 ? b.pendingAmount : 0));
     }
@@ -274,8 +318,20 @@ export default function Pickup() {
 
   async function handleCreateBill() {
     if (!selectedCustomer || !selectedOrder) return;
-    const items = billItems.filter((i) => i.description && i.price > 0);
-    if (items.length === 0) {
+    if (creating) return;
+    const items = billItems.filter((i) => i.description.trim() || i.price);
+    if (
+      items.some(
+        (i) => !i.description.trim() || !Number.isInteger(i.qty) || i.qty < 1 || i.price < 0
+      ) ||
+      newPreview.error
+    ) {
+      setMessage(
+        uiT('Check item names, quantities, prices and discount.', 'आइटम, मात्रा, मूल्य और छूट जाँचें।')
+      );
+      return;
+    }
+    if (!items.length || billSubtotal <= 0) {
       setMessage(
         uiT(
           'Add at least one item with description and price',
@@ -284,814 +340,706 @@ export default function Pickup() {
       );
       return;
     }
-    const res = await billService.createWithItems({
-      customerId: selectedCustomer._id,
-      visitId: selectedOrder.visitId,
-      orderId: selectedOrder._id,
-      items: items.map((i) => ({
-        description: i.description,
-        quantity: i.qty,
-        unitPrice: i.price,
-      })),
-      discount: billDiscount,
-      tax: 0,
-      advancePaid: 0,
-    });
-    if (res.success) {
-      setBill(res.data!);
-      setSplits(singleRow('Cash', res.data!.pendingAmount || 0));
-      setShowCreateBill(false);
-      setMessage(`✓ ${uiT('Bill created', 'बिल बनाया गया')} ${uiT('successfully', 'सफलतापूर्वक')}`);
-      setBills((prev) => [res.data!, ...prev.filter((b) => b._id !== res.data!._id)]);
-      globalToast.success(uiT('Bill created', 'बिल बनाया गया'));
-    } else {
-      setMessage(res.message || uiT('Failed to create bill', 'बिल बनाने में विफल'));
-    }
-  }
-
-  async function handleDeliver() {
-    if (!selectedOrder) return;
-    // A split that over-collects is refused here as well as server-side. The
-    // legacy single-mode path is left alone: site 3 has never capped and site 4
-    // caps server-side, and that asymmetry is deliberately unchanged.
-    if (overAllocated) {
+    setCreating(true);
+    try {
+      const res = await billService.createWithItems({
+        customerId: selectedCustomer._id,
+        visitId: selectedOrder.visitId || undefined,
+        orderId: selectedOrder._id,
+        items: items.map((i) => ({
+          description: i.description,
+          quantity: i.qty,
+          unitPrice: i.price,
+        })),
+        discount: billDiscount,
+        pickupDiscount: billDiscount ? newPreview.offer : undefined,
+        tax: 0,
+        advancePaid: 0,
+      });
+      if (res.success && res.data) {
+        setBill(res.data!);
+        setSplits(singleRow('Cash', res.data!.pendingAmount || 0));
+        setShowCreateBill(false);
+        setMessage(`✓ ${uiT('Bill created', 'बिल बनाया गया')} ${uiT('successfully', 'सफलतापूर्वक')}`);
+        setBills((prev) => [res.data!, ...prev.filter((b) => b._id !== res.data!._id)]);
+        globalToast.success(uiT('Bill created', 'बिल बनाया गया'));
+      } else {
+        setMessage(res.message || uiT('Failed to create bill', 'बिल बनाने में विफल'));
+      }
+    } catch {
       setMessage(
         uiT(
-          'Split exceeds the pending balance. Reduce an amount first.',
-          'विभाजित राशि बकाया राशि से अधिक है। पहले राशि घटाएं।'
+          'Could not confirm bill creation. Reload before retrying.',
+          'बिल की पुष्टि नहीं हुई। रीफ़्रेश करें।'
         )
       );
-      setShowConfirmDeliver(false);
-      return;
+    } finally {
+      setCreating(false);
     }
+  }
+  function openConfirmation() {
+    setCollectionDate(shopDay());
+    setShowConfirmDeliver(true);
+  }
+  async function handleDeliver() {
+    if (
+      !selectedOrder ||
+      !bill ||
+      !validCollectionDay(collectionDate) ||
+      delivering ||
+      invalid ||
+      overAllocated ||
+      (delivered && !collectAmount)
+    )
+      return;
     setDelivering(true);
     setMessage('');
-    const isDelivered = (selectedOrder as any).status === 'Delivered';
-    if (isDelivered && collectAmount > 0) {
-      // Site 4 — PATCH /api/orders/:id/collect-payment
-      const res = await api.patch(`/api/orders/${selectedOrder._id}/collect-payment`, {
-        ...buildPaymentPayload({
-          rows: splits,
-          amountField: 'collectPayment',
-          modeField: 'paymentMode',
-          isModeAllowed: isCanonicalPaymentMode,
-        }),
-      });
-      if (res.success) {
-        setMessage(
-          `✓ ${uiT('Payment collected successfully!', 'भुगतान सफलतापूर्वक एकत्रित हुआ!')}`
-        );
-        globalToast.success(uiT('Payment collected', 'भुगतान एकत्रित हुआ'));
-        loadOrderById(selectedOrder._id);
-      } else {
-        setMessage(res.message || uiT('Failed to collect payment', 'भुगतान एकत्र करने में विफल'));
-        globalToast.error(res.message || 'Failed');
+    try {
+      const payment =
+        collectAmount > 0
+          ? buildPaymentPayload({
+              rows: nonZeroRows(splits),
+              amountField: 'collectPayment',
+              modeField: 'paymentMode',
+              isModeAllowed: isCanonicalPaymentMode,
+            })
+          : {};
+      const res = await api.patch(
+        '/api/orders/' + selectedOrder._id + (delivered ? '/collect-payment' : '/status'),
+        delivered
+          ? { ...payment, collectionDate }
+          : { status: 'Delivered', actualDeliveryDate: collectionDate, ...payment }
+      );
+      if (!res.success) {
+        setMessage(res.message || uiT('Pickup failed', 'पिकअप विफल'));
+        return;
       }
-    } else {
-      // Site 3 — PATCH /api/orders/:id/status
-      const payload: Record<string, unknown> = { status: 'Delivered' };
-      if (collectAmount > 0) {
-        Object.assign(
-          payload,
-          buildPaymentPayload({
-            rows: splits,
-            amountField: 'collectPayment',
-            modeField: 'paymentMode',
-            isModeAllowed: isCanonicalPaymentMode,
-          })
-        );
+      globalToast.success(
+        delivered
+          ? uiT('Payment collected', 'भुगतान प्राप्त हुआ')
+          : uiT('Order delivered', 'ऑर्डर डिलीवर हुआ')
+      );
+      if (delivered) await loadOrderById(selectedOrder._id);
+      else {
+        changeCustomer();
       }
-      const res = await api.patch(`/api/orders/${selectedOrder._id}/status`, payload);
-      if (res.success) {
-        setMessage(`✓ ${uiT('Order delivered successfully!', 'ऑर्डर सफलतापूर्वक डिलीवर हुआ!')}`);
-        globalToast.success(uiT('Order delivered', 'ऑर्डर डिलीवर हुआ'));
-        fetchReadyOrders();
-        selectCustomer(selectedCustomer!);
-        setSelectedOrder(null);
-        setBill(null);
-      } else {
-        setMessage(res.message || uiT('Failed to deliver order', 'ऑर्डर डिलीवर करने में विफल'));
-        globalToast.error(res.message || uiT('Failed to deliver', 'डिलीवर करने में विफल'));
-      }
+    } catch {
+      setMessage(uiT('Check the bill before retrying.', 'दोबारा प्रयास से पहले बिल जाँचें।'));
+    } finally {
+      setDelivering(false);
+      setShowConfirmDeliver(false);
     }
-    setDelivering(false);
-    setShowConfirmDeliver(false);
   }
-
-  function orderItemsLabel(o: Order): string {
-    return (
-      [(o as any).frame, o.lensBrand, o.coating].filter(Boolean).join(' + ') ||
-      uiT('Order items', 'ऑर्डर आइटम')
-    );
+  function changeCustomer() {
+    resetSelection();
+    setPhone('');
+    queue.filter('all');
+    if (orderIdFromUrl || customerIdFromUrl) navigate('/pickup', { replace: true });
   }
-
-  const renderReadyCard = (o: Order) => {
-    const cName = o.customer?.name || (typeof o.customerId === 'object' ? o.customerId?.name : '');
-    const cMobile =
-      o.customer?.mobile || (typeof o.customerId === 'object' ? o.customerId?.mobile : '');
-    return (
-      <ShineCard
-        key={o._id}
-        onClick={() => pickReadyOrder(o)}
-        role="button"
-        aria-label={uiT('Select order for', 'ऑर्डर चुनें') + ' ' + (cName || '')}
-        className="bg-th-elevated rounded-xl p-3.5 cursor-pointer hover:bg-th-card transition-all"
-      >
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 bg-[#1ed760]/10 rounded-full flex items-center justify-center text-[#1ed760] font-bold text-sm flex-shrink-0">
-            {(cName?.charAt(0) || '?').toUpperCase()}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <p className="text-sm font-semibold text-th-text truncate">{cName || '—'}</p>
-              <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#1ed760]/10 text-[#1ed760] uppercase tracking-wider flex-shrink-0">
-                {uiT('Ready', 'तैयार')}
-              </span>
-            </div>
-            <p className="text-xs text-th-secondary mt-0.5 truncate">
-              {[(o as any).frameBrand, o.lensBrand, (o as any).coating]
-                .filter(Boolean)
-                .join(' + ') || orderItemsLabel(o)}
-            </p>
-            {cMobile && <p className="text-[11px] text-th-muted mt-0.5">{cMobile}</p>}
-          </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            {(o.billInfo?.totalAmount ?? 0) > 0 && (
-              <span className="text-sm font-bold text-th-text">
-                ₹{(o.billInfo?.totalAmount ?? 0).toLocaleString()}
-              </span>
-            )}
-            <ChevronRight size={16} className="text-th-muted" aria-hidden="true" />
-          </div>
-        </div>
-      </ShineCard>
-    );
-  };
-
-  const renderCustomerCard = (c: Customer) => (
-    <ShineCard
-      key={c._id}
-      onClick={() => selectCustomer(c)}
-      role="button"
-      aria-label={uiT('Select customer', 'ग्राहक चुनें') + ' ' + (c.name || '')}
-      className="bg-th-elevated rounded-xl p-3.5 cursor-pointer hover:bg-th-card transition-all"
-    >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 bg-[#1ed760]/10 rounded-full flex items-center justify-center text-[#1ed760] font-bold text-sm flex-shrink-0">
-            {c.name?.charAt(0)?.toUpperCase() || '?'}
-          </div>
-          <div className="min-w-0">
-            <p className="font-semibold text-th-text truncate">{c.name}</p>
-            <p className="text-sm text-th-secondary">{c.mobile}</p>
-          </div>
-        </div>
-        <ChevronRight size={18} className="text-th-muted flex-shrink-0" aria-hidden="true" />
-      </div>
-    </ShineCard>
+  function frameLabel(o: Order & { frame?: string }) {
+    return [o.frameBrand || o.frame, o.frameModel, o.frameColor, o.frameSize]
+      .filter(Boolean)
+      .join(' ');
+  }
+  const q = phone.trim();
+  const ready = selectedCustomer ? orders.filter((o) => o._id !== selectedOrder?._id) : queue.rows;
+  const periods = [
+    ['all', uiT('All', 'सभी')],
+    ['today', uiT('Today', 'आज')],
+    ['late', uiT('Overdue', 'समय पार')],
+    ['upcoming', uiT('Upcoming', 'आगामी')],
+  ] as const;
+  function updateSearch(value: string) {
+    resetSelection();
+    setPhone(value);
+  }
+  const action = delivered
+    ? uiT('Collect payment', 'भुगतान लें')
+    : collectAmount
+      ? uiT('Deliver & collect', 'डिलीवर और एकत्र')
+      : uiT('Mark delivered', 'डिलीवर करें');
+  const placeholder = uiT('Name, phone, order or invoice', 'नाम, फोन, ऑर्डर या बिल');
+  const secondary =
+    'inline-flex items-center justify-center gap-2 px-3 h-10 rounded-md bg-th-elevated text-th-secondary hover:text-th-text text-sm font-semibold';
+  const primary =
+    'inline-flex items-center justify-center gap-2 px-3 min-h-11 rounded-md bg-[#1ed760] text-black font-semibold disabled:opacity-45 text-sm';
+  const panel =
+    'min-w-0 rounded-lg border border-th-border bg-th-surface p-3 sm:p-4 space-y-3 break-words';
+  const error = message && !message.includes('✓') && (
+    <p role="alert" className="text-sm text-red-500">
+      {message}
+    </p>
   );
-
   return (
-    <div className="bg-th-base min-h-screen">
-      <div className="max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 py-5 md:py-7 space-y-5">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 bg-[#1ed760] rounded-full flex items-center justify-center text-black flex-shrink-0">
-              <Package size={22} aria-hidden="true" />
-            </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold text-th-text">
-                {uiT('Pickup', 'पिकअप')}
-              </h1>
-              <p className="text-sm text-th-secondary">
-                {uiT(
-                  'Collect ready orders and manage deliveries.',
-                  'तैयार ऑर्डर एकत्र करें और डिलीवरी प्रबंधित करें।'
+    <div className="bg-th-base min-h-screen text-th-text">
+      <fieldset disabled={creating || delivering} className="min-w-0 pb-6 pt-2 space-y-4">
+        <header className="flex items-center flex-wrap gap-3">
+          <h1 className="text-2xl font-bold tracking-tight mr-auto">
+            {uiT('Pickup', 'पिकअप')}{' '}
+            {!selectedCustomer && !queue.loading && !queue.failed && (
+              <span className="text-base font-medium text-th-secondary">{queue.total}</span>
+            )}
+          </h1>
+          {selectedCustomer ? (
+            <button className={secondary} onClick={changeCustomer}>
+              <X size={16} />
+              {uiT('Change customer', 'ग्राहक बदलें')}
+            </button>
+          ) : (
+            <>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  searchCustomer();
+                }}
+                className="flex gap-2 items-center order-last md:order-none basis-full md:flex-1 md:max-w-[480px] min-w-0 rounded-lg bg-th-surface border border-th-border h-11 px-3 focus-within:border-[var(--focus-ring)]"
+              >
+                <input
+                  type="search"
+                  className="min-w-0 flex-1 text-sm bg-transparent outline-none [&::-webkit-search-cancel-button]:hidden"
+                  placeholder={placeholder}
+                  aria-label={placeholder}
+                  value={phone}
+                  maxLength={100}
+                  onChange={(e) => updateSearch(e.target.value)}
+                />
+                {phone && (
+                  <button
+                    type="button"
+                    aria-label={uiT('Clear search', 'खोज हटाएं')}
+                    onClick={() => updateSearch('')}
+                  >
+                    <X size={17} />
+                  </button>
                 )}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 xl:grid-cols-[400px_minmax(0,1fr)] gap-5 items-start">
-          {/* ─── LEFT: selection ─────────────────────────────────────── */}
-          <div className="space-y-4 xl:sticky xl:top-6">
-            {/* Search */}
-            <div className="bg-th-surface rounded-2xl shadow-lg p-4">
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Phone
-                    size={18}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-th-muted"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="tel"
-                    autoFocus
-                    placeholder={uiT('Search by mobile number...', 'मोबाइल नंबर से खोजें...')}
-                    aria-label={uiT('Search by mobile number', 'मोबाइल नंबर से खोजें')}
-                    value={phone}
-                    onChange={(e) => {
-                      resetSelection();
-                      setPhone(e.target.value);
-                      setMessage('');
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') searchCustomer();
-                    }}
-                    className="input-field pl-10 text-base"
-                  />
-                </div>
                 <button
-                  onClick={searchCustomer}
-                  disabled={isLoading || phone.replace(/\D/g, '').length < 3}
+                  className="py-2 text-th-accent disabled:text-th-secondary"
+                  disabled={isLoading || queue.loading || q.length < 3}
                   aria-label={uiT('Search customer', 'ग्राहक खोजें')}
-                  className="btn-primary px-6 py-3 flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isLoading ? (
-                    <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+                    <Loader2 className="animate-spin" size={18} />
                   ) : (
-                    <Search size={20} aria-hidden="true" />
+                    <Search size={18} />
                   )}
                 </button>
-              </div>
-              {message && !message.includes('✓') && !selectedOrder && (
-                <p className="mt-2 text-sm text-[#e74c3c]">{message}</p>
-              )}
-            </div>
-
-            {/* Ready orders (no customer selected) */}
-            {!selectedCustomer && (
-              <div className="bg-th-surface rounded-2xl shadow-lg p-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <Clock size={15} className="text-[#1ed760]" aria-hidden="true" />
-                  <p className="text-sm font-semibold text-th-text">
-                    {uiT('Ready for pickup', 'पिकअप के लिए तैयार')} ({readyOrders.length})
-                  </p>
+              </form>
+              <button
+                className={secondary + ' border border-th-border'}
+                onClick={queue.refresh}
+                disabled={queue.loading || isLoading}
+                aria-label={uiT('Refresh', 'रीफ़्रेश')}
+              >
+                <RefreshCw size={16} className={queue.loading ? 'animate-spin' : ''} />
+              </button>
+            </>
+          )}
+        </header>
+        {!selectedCustomer && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {periods.map(([key, label]) => (
+              <button
+                key={key}
+                className="rounded-md px-2.5 sm:px-3 min-h-10 text-[13px] sm:text-sm font-semibold border border-th-border bg-th-surface aria-pressed:bg-th-text aria-pressed:text-th-surface"
+                aria-pressed={queue.period === key}
+                onClick={() => {
+                  setCustomers([]);
+                  setMessage('');
+                  queue.filter(key);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+            {(q || queue.period !== 'all') && (
+              <button
+                className="text-sm font-semibold text-th-accent px-2"
+                onClick={() => {
+                  updateSearch('');
+                  queue.filter('all');
+                }}
+              >
+                {uiT('Reset', 'रीसेट')}
+              </button>
+            )}
+          </div>
+        )}
+        <div
+          className={
+            'grid gap-4 items-start ' +
+            (selectedOrder ? 'lg:grid-cols-[minmax(300px,0.9fr)_minmax(0,1.1fr)]' : '')
+          }
+        >
+          <section className="space-y-3 min-w-0 empty:hidden">
+            {selectedCustomer && (
+              <div className={panel}>
+                <div className="flex items-start gap-2 justify-between">
+                  <div>
+                    <h2 className="font-bold text-lg">{selectedCustomer.name}</h2>
+                    <a
+                      className="inline-flex items-center gap-2 text-th-secondary text-sm"
+                      href={'tel:' + selectedCustomer.mobile}
+                    >
+                      <Phone size={14} />
+                      {selectedCustomer.mobile}
+                    </a>
+                  </div>
+                  <button
+                    className={secondary}
+                    aria-label={uiT('View customer profile', 'प्रोफ़ाइल देखें')}
+                    onClick={() => navigate('/customers/' + selectedCustomer._id)}
+                  >
+                    <User size={16} />
+                  </button>
                 </div>
-                <div className="space-y-2 max-h-[55vh] overflow-y-auto scrollbar-none pr-1">
-                  {readyLoading && readyOrders.length === 0 ? (
-                    <ListLoading />
-                  ) : readyOrders.length > 0 ? (
-                    readyOrders.map(renderReadyCard)
-                  ) : (
-                    <p className="text-sm text-th-secondary text-center py-6">
-                      {uiT('No ready orders right now', 'अभी कोई तैयार ऑर्डर नहीं')}
-                    </p>
+                {selectedOrder && (
+                  <div className="border-t border-th-border pt-3 space-y-2 text-sm">
+                    <ProductLines
+                      order={selectedOrder}
+                      quantity={
+                        (selectedOrder.quantity || 1) > 1 ? selectedOrder.quantity : undefined
+                      }
+                      fallback={uiT('Order items', 'ऑर्डर आइटम')}
+                    />
+                    {delivered ? (
+                      <p className="text-th-secondary">{uiT('Delivered', 'डिलीवर')}</p>
+                    ) : (
+                      selectedOrder.deliveryDate && (
+                        <p className="font-semibold text-red-700 dark:text-red-300">
+                          {uiT('Due', 'तारीख')} · {formatShopDate(selectedOrder.deliveryDate)}
+                        </p>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            {!selectedOrder && error}
+            {!!customers.length && (
+              <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-2">
+                {customers.map((c) => (
+                  <button
+                    key={c._id}
+                    className="flex items-center justify-between gap-3 text-left rounded-lg border border-th-border bg-th-surface p-3 hover:bg-th-hover"
+                    onClick={() => selectCustomer(c)}
+                  >
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      <strong className="text-sm font-semibold">{c.name}</strong>
+                      <span className="block text-xs text-th-secondary mt-1">
+                        {[c.mobile, c.customerId].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                    <ChevronRight className="shrink-0" size={16} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+          {(!selectedOrder || orders.some((o) => o._id !== selectedOrder._id)) && (
+            <section className="space-y-3 min-w-0 order-last lg:order-none lg:col-start-1">
+              <h2 className="font-semibold text-sm">
+                {selectedOrder
+                  ? uiT('Other ready orders', 'अन्य तैयार ऑर्डर')
+                  : uiT('Ready for pickup', 'पिकअप के लिए तैयार')}{' '}
+                {selectedCustomer ? '· ' + ready.length : ''}
+              </h2>
+              {!selectedCustomer && (queue.loading || isLoading) ? (
+                <ListLoading />
+              ) : !selectedCustomer && queue.failed ? (
+                <ListError retry={queue.refresh} />
+              ) : !ready.length ? (
+                <div className={panel}>
+                  {q || queue.period !== 'all'
+                    ? uiT('No matching ready orders', 'कोई मिलान नहीं')
+                    : uiT('No orders ready for pickup', 'कोई ऑर्डर तैयार नहीं')}
+                </div>
+              ) : (
+                <RecordList mode="pickup">
+                  {ready.map((o) => {
+                    const select = () => (selectedCustomer ? selectOrder(o) : pickReadyOrder(o));
+                    return (
+                      <OrderRecord
+                        delivery
+                        key={o._id}
+                        order={
+                          selectedCustomer
+                            ? { ...o, billInfo: billForOrder(o, bills) ?? undefined }
+                            : o
+                        }
+                        fallback={selectedCustomer}
+                        onOpen={select}
+                      >
+                        <button className="record-action primary" onClick={select}>
+                          {uiT('Select', 'चुनें')}
+                          <ChevronRight size={16} />
+                        </button>
+                      </OrderRecord>
+                    );
+                  })}
+                </RecordList>
+              )}
+              {!selectedCustomer && !queue.failed && !queue.loading && queue.pages > 1 && (
+                <div className="flex gap-3 items-center justify-center">
+                  <button
+                    className={secondary}
+                    aria-label={uiT('Previous page', 'पिछला पृष्ठ')}
+                    disabled={queue.page <= 1}
+                    onClick={() => queue.setPage(queue.page - 1)}
+                  >
+                    <ChevronLeft size={17} />
+                  </button>
+                  <span className="text-sm">
+                    {queue.page} / {queue.pages}
+                  </span>
+                  <button
+                    className={secondary}
+                    aria-label={uiT('Next page', 'अगला पृष्ठ')}
+                    disabled={queue.page >= queue.pages}
+                    onClick={() => queue.setPage(queue.page + 1)}
+                  >
+                    <ChevronRight size={17} />
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
+          {selectedOrder && (
+            <section className={panel + ' lg:col-start-2 lg:row-start-1 lg:row-span-2'}>
+              {bill ? (
+                <div className="space-y-3 tabular-nums">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h3 className="font-semibold flex items-center gap-2">
+                      <Receipt size={17} className="text-th-accent" />
+                      {uiT('Bill summary', 'बिल सारांश')}
+                    </h3>
+                    <button
+                      className="text-sm text-th-accent underline underline-offset-4"
+                      onClick={() =>
+                        navigate(
+                          '/bills?' +
+                            new URLSearchParams({
+                              billId: bill._id,
+                              customerId: selectedCustomer!._id,
+                            })
+                        )
+                      }
+                    >
+                      {bill.billNumber}
+                    </button>
+                  </div>
+                  <div className="divide-y divide-th-border text-sm">
+                    {(bill.items ?? []).map((it, i) => (
+                      <div key={i} className="flex items-baseline gap-3 justify-between py-2">
+                        <span>
+                          {displayBillItem(it.description)}
+                          {it.quantity > 1 ? ' × ' + it.quantity : ''}
+                        </span>
+                        <span className="shrink-0">{money(it.quantity * it.unitPrice)}</span>
+                      </div>
+                    ))}
+                    {(bill.discount > 0 || bill.tax > 0) && (
+                      <div className="py-2 space-y-1 text-th-secondary">
+                        <div className="flex justify-between">
+                          <span>{uiT('Subtotal', 'उप-कुल')}</span>
+                          {money(bill.subtotal)}
+                        </div>
+                        {bill.discount > 0 && (
+                          <div className="flex justify-between">
+                            <span>{uiT('Total discounts', 'कुल छूट')}</span>−{money(bill.discount)}
+                          </div>
+                        )}
+                        <DiscountSummary entries={bill.discountDetails} />
+                        {bill.tax > 0 && (
+                          <div className="flex justify-between">
+                            <span>{uiT('Tax', 'कर')}</span>
+                            {money(bill.tax)}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex justify-between flex-wrap gap-2 rounded-lg bg-th-elevated px-3 py-3 text-xs text-th-secondary">
+                    <span>
+                      {uiT('Bill total', 'कुल बिल')}
+                      <strong className="block text-base text-th-text">
+                        {money(bill.totalAmount)}
+                      </strong>
+                    </span>
+                    <span>
+                      {uiT('Paid', 'भुगतान')}
+                      <strong className="block text-base text-th-text">
+                        {money(Math.max(0, bill.totalAmount - bill.pendingAmount))}
+                      </strong>
+                    </span>
+                    <span>
+                      {uiT('Balance due', 'बकाया')}
+                      <strong
+                        className={
+                          'block text-base ' +
+                          (collectable ? 'text-[rgb(var(--warning-text))]' : 'text-th-accent')
+                        }
+                      >
+                        {money(collectable)}
+                      </strong>
+                    </span>
+                  </div>
+                  {bill.pendingAmount > 0 && (
+                    <PickupDiscount
+                      base={collectable}
+                      draft={offer}
+                      onChange={setOffer}
+                      onApply={applyDiscount}
+                      saving={creating}
+                    />
+                  )}
+                  {bill.pendingAmount > 0 && (
+                    <>
+                      <hr className="border-th-border" />
+                      <div className="pt-1">
+                        <h3 className="text-sm font-semibold text-th-text mb-2">
+                          {uiT('Collect Payment', 'भुगतान एकत्र करें')}
+                        </h3>
+                        <SplitPaymentInput
+                          rows={splits}
+                          onChange={setSplits}
+                          collectable={collectable}
+                          modes={DELIVERY_MODES}
+                          variant="buttons"
+                          disabled={delivering}
+                          showMaxButton
+                          amountLabel={uiT('Amount', 'राशि')}
+                        />
+                      </div>
+                    </>
                   )}
                 </div>
-              </div>
-            )}
-
-            {/* Customer results */}
-            {customers.length > 0 && !selectedCustomer && (
-              <div className="bg-th-surface rounded-2xl shadow-lg p-4 space-y-2">
-                <p className="text-xs font-medium text-th-secondary uppercase tracking-wider">
-                  {customers.length} {uiT('customer(s) found', 'ग्राहक मिले')}
-                </p>
-                {customers.map(renderCustomerCard)}
-              </div>
-            )}
-
-            {/* Selected customer */}
-            {selectedCustomer && (
-              <div className="bg-th-surface rounded-2xl shadow-lg overflow-hidden">
-                <div className="p-4 border-b border-th-border">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 bg-[#1ed760]/10 rounded-full flex items-center justify-center text-[#1ed760] font-bold text-sm flex-shrink-0">
-                        {selectedCustomer.name?.charAt(0)?.toUpperCase() || '?'}
+              ) : showCreateBill ? (
+                <div className=" space-y-3">
+                  <h3 className="text-sm font-semibold text-th-text flex items-center gap-1.5">
+                    <FileText size={15} className="text-th-secondary" aria-hidden="true" />{' '}
+                    {uiT('Create Bill', 'बिल बनाएं')}
+                  </h3>
+                  <p className="text-xs text-th-secondary">
+                    {uiT(
+                      'Items auto-filled from order. Adjust as needed.',
+                      'आइटम ऑर्डर से स्वतः भरे गए। आवश्यकतानुसार समायोजित करें।'
+                    )}
+                  </p>
+                  <div className="space-y-2">
+                    {billItems.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="flex gap-1 flex-wrap items-center border-b border-th-border pb-2"
+                      >
+                        <div className="w-full">
+                          <input
+                            className="input-field text-sm"
+                            placeholder={uiT('Item description', 'आइटम विवरण')}
+                            aria-label={uiT('Item description', 'आइटम विवरण')}
+                            value={item.description}
+                            onChange={(e) => updateBillItem(idx, 'description', e.target.value)}
+                          />
+                        </div>
+                        <div className="w-14">
+                          <span className="text-xs text-th-secondary">{uiT('Qty', 'मात्रा')}</span>
+                          <input
+                            type="number"
+                            min="1"
+                            className="input-field text-sm text-center"
+                            placeholder={uiT('Qty', 'मात्रा')}
+                            aria-label={uiT('Quantity', 'मात्रा')}
+                            value={item.qty}
+                            onChange={(e) => updateBillItem(idx, 'qty', Number(e.target.value))}
+                          />
+                        </div>
+                        <div className="w-20">
+                          <span className="text-xs text-th-secondary">
+                            {uiT('Price (₹)', 'मूल्य (₹)')}
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            className="input-field text-sm text-right"
+                            placeholder={uiT('Price', 'मूल्य')}
+                            aria-label={uiT('Price', 'मूल्य')}
+                            value={item.price}
+                            onChange={(e) => updateBillItem(idx, 'price', Number(e.target.value))}
+                          />
+                        </div>
+                        <div className="w-14 text-right pt-2.5 text-sm font-medium text-th-secondary">
+                          ₹
+                          {(item.qty * item.price).toLocaleString('en-IN', {
+                            maximumFractionDigits: 2,
+                          })}
+                        </div>
+                        <button
+                          onClick={() => removeBillItem(idx)}
+                          aria-label={uiT('Remove bill item', 'बिल आइटम हटाएं')}
+                          className="p-2 hover:bg-[#e74c3c]/10 rounded-lg text-[#e74c3c]"
+                        >
+                          <X size={16} aria-hidden="true" />
+                        </button>
                       </div>
-                      <div className="min-w-0">
-                        <p className="font-semibold text-th-text truncate">
-                          {selectedCustomer.name}
-                        </p>
-                        <p className="text-sm text-th-secondary">{selectedCustomer.mobile}</p>
-                      </div>
-                    </div>
+                    ))}
+                    <button
+                      onClick={addBillItem}
+                      aria-label={uiT('Add bill item', 'बिल आइटम जोड़ें')}
+                      className="flex items-center gap-1.5 text-sm text-[#1ed760] hover:text-[#1ed760]/80 font-medium"
+                    >
+                      <Plus size={14} aria-hidden="true" /> {uiT('Add Item', 'आइटम जोड़ें')}
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    <PickupDiscount base={billSubtotal} draft={newOffer} onChange={setNewOffer} />
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      disabled={creating || !!newPreview.error}
+                      onClick={handleCreateBill}
+                      aria-label={uiT('Create bill', 'बिल बनाएं')}
+                      className={primary + ' flex-1 flex-wrap px-2'}
+                    >
+                      {uiT('Create bill', 'बिल बनाएं')} · {money(billTotal)}
+                    </button>
                     <button
                       onClick={() => {
-                        resetSelection();
+                        setShowCreateBill(false);
+                        setNewOffer(emptyDiscount);
                       }}
-                      aria-label={uiT('Change customer', 'ग्राहक बदलें')}
-                      className="text-sm text-th-secondary hover:text-th-text flex-shrink-0"
+                      aria-label={uiT('Cancel bill creation', 'बिल निर्माण रद्द करें')}
+                      className="btn-secondary px-2 py-2 text-sm"
                     >
-                      {uiT('Change', 'बदलें')}
+                      {uiT('Cancel', 'रद्द करें')}
                     </button>
                   </div>
                 </div>
-
-                {/* Order list */}
-                <div className="p-4">
-                  <p className="text-xs font-semibold text-th-secondary uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                    <Package size={14} aria-hidden="true" /> {uiT('Orders Ready', 'ऑर्डर तैयार')} (
-                    {orders.length})
-                  </p>
-                  {isLoading && orders.length === 0 ? (
-                    <ListLoading />
-                  ) : orders.length === 0 ? (
-                    <div className="text-center py-8 text-sm text-th-secondary bg-th-elevated rounded-xl">
-                      {uiT('No orders ready for pickup', 'पिकअप के लिए कोई ऑर्डर तैयार नहीं')}
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {orders.map((o) => (
-                        <div
-                          key={o._id}
-                          onClick={() => selectOrder(o)}
-                          role="button"
-                          aria-label={uiT('Select order', 'ऑर्डर चुनें')}
-                          className={`flex items-center justify-between p-3.5 rounded-xl cursor-pointer transition-all ${
-                            selectedOrder?._id === o._id
-                              ? 'bg-[#1ed760]/10 ring-1 ring-[#1ed760]/40'
-                              : 'bg-th-elevated hover:bg-th-card'
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="font-medium text-th-text truncate">
-                              {orderItemsLabel(o)}
-                            </p>
-                            <p className="text-xs text-th-secondary mt-0.5">
-                              {o.deliveryDate &&
-                                `Expected: ${new Date(o.deliveryDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-3 ml-3">
-                            {bills.some((b) => b.visitId === (o.visitId || o._id)) ? (
-                              <span className="flex items-center gap-1 text-xs font-medium text-[#1ed760] bg-[#1ed760]/10 px-2.5 py-1 rounded-lg">
-                                <Check size={10} aria-hidden="true" /> {uiT('Billed', 'बिल बनाया')}
-                              </span>
-                            ) : (
-                              <span className="text-xs font-medium text-th-secondary bg-th-elevated px-2.5 py-1 rounded-lg border border-th-border">
-                                {uiT('No Bill', 'कोई बिल नहीं')}
-                              </span>
-                            )}
-                            <ChevronRight size={16} className="text-th-muted" aria-hidden="true" />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* ─── RIGHT: order + bill + deliver ───────────────────────── */}
-          <div className="space-y-4">
-            {!selectedOrder ? (
-              <div className="bg-th-surface rounded-2xl shadow-lg flex flex-col items-center justify-center py-16 px-6 text-center">
-                <div className="w-14 h-14 bg-th-elevated rounded-full flex items-center justify-center mb-4">
-                  <Package size={28} className="text-th-muted" aria-hidden="true" />
-                </div>
-                <p className="text-lg font-bold text-th-text">
-                  {uiT('No order selected', 'कोई ऑर्डर चुना नहीं गया')}
-                </p>
-                <p className="text-sm text-th-secondary mt-1 max-w-sm">
-                  {uiT(
-                    'Search a customer or pick a ready order to start pickup.',
-                    'शुरू करने के लिए ग्राहक खोजें या तैयार ऑर्डर चुनें।'
-                  )}
-                </p>
-              </div>
-            ) : (
-              <div className="bg-th-surface rounded-2xl shadow-lg p-5 space-y-5">
-                {/* Order header */}
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 bg-[#1ed760]/10 rounded-full flex items-center justify-center text-[#1ed760] font-bold text-base flex-shrink-0">
-                      {selectedCustomer?.name?.charAt(0)?.toUpperCase() || '?'}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[17px] font-bold text-th-text truncate">
-                        {selectedCustomer?.name || '—'}
-                      </p>
-                      <p className="text-sm text-th-secondary">{selectedCustomer?.mobile}</p>
-                    </div>
+              ) : (
+                <div className="text-center py-6 space-y-3 bg-th-elevated rounded-lg">
+                  <FileText size={32} className="mx-auto text-th-muted" aria-hidden="true" />
+                  <div>
+                    <p className="text-sm font-medium text-th-secondary">
+                      {uiT('No bill found for this order', 'इस ऑर्डर के लिए कोई बिल नहीं मिला')}
+                    </p>
+                    <p className="text-xs text-th-muted mt-0.5">
+                      {uiT(
+                        'Create a bill from the order items to proceed.',
+                        'आगे बढ़ने के लिए ऑर्डर आइटम से बिल बनाएं।'
+                      )}
+                    </p>
                   </div>
                   <button
                     onClick={() => {
-                      setSelectedOrder(null);
-                      setBill(null);
+                      setShowCreateBill(true);
                     }}
-                    aria-label={uiT('Change order', 'ऑर्डर बदलें')}
-                    className="text-xs text-[#1ed760] hover:text-[#1ed760]/80 flex-shrink-0"
+                    aria-label={uiT('Create bill from order', 'ऑर्डर से बिल बनाएं')}
+                    className="btn-primary btn-sm flex items-center gap-1 mx-auto"
                   >
-                    {uiT('Change', 'बदलें')}
+                    <Plus size={14} aria-hidden="true" /> {uiT('Create Bill', 'बिल बनाएं')}
                   </button>
                 </div>
+              )}
 
-                {/* Order items */}
-                <div>
-                  <h3 className="text-sm font-semibold text-th-text flex items-center gap-1.5 mb-2">
-                    <Package size={15} className="text-[#1ed760]" aria-hidden="true" />{' '}
-                    {uiT('Order Details', 'ऑर्डर विवरण')}
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {(selectedOrder as any).frame && (
-                      <div className="bg-th-elevated rounded-lg px-4 py-3">
-                        <p className="text-[14px] text-[#1ed760] uppercase tracking-wider mb-0.5 flex items-center gap-1">
-                          <Glasses size={11} aria-hidden="true" /> {uiT('Frame', 'फ्रेम')}
-                        </p>
-                        <p className="text-sm font-medium text-th-text">
-                          {selectedOrder.frameBrand
-                            ? `${selectedOrder.frameBrand} ${selectedOrder.frameModel || ''}`.trim()
-                            : (selectedOrder as any).frame}
-                        </p>
-                        {(selectedOrder as any).framePrice > 0 && (
-                          <p className="text-xs text-th-secondary mt-0.5">
-                            ₹{(selectedOrder as any).framePrice}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                    {selectedOrder.lensBrand && (
-                      <div className="bg-th-elevated rounded-lg px-4 py-3">
-                        <p className="text-[14px] text-th-secondary uppercase tracking-wider mb-0.5 flex items-center gap-1">
-                          <Eye size={11} aria-hidden="true" /> {uiT('Lens', 'लेंस')}
-                        </p>
-                        <p className="text-sm font-medium text-th-text">
-                          {selectedOrder.lensBrand}
-                          {selectedOrder.lensType ? ` · ${selectedOrder.lensType}` : ''}
-                        </p>
-                        {(selectedOrder as any).lensPrice > 0 && (
-                          <p className="text-xs text-th-secondary mt-0.5">
-                            ₹{(selectedOrder as any).lensPrice}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                    {selectedOrder.deliveryDate && (
-                      <div className="bg-th-elevated rounded-lg px-4 py-3">
-                        <p className="text-[14px] text-th-secondary uppercase tracking-wider mb-0.5">
-                          {uiT('Delivery Date', 'डिलीवरी तिथि')}
-                        </p>
-                        <p className="text-sm font-medium">
-                          {new Date(selectedOrder.deliveryDate).toLocaleDateString('en-IN', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric',
-                          })}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Bill section */}
-                {bill ? (
-                  <div className="bg-th-elevated rounded-lg p-4 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-semibold text-th-text flex items-center gap-1.5">
-                        <Receipt size={15} className="text-[#1ed760]" aria-hidden="true" />{' '}
-                        {uiT('Bill Summary', 'बिल सारांश')}
-                      </h3>
-                      <span className="text-xs font-medium text-[#1ed760] bg-[#1ed760]/10 px-2.5 py-0.5 rounded-lg">
-                        {bill.billNumber}
-                      </span>
-                    </div>
-                    <div className="space-y-1 text-sm">
-                      {(bill.items || []).map((it, i) => (
-                        <div key={i} className="flex justify-between text-th-secondary">
-                          <span className="text-xs">
-                            {it.description} ×{it.quantity || 1}
-                          </span>
-                          <span>₹{((it.quantity || 1) * (it.unitPrice || 0)).toFixed(0)}</span>
-                        </div>
-                      ))}
-                    </div>
-                    <hr className="border-th-border" />
-                    {bill.subtotal > 0 && (
-                      <div className="flex justify-between text-sm text-th-secondary">
-                        <span>{uiT('Subtotal', 'उप-कुल')}</span>
-                        <span>₹{bill.subtotal?.toFixed(0)}</span>
-                      </div>
-                    )}
-                    {bill.discount > 0 && (
-                      <div className="flex justify-between text-sm text-[#e74c3c]">
-                        <span>{uiT('Discount', 'छूट')}</span>
-                        <span>-₹{bill.discount?.toFixed(0)}</span>
-                      </div>
-                    )}
-                    {bill.ayushmanApplied && (
-                      <div className="flex justify-between text-sm text-[#1ed760] font-medium">
-                        <span>
-                          {uiT('Ayushman Discount', 'आयुष्मान छूट')} ({uiT('50%', '50%')})
-                        </span>
-                        <span>-₹{(bill.ayushmanDiscount || 0).toFixed(0)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between text-sm font-bold text-th-text">
-                      <span>{uiT('Total', 'कुल')}</span>
-                      <span>₹{bill.totalAmount?.toFixed(0) || '0'}</span>
-                    </div>
-                    {bill.advancePaid > 0 && (
-                      <div className="flex justify-between text-sm text-[#1ed760] font-medium">
-                        <span>{uiT('Advance Paid', 'अग्रिम भुगतान')}</span>
-                        <span>₹{bill.advancePaid?.toFixed(0)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between text-base font-bold text-[#e74c3c]">
-                      <span>{uiT('Pending', 'बाकी')}</span>
-                      <span>₹{bill.pendingAmount?.toFixed(0) || '0'}</span>
-                    </div>
-
-                    {bill.pendingAmount > 0 && (
-                      <>
-                        <hr className="border-th-border" />
-                        <div className="pt-1">
-                          <h3 className="text-sm font-semibold text-th-text mb-2">
-                            {uiT('Collect Payment', 'भुगतान एकत्र करें')}
-                          </h3>
-                          <SplitPaymentInput
-                            rows={splits}
-                            onChange={setSplits}
-                            collectable={collectable}
-                            modes={DELIVERY_MODES}
-                            variant="buttons"
-                            disabled={delivering}
-                            showMaxButton
-                            amountLabel={uiT('Amount', 'राशि')}
-                          />
-                        </div>
-                      </>
-                    )}
-                  </div>
-                ) : showCreateBill ? (
-                  <div className="bg-th-elevated rounded-lg p-4 space-y-3">
-                    <h3 className="text-sm font-semibold text-th-text flex items-center gap-1.5">
-                      <FileText size={15} className="text-th-secondary" aria-hidden="true" />{' '}
-                      {uiT('Create Bill', 'बिल बनाएं')}
-                    </h3>
-                    <p className="text-xs text-th-secondary">
+              {error}
+              {bill && !(delivered && !collectable) && (
+                <>
+                  {invalid || overAllocated ? (
+                    <p role="alert" className="text-sm text-red-500">
                       {uiT(
-                        'Items auto-filled from order. Adjust as needed.',
-                        'आइटम ऑर्डर से स्वतः भरे गए। आवश्यकतानुसार समायोजित करें।'
+                        'Enter a valid amount within the balance.',
+                        'बकाया के भीतर मान्य राशि भरें।'
                       )}
                     </p>
-                    <div className="space-y-2">
-                      {billItems.map((item, idx) => (
-                        <div
-                          key={idx}
-                          className="flex gap-2 items-start bg-th-elevated p-3 rounded-lg"
-                        >
-                          <div className="flex-1">
-                            <input
-                              className="input-field text-sm"
-                              placeholder={uiT('Item description', 'आइटम विवरण')}
-                              aria-label={uiT('Item description', 'आइटम विवरण')}
-                              value={item.description}
-                              onChange={(e) => updateBillItem(idx, 'description', e.target.value)}
-                            />
-                          </div>
-                          <div className="w-16">
-                            <input
-                              type="number"
-                              min="1"
-                              className="input-field text-sm text-center"
-                              placeholder={uiT('Qty', 'मात्रा')}
-                              aria-label={uiT('Quantity', 'मात्रा')}
-                              value={item.qty}
-                              onChange={(e) => updateBillItem(idx, 'qty', Number(e.target.value))}
-                            />
-                          </div>
-                          <div className="w-24">
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              className="input-field text-sm text-right"
-                              placeholder={uiT('Price', 'मूल्य')}
-                              aria-label={uiT('Price', 'मूल्य')}
-                              value={item.price}
-                              onChange={(e) => updateBillItem(idx, 'price', Number(e.target.value))}
-                            />
-                          </div>
-                          <div className="w-16 text-right pt-2.5 text-sm font-medium text-th-secondary">
-                            ₹{(item.qty * item.price).toFixed(0)}
-                          </div>
-                          <button
-                            onClick={() => removeBillItem(idx)}
-                            aria-label={uiT('Remove bill item', 'बिल आइटम हटाएं')}
-                            className="p-2 hover:bg-[#e74c3c]/10 rounded-lg text-[#e74c3c]"
-                          >
-                            <X size={16} aria-hidden="true" />
-                          </button>
-                        </div>
-                      ))}
-                      <button
-                        onClick={addBillItem}
-                        aria-label={uiT('Add bill item', 'बिल आइटम जोड़ें')}
-                        className="flex items-center gap-1.5 text-sm text-[#1ed760] hover:text-[#1ed760]/80 font-medium"
-                      >
-                        <Plus size={14} aria-hidden="true" /> {uiT('Add Item', 'आइटम जोड़ें')}
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className="w-32">
-                        <label className="block text-xs font-medium text-th-secondary mb-1">
-                          {uiT('Discount', 'छूट')} (₹)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          className="input-field text-sm"
-                          aria-label={uiT('Discount amount', 'छूट राशि')}
-                          value={billDiscount}
-                          onChange={(e) => setBillDiscount(Number(e.target.value))}
-                        />
-                      </div>
-                      <div className="flex-1 text-right">
-                        <p className="text-xs text-th-secondary">
-                          {uiT('Subtotal', 'उप-कुल')}:{' '}
-                          <span className="font-medium text-th-text">
-                            ₹{billSubtotal.toFixed(0)}
-                          </span>
-                        </p>
-                        <p className="text-lg font-bold text-th-text">
-                          {uiT('Total', 'कुल')}: ₹{billTotal.toFixed(0)}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        onClick={handleCreateBill}
-                        aria-label={uiT('Create bill', 'बिल बनाएं')}
-                        className="btn-primary flex items-center gap-2 px-6 py-3"
-                      >
-                        <Plus size={18} aria-hidden="true" /> {uiT('Create Bill', 'बिल बनाएं')} — ₹
-                        {billTotal.toFixed(0)}
-                      </button>
-                      <button
-                        onClick={() => setShowCreateBill(false)}
-                        aria-label={uiT('Cancel bill creation', 'बिल निर्माण रद्द करें')}
-                        className="btn-secondary px-6 py-3"
-                      >
-                        {uiT('Cancel', 'रद्द करें')}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-center py-6 space-y-3 bg-th-elevated rounded-lg">
-                    <FileText size={32} className="mx-auto text-th-muted" aria-hidden="true" />
-                    <div>
-                      <p className="text-sm font-medium text-th-secondary">
-                        {uiT('No bill found for this order', 'इस ऑर्डर के लिए कोई बिल नहीं मिला')}
+                  ) : (
+                    remaining > 0 && (
+                      <p className="text-sm font-semibold">
+                        {uiT('Balance after pickup', 'शेष राशि')} · {money(remaining)}
                       </p>
-                      <p className="text-xs text-th-muted mt-0.5">
-                        {uiT(
-                          'Create a bill from the order items to proceed.',
-                          'आगे बढ़ने के लिए ऑर्डर आइटम से बिल बनाएं।'
-                        )}
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => {
-                        setShowCreateBill(true);
-                      }}
-                      aria-label={uiT('Create bill from order', 'ऑर्डर से बिल बनाएं')}
-                      className="btn-primary btn-sm flex items-center gap-1 mx-auto"
-                    >
-                      <Plus size={14} aria-hidden="true" /> {uiT('Create Bill', 'बिल बनाएं')}
-                    </button>
-                  </div>
-                )}
-
-                {/* Messages */}
-                {message && (
-                  <div
-                    className={`rounded-lg p-3 text-sm ${
-                      message.includes('✓')
-                        ? 'bg-[#1ed760]/10 text-[#1ed760]'
-                        : 'bg-[#e74c3c]/10 text-[#e74c3c]'
-                    }`}
-                  >
-                    {message}
-                  </div>
-                )}
-
-                {/* Action buttons */}
-                <div className="flex flex-wrap gap-3 pt-3 border-t border-th-border">
+                    )
+                  )}
+                  {offer.text && (
+                    <p className="text-sm text-th-secondary">
+                      {uiT(
+                        'Apply or clear the discount before continuing.',
+                        'पहले छूट लागू करें या हटाएँ।'
+                      )}
+                    </p>
+                  )}
                   <button
-                    onClick={() => setShowConfirmDeliver(true)}
-                    disabled={delivering || !bill || overAllocated}
-                    aria-label={uiT('Deliver order', 'ऑर्डर डिलीवर करें')}
-                    className="bg-[#1ed760] hover:bg-[#1db954] text-black font-bold uppercase tracking-wider text-xs rounded-lg flex items-center gap-2 px-8 py-3.5 disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 transition-all shadow-[0_8px_24px_rgb(30,215,96,0.3)]"
+                    className={primary + ' w-full'}
+                    disabled={
+                      !!offer.text ||
+                      delivering ||
+                      invalid ||
+                      overAllocated ||
+                      (delivered && !collectAmount)
+                    }
+                    onClick={openConfirmation}
                   >
-                    {delivering ? (
-                      <Loader2 size={20} className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Check size={20} aria-hidden="true" />
-                    )}
-                    {(selectedOrder as any)?.status === 'Delivered'
-                      ? `${uiT('Collect Payment', 'भुगतान एकत्र करें')} ₹${collectAmount}`
-                      : (bill?.pendingAmount ?? 0) > 0
-                        ? `${uiT('Deliver & Collect', 'डिलीवर करें और एकत्र करें')} ₹${collectAmount}`
-                        : uiT('Mark Delivered', 'डिलीवर चिन्हित करें')}
+                    <Check size={18} />
+                    {action} {collectAmount > 0 && money(collectAmount)}
                   </button>
-                  <button
-                    onClick={() => navigate(`/customers/${selectedCustomer!._id}`)}
-                    aria-label={uiT('View customer profile', 'ग्राहक प्रोफ़ाइल देखें')}
-                    className="bg-th-elevated hover:bg-th-hover text-th-text font-bold uppercase tracking-wider text-xs rounded-lg flex items-center gap-2 px-6 py-3.5 transition-all"
-                  >
-                    <User size={20} aria-hidden="true" /> {uiT('View Profile', 'प्रोफ़ाइल देखें')}
-                  </button>
-                </div>
-                {!bill && (
-                  <p className="text-xs text-amber-500 text-center">
-                    {uiT(
-                      'Create a bill first to mark as delivered',
-                      'डिलीवर चिन्हित करने के लिए पहले बिल बनाएं'
-                    )}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
+                </>
+              )}
+              {delivered && !collectable && <p>{uiT('Paid in full', 'पूरा भुगतान हुआ')}</p>}
+            </section>
+          )}
         </div>
-      </div>
-
-      {/* Confirm modal */}
-      {showConfirmDeliver && (
-        <div
-          className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 animate-fade-in"
-          onClick={() => setShowConfirmDeliver(false)}
-        >
-          <div
-            className="bg-th-surface rounded-lg p-6 max-w-sm w-full mx-4 shadow-lg animate-scale-in"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-12 h-12 bg-[#1ed760]/10 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Package size={24} className="text-[#1ed760]" aria-hidden="true" />
-            </div>
-            {(selectedOrder as any)?.status === 'Delivered' ? (
-              <>
-                <h3 className="text-lg font-bold text-th-text text-center mb-2">
-                  {uiT('Collect Payment', 'भुगतान एकत्र करें')}
-                </h3>
-                <p className="text-sm text-th-secondary text-center mb-5">
-                  {isSplitActive(splits)
-                    ? nonZeroRows(splits).map((r, i) => (
-                        <span key={`${r.mode}-${i}`} className="block">
-                          {uiT('Collect', 'एकत्र करें')} ₹{r.amount.toLocaleString('en-IN')}{' '}
-                          {uiT('via', 'द्वारा')} {r.mode}
-                          {i < nonZeroRows(splits).length - 1 ? ' +' : '?'}
-                        </span>
-                      ))
-                    : `${uiT('Collect', 'एकत्र करें')} ₹${collectAmount} ${uiT('via', 'द्वारा')} ${collectMode}?`}
-                </p>
-              </>
-            ) : (
-              <>
-                <h3 className="text-lg font-bold text-th-text text-center mb-2">
-                  {uiT('Confirm Delivery', 'डिलीवरी की पुष्टि करें')}
-                </h3>
-                <p className="text-sm text-th-secondary text-center mb-5">
-                  {collectAmount > 0
-                    ? isSplitActive(splits)
-                      ? `${uiT('Mark as delivered and collect', 'डिलीवर करें और एकत्र करें')} ₹${collectAmount} ${uiT('across', 'across')} ${nonZeroRows(
-                          splits
-                        )
-                          .map((r) => r.mode)
-                          .join(' + ')}?`
-                      : `Mark as delivered and collect ₹${collectAmount} via ${collectMode}?`
-                    : uiT('Mark this order as Delivered?', 'इस ऑर्डर को डिलीवर चिन्हित करें?')}
-                </p>
-              </>
-            )}
-            <div className="space-y-2">
+      </fieldset>
+      <Modal
+        size="sm"
+        open={showConfirmDeliver}
+        onClose={() => !delivering && setShowConfirmDeliver(false)}
+        title={action}
+      >
+        {selectedOrder && (
+          <div className="space-y-3 text-sm text-th-text">
+            <strong>
+              {selectedCustomer?.name} · {bill?.billNumber}
+            </strong>
+            <p>
+              {reference(selectedOrder)}
+              <ProductLines order={selectedOrder} />
+            </p>
+            <CollectionDateField
+              value={collectionDate}
+              onChange={setCollectionDate}
+              delivery={!delivered}
+              collecting={collectAmount > 0}
+              disabled={delivering}
+            />
+            {nonZeroRows(splits).map((r, i) => (
+              <div key={i} className="flex justify-between font-semibold">
+                <span>{r.mode}</span>
+                {money(r.amount)}
+              </div>
+            ))}
+            <p className="border-t border-th-border pt-3">
+              {uiT('Balance after payment', 'शेष राशि')} · {money(remaining)}
+            </p>
+            <div className="flex gap-2">
               <button
-                onClick={handleDeliver}
                 disabled={delivering}
-                aria-label={uiT('Confirm', 'पुष्टि करें')}
-                className="w-full bg-[#1ed760] hover:bg-[#1db954] text-black font-bold uppercase tracking-wider text-xs rounded-lg flex items-center justify-center gap-2 py-3.5 disabled:opacity-50 active:scale-95 transition-all shadow-[0_8px_24px_rgb(30,215,96,0.3)]"
-              >
-                {delivering ? (
-                  <Loader2 size={20} className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <Check size={20} aria-hidden="true" />
-                )}
-                {(selectedOrder as any)?.status === 'Delivered'
-                  ? delivering
-                    ? uiT('Collecting...', 'एकत्र हो रहा है...')
-                    : uiT('Confirm Collection', 'एकत्रीकरण की पुष्टि करें')
-                  : delivering
-                    ? uiT('Delivering...', 'डिलीवर हो रहा है...')
-                    : uiT('Confirm Delivery', 'डिलीवरी की पुष्टि करें')}
-              </button>
-              <button
+                className={secondary}
                 onClick={() => setShowConfirmDeliver(false)}
-                disabled={delivering}
-                aria-label={uiT('Cancel', 'रद्द करें')}
-                className="w-full bg-th-elevated hover:bg-th-hover text-th-text font-bold uppercase tracking-wider text-xs rounded-lg py-3.5 transition-all"
               >
                 {uiT('Cancel', 'रद्द करें')}
               </button>
+              <button
+                disabled={delivering || !validCollectionDay(collectionDate)}
+                className={primary + ' flex-1'}
+                onClick={handleDeliver}
+              >
+                {delivering ? (
+                  <Loader2 className="animate-spin" size={16} />
+                ) : (
+                  uiT('Confirm', 'पुष्टि करें')
+                )}
+              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

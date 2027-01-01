@@ -1,51 +1,31 @@
+import DirectorySearch from '../components/DirectorySearch';
+import { shopDay } from '../utils/date';
 import React, { useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { useTranslate } from '../context/TranslateContext';
 import PageSkeleton from '../components/PageSkeleton';
 import Modal from '../components/Modal';
-import {
-  Eye,
-  Phone,
-  Glasses,
-  Layers,
-  CalendarDays,
-  CalendarClock,
-  Search,
-  ArrowRight,
-  Undo2,
-  Check,
-  Package,
-  Loader2,
-  Minus,
-  Plus,
-  RefreshCw,
-  ShoppingBag,
-  FlaskConical,
-  FileText,
-  Ban,
-  Truck,
-  ReceiptText,
-  X,
-} from 'lucide-react';
+import { Eye, Undo2, Split, Package, Loader2, Minus, Plus, RefreshCw, Truck } from 'lucide-react';
 import DateRangePicker from '../components/DateRangePicker';
 import { orderService } from '../services';
 import { useVisibilityPolling } from '../hooks';
-import { compactRx } from '../utils/rx';
-import type { Order, OrderStatus } from '../types';
-
-const STATUS_STEPS: readonly OrderStatus[] = [
-  'Draft',
-  'Ordered',
-  'In Lab',
-  'Ready',
-  'Delivered',
-] as const;
+import { RecordList } from '../components/RecordList';
+import OrderRecord from '../components/OrderRecord';
+import {
+  icons,
+  reference,
+  STATUS_STEPS,
+  stageLabels,
+  orderContact,
+  type OrderSummary as OrderCard,
+} from '../utils/orderStages';
+import type { OrderStatus } from '../types';
 
 const PAGE_SIZE = 50;
 
-const VALID_NEXT: Record<OrderStatus, OrderStatus | undefined> = {
+const VALID_NEXT: Record<OrderStatus, 'Ordered' | 'In Lab' | 'Ready' | undefined> = {
   Draft: 'Ordered',
   Ordered: 'In Lab',
   'In Lab': 'Ready',
@@ -54,72 +34,27 @@ const VALID_NEXT: Record<OrderStatus, OrderStatus | undefined> = {
   Cancelled: undefined,
 };
 
-interface OrderCard extends Order {
-  frame?: string;
-  lens?: string;
-  billInfo?: NonNullable<Order['billInfo']> & { billNumber?: string };
-  accessories?: string[];
-}
-
-const icons = {
-  Draft: FileText,
-  Ordered: ShoppingBag,
-  'In Lab': FlaskConical,
-  Ready: Package,
-  Delivered: Check,
-  Cancelled: Ban,
-};
-const colors = {
-  Draft: 'bg-th-elevated text-th-secondary',
-  Ordered: 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  'In Lab': 'bg-violet-500/10 text-violet-700 dark:text-violet-300',
-  Ready: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  Delivered: 'bg-th-elevated text-th-secondary',
-  Cancelled: 'bg-red-500/10 text-red-700 dark:text-red-300',
-};
 const iconBtn =
   'inline-flex items-center justify-center h-10 w-10 shrink-0 rounded-lg bg-th-elevated hover:bg-th-hover text-th-secondary hover:text-th-text disabled:opacity-40';
 const primary =
-  'flex items-center justify-center gap-2 rounded-lg px-3 h-10 bg-[#1ed760] text-black font-semibold text-sm hover:brightness-105 disabled:opacity-50';
-const money = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
-function reference(o: Order) {
-  return 'ORD-' + o._id.replace(/-/g, '').slice(-8).toUpperCase();
-}
-function date(value: string) {
-  return new Date(value).toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    year: '2-digit',
-  });
-}
-function todayStr(): string {
-  const d = new Date();
-  return (
-    d.getFullYear() +
-    '-' +
-    String(d.getMonth() + 1).padStart(2, '0') +
-    '-' +
-    String(d.getDate()).padStart(2, '0')
-  );
-}
-
+  'flex items-center justify-center gap-2 rounded-lg px-3 h-10 bg-th-text text-th-surface font-semibold text-sm hover:brightness-105 disabled:opacity-50';
 export default function Orders() {
   const toast = useToast();
   const navigate = useNavigate();
   const { user } = useAuth();
   const canManage = user?.role === 'owner';
-  const [input, setInput] = useState('');
-  const [search, setSearch] = useState('');
+  const [params] = useSearchParams();
+  const initialSearch = params.get('search')?.slice(0, 100).trim() || '';
+  const [input, setInput] = useState(initialSearch);
+  const [search, setSearch] = useState(initialSearch);
+  const targetId = params.get('orderId');
+  const query = targetId && search === reference({ _id: targetId }) ? 'ORD-' + targetId : search;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [dates, setDates] = useState(false);
   const { uiT } = useTranslate();
-  const [filter, setFilter] = useState<string>('all');
+  const [filter, setFilter] = useState<string>(
+    STATUS_STEPS.find((status) => status === params.get('status')) || 'all'
+  );
   const pending = React.useRef(new Set<string>());
   const [statusLoading, setStatusLoading] = useState(new Set<string>());
   const listRequest = React.useRef(0);
@@ -131,9 +66,9 @@ export default function Orders() {
     max: number;
   } | null>(null);
   const [advanceQty, setAdvanceQty] = useState<number>(1);
-  const [startDate, setStartDate] = useState<string>(todayStr());
-  const [endDate, setEndDate] = useState<string>(todayStr());
-  const [showAll, setShowAll] = useState<boolean>(false);
+  const [startDate, setStartDate] = useState<string>(shopDay());
+  const [endDate, setEndDate] = useState<string>(shopDay());
+  const [showAll, setShowAll] = useState<boolean>(params.get('dates') === 'all');
   const [list, setList] = useState<OrderCard[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [page, setPage] = useState<number>(1);
@@ -154,7 +89,7 @@ export default function Orders() {
   const fetchOrders = useCallback(async () => {
     const params: Record<string, string | number> = { page, limit: PAGE_SIZE };
     if (filter !== 'all') params.status = filter;
-    if (search) params.search = search;
+    if (query) params.search = query;
     if (!across) {
       params.startDate = startDate;
       params.endDate = endDate;
@@ -178,11 +113,11 @@ export default function Orders() {
       setTotal(res.data.total ?? res.data.data.length);
       setPages(res.data.pages ?? 1);
     }
-  }, [startDate, endDate, across, search, filter, page, uiT]);
+  }, [startDate, endDate, across, query, filter, page, uiT]);
 
   const fetchCounts = useCallback(async () => {
     const params: { startDate?: string; endDate?: string; search?: string } = {};
-    if (search) params.search = search;
+    if (query) params.search = query;
     if (!across) {
       params.startDate = startDate;
       params.endDate = endDate;
@@ -191,7 +126,7 @@ export default function Orders() {
     const res = await orderService.statusCounts(params).catch(() => null);
     if (request !== countsRequest.current) return;
     setCounts(res?.success && res.data ? res.data : {});
-  }, [startDate, endDate, across, search]);
+  }, [startDate, endDate, across, query]);
 
   const refresh = useCallback(() => {
     fetchOrders();
@@ -269,7 +204,7 @@ export default function Orders() {
     }
   }
 
-  function move(order: OrderCard, back = false) {
+  function move(order: OrderCard, back = false, split = false) {
     const fwd = order.forwardedCount || 0;
     const nextStatus = back
       ? fwd
@@ -278,33 +213,21 @@ export default function Orders() {
       : VALID_NEXT[order.status];
     if (!nextStatus) return;
     const max = back ? fwd || 1 : (order.quantity || 1) - fwd;
-    setAdvanceQty(max);
+    if (!split) {
+      void doAdvance(order, nextStatus, max, back);
+      return;
+    }
+    setAdvanceQty(1);
     setAdvanceModal({ order, nextStatus, back, max });
   }
-  function customerName(o: OrderCard): string {
-    if (typeof o.customer === 'object' && o.customer?.name) return o.customer.name;
-    if (typeof o.customerId === 'object' && o.customerId?.name) return o.customerId.name;
-    return '\u2014';
-  }
-
-  function customerMobile(o: OrderCard): string {
-    if (typeof o.customer === 'object' && o.customer?.mobile) return o.customer.mobile;
-    if (typeof o.customerId === 'object' && o.customerId?.mobile) return o.customerId.mobile;
-    return '';
-  }
-
-  if (loading) return <PageSkeleton page="orders" />;
-
-  const allCount = Object.values(counts).reduce((a, b) => a + b, 0);
-  const labels = {
-    Draft: uiT('Draft', 'ड्राफ्ट'),
-    Ordered: uiT('Ordered', 'ऑर्डर किया'),
-    'In Lab': uiT('In Lab', 'लैब में'),
-    Ready: uiT('Ready', 'तैयार'),
-    Delivered: uiT('Delivered', 'डिलीवर'),
-    Cancelled: uiT('Cancelled', 'रद्द'),
-    all: uiT('All', 'सभी'),
+  const labels = { ...stageLabels(uiT), all: uiT('All', 'सभी') };
+  const advanceLabels = {
+    Ordered: uiT('Place order', 'ऑर्डर करें'),
+    'In Lab': uiT('Send to lab', 'लैब भेजें'),
+    Ready: uiT('Mark ready', 'तैयार करें'),
   };
+  if (loading) return <PageSkeleton page="orders" />;
+  const allCount = Object.values(counts).reduce((a, b) => a + b, 0);
   const modal = advanceModal;
   const reset = () => {
     setPage(1);
@@ -312,7 +235,6 @@ export default function Orders() {
     setSearch('');
     setCustomDates(false);
     setShowAll(true);
-    setDates(false);
     setFilter('all');
   };
   return (
@@ -322,29 +244,40 @@ export default function Orders() {
           {uiT('Orders', 'ऑर्डर')}{' '}
           <span className="text-th-secondary text-base font-medium">{total}</span>
         </h1>
-        <div className="flex gap-2 items-center w-full sm:w-auto sm:flex-1 sm:max-w-xl">
-          <div className="flex min-w-0 flex-1 items-center gap-2 px-3 h-11 rounded-lg border border-th-border bg-th-surface focus-within:border-[#1ed760]">
-            <Search size={18} className="text-th-secondary shrink-0" />
-            <input
-              aria-label={uiT('Search orders', 'ऑर्डर खोजें')}
-              className="min-w-0 w-full bg-transparent outline-none text-sm"
-              placeholder={uiT(
-                'Name, phone, order ID, bill or brand',
-                'नाम, फ़ोन, ऑर्डर, बिल या ब्रांड'
-              )}
-              value={input}
-              maxLength={100}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setInput('');
-              }}
-            />
-            {input && (
-              <button aria-label={uiT('Clear search', 'खोज हटाएं')} onClick={() => setInput('')}>
-                <X size={17} />
-              </button>
-            )}
-          </div>
+        <DateRangePicker
+          className="md:order-last"
+          label={
+            across
+              ? uiT('All dates', 'सभी तारीख')
+              : startDate === shopDay() && endDate === shopDay()
+                ? uiT('Today', 'आज')
+                : startDate === endDate
+                  ? startDate
+                  : startDate + ' – ' + endDate
+          }
+          startDate={across ? '' : startDate}
+          endDate={across ? '' : endDate}
+          onChange={(a, b) => {
+            setPage(1);
+            setCustomDates(true);
+            setStartDate(a);
+            setEndDate(b);
+            setShowAll(false);
+          }}
+          onAll={() => {
+            setPage(1);
+            setCustomDates(false);
+            setShowAll(true);
+          }}
+        />
+        <div className="flex gap-2 items-center w-full md:w-auto md:flex-1 md:max-w-xl md:ml-auto">
+          <DirectorySearch
+            label={uiT('Search orders', 'ऑर्डर खोजें')}
+            placeholder={uiT('Name, phone or order ID', 'नाम, फोन या ऑर्डर')}
+            value={input}
+            busy={busy || search !== input.trim()}
+            onChange={(value) => setInput(value.slice(0, 100))}
+          />
           <button
             aria-label={uiT('Refresh orders', 'रीफ़्रेश करें')}
             title={uiT('Refresh', 'रीफ़्रेश करें')}
@@ -355,71 +288,24 @@ export default function Orders() {
           </button>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2 justify-between">
-        <div className="flex flex-wrap gap-1.5">
-          {(['all', ...STATUS_STEPS, 'Cancelled'] as const).map((key) => (
-            <button
-              key={key}
-              aria-pressed={filter === key}
-              onClick={() => {
-                setFilter(key);
-                setPage(1);
-              }}
-              className="flex items-center gap-2 bg-th-surface border border-th-border rounded-lg py-2 px-3 text-sm font-semibold text-th-secondary hover:text-th-text aria-pressed:bg-[#1ed760] aria-pressed:text-black"
-            >
-              {labels[key]}
-              <span className="opacity-75 text-xs tabular-nums">
-                {key === 'all' ? allCount : counts[key] || 0}
-              </span>
-            </button>
-          ))}
-        </div>
-        <button
-          aria-expanded={dates}
-          className="flex items-center gap-2 text-sm font-semibold py-2 px-3 rounded-lg border border-th-border bg-th-surface"
-          onClick={() => {
-            if (dates) {
-              setDates(false);
-            } else {
-              setDates(true);
-            }
-            setPage(1);
-          }}
-        >
-          <CalendarDays size={16} />
-          {across
-            ? uiT('All dates', 'सभी तारीख')
-            : startDate === todayStr() && endDate === todayStr()
-              ? uiT('Today', 'आज')
-              : startDate + ' – ' + endDate}
-        </button>
-      </div>
-      {dates && (
-        <div className="flex flex-wrap items-center gap-3 bg-th-surface rounded-xl p-3">
-          <DateRangePicker
-            startDate={startDate}
-            endDate={endDate}
-            onChange={(a, b) => {
-              setPage(1);
-              setCustomDates(true);
-              setStartDate(a);
-              setEndDate(b);
-              setShowAll(false);
-            }}
-          />
+      <div className="flex flex-wrap gap-1.5">
+        {(['all', ...STATUS_STEPS, 'Cancelled'] as const).map((key) => (
           <button
-            className="px-3 py-2 text-sm font-semibold rounded-lg bg-th-elevated"
+            key={key}
+            aria-pressed={filter === key}
             onClick={() => {
+              setFilter(key);
               setPage(1);
-              setCustomDates(false);
-              setShowAll(true);
-              setDates(false);
             }}
+            className="flex items-center gap-2 bg-th-surface border border-th-border rounded-lg py-2 px-3 text-sm font-semibold text-th-secondary hover:text-th-text aria-pressed:bg-th-text aria-pressed:text-th-surface aria-pressed:hover:text-th-surface"
           >
-            {uiT('All dates', 'सभी तारीख')}
+            {labels[key]}
+            <span className="opacity-75 text-xs tabular-nums">
+              {key === 'all' ? allCount : counts[key] || 0}
+            </span>
           </button>
-        </div>
-      )}
+        ))}
+      </div>
       {error ? (
         <button role="alert" className="p-4 rounded-lg bg-th-surface" onClick={refresh}>
           {error}
@@ -433,222 +319,91 @@ export default function Orders() {
           </button>
         </div>
       ) : (
-        <div
-          aria-busy={busy}
-          className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,310px),1fr))]"
-        >
+        <RecordList mode="orders" busy={busy}>
           {list.map((o) => {
-            const name = customerName(o),
-              phone = customerMobile(o),
-              id = reference(o),
-              qty = o.quantity || 1,
-              fwd = o.forwardedCount || 0;
+            const fwd = o.forwardedCount || 0;
             const cid = typeof o.customerId === 'object' ? o.customerId?._id : o.customerId;
-            const view = () => navigate('/customers/' + cid + '?visitId=' + (o.visitId || ''));
+            const view = () =>
+              navigate(
+                '/customers/' +
+                  cid +
+                  '?visitId=' +
+                  (o.visitId || '') +
+                  '&orderId=' +
+                  encodeURIComponent(o._id)
+              );
             const next = VALID_NEXT[o.status],
               stage = STATUS_STEPS.indexOf(o.status),
               active = stage >= 0 && stage < 4;
-            const Icon = icons[o.status] || Package;
-            const late = active && o.deliveryDate && o.deliveryDate.slice(0, 10) < todayStr();
-            const frame = [o.frameBrand || o.frame, o.frameModel, o.frameColor, o.frameSize]
-              .filter(Boolean)
-              .join(' · ');
-            const lens = [o.lensBrand || o.lens, o.lensType, o.lensIndex, o.coating]
-              .filter(Boolean)
-              .join(' · ');
-            const due = o.billInfo?.pendingAmount;
+            const NextIcon = next && icons[next];
             const back = fwd
               ? uiT('Undo forwarded pairs', 'जोड़ी वापस लें')
               : uiT('Back to ', 'वापस जाएँ ') + labels[STATUS_STEPS[stage - 1]];
             const locked = statusLoading.has(o._id) || busy || search !== input.trim();
             return (
-              <article
-                key={o._id}
-                className="rounded-xl border border-th-border bg-th-surface p-4 flex flex-col gap-3 min-w-0 w-full max-w-[480px]"
-              >
-                <div className="flex items-start gap-2 justify-between">
-                  <div className="min-w-0">
-                    <button
-                      onClick={view}
-                      className="block text-left truncate max-w-full font-bold text-lg hover:underline"
-                    >
-                      {name}
-                    </button>
-                    {phone && (
-                      <a
-                        className="flex gap-1.5 items-center text-sm text-th-secondary hover:underline"
-                        href={'tel:' + phone.replace(/[^+0-9]/g, '')}
-                      >
-                        <Phone size={13} />
-                        {phone}
-                      </a>
-                    )}
-                  </div>
-                  <span
-                    className={
-                      'flex items-center gap-1.5 rounded-md py-1.5 px-2 text-xs font-semibold shrink-0 ' +
-                      colors[o.status]
-                    }
-                  >
-                    <Icon size={14} />
-                    {labels[o.status]}
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2 justify-between text-xs text-th-secondary">
-                  <span className="font-mono">{id}</span>
-                  <span className="flex items-center gap-1.5">
-                    <CalendarDays size={14} />
-                    {date(o.createdAt)}
-                  </span>
-                </div>
-                {stage >= 0 && (
-                  <div className="flex gap-1" aria-hidden="true">
-                    {STATUS_STEPS.map((step, i) => (
-                      <span
-                        key={step}
-                        className="flex-1 bg-th-elevated h-1 rounded-sm overflow-hidden"
-                      >
-                        <span
-                          className="block h-full bg-[#1bb654]"
-                          style={{
-                            width:
-                              i <= stage
-                                ? '100%'
-                                : i === stage + 1
-                                  ? (100 * fwd) / qty + '%'
-                                  : '0%',
-                          }}
-                        />
-                      </span>
-                    ))}
+              <OrderRecord key={o._id} order={o} onOpen={view} showProgress>
+                {canManage && active && next && ((o.quantity || 1) - fwd > 1 || fwd > 1) && (
+                  <div className="flex gap-1 basis-full justify-end">
+                    {([true, false] as const).map((undo) => {
+                      const count = undo ? fwd : (o.quantity || 1) - fwd;
+                      return count > 1 ? (
+                        <button
+                          key={String(undo)}
+                          className="flex gap-1 items-center text-xs text-th-secondary hover:underline py-1"
+                          disabled={locked}
+                          onClick={() => move(o, undo, true)}
+                        >
+                          <Split size={13} />
+                          {undo ? uiT('Undo some', 'कुछ वापस लें') : uiT('Move some', 'कुछ आगे बढ़ाएं')}
+                        </button>
+                      ) : null;
+                    })}
                   </div>
                 )}
-                <div className="space-y-2 text-sm [overflow-wrap:anywhere]">
-                  <div className="flex gap-2 items-start">
-                    <Glasses size={18} className="shrink-0 text-th-secondary" />
-                    <span className="flex-1">
-                      {frame || uiT('Frame unspecified', 'फ्रेम दर्ज नहीं')}
-                    </span>
-                    <b className="text-xs px-2 py-1 rounded-md bg-th-elevated">× {qty}</b>
-                  </div>
-                  {lens && (
-                    <div className="flex gap-2 items-start">
-                      <Layers size={16} className="shrink-0 text-th-secondary" />
-                      {lens}
-                    </div>
-                  )}
-                  {o.prescription ||
-                  o.accessories?.length ||
-                  o.rightLensStatus !== 'pending' ||
-                  o.leftLensStatus !== 'pending' ? (
-                    <details className="text-xs text-th-secondary">
-                      <summary className="cursor-pointer py-1 font-semibold">
-                        {uiT('Lens details & extras', 'लेंस और अन्य विवरण')}
-                      </summary>
-                      {(['rightEye', 'leftEye'] as const).map((eye, i) => {
-                        const rx = o.prescription?.[eye];
-                        return (
-                          <p className="py-1" key={eye}>
-                            {i ? 'L' : 'R'} · {compactRx(rx?.dv, rx?.nv) || '—'} ·{' '}
-                            {(i ? o.leftLensStatus : o.rightLensStatus) || 'pending'}
-                          </p>
-                        );
-                      })}
-                      {o.accessories?.join(' · ')}
-                    </details>
-                  ) : null}
-                </div>
-                <div className="mt-auto space-y-2">
-                  {fwd > 0 && (
-                    <p className="text-xs font-semibold">
-                      {fwd} / {qty} → {next ? labels[next] : labels.Delivered}
-                    </p>
-                  )}
-                  {active && o.deliveryDate && (
-                    <div
-                      className={
-                        'flex items-center gap-2 text-sm ' +
-                        (late ? 'text-red-600 dark:text-red-300' : 'text-th-secondary')
-                      }
-                    >
-                      <CalendarClock size={16} />
-                      {late ? uiT('Overdue', 'देरी') : uiT('Due', 'डिलीवरी')} ·{' '}
-                      {date(o.deliveryDate)}
-                    </div>
-                  )}
-                  {o.billInfo && (
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-                      <ReceiptText size={15} />
-                      {o.billInfo.billNumber} {money.format(o.billInfo.totalAmount)}
-                      <span
-                        className={
-                          'ml-auto ' +
-                          (due
-                            ? 'text-amber-700 dark:text-amber-300'
-                            : 'text-[rgb(var(--accent-text))]')
-                        }
-                      >
-                        {due
-                          ? money.format(due) + ' ' + uiT('due', 'बाकी')
-                          : uiT('Paid', 'भुगतान हुआ')}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex items-center gap-2 pt-3 border-t border-th-border">
-                    <button
-                      aria-label={uiT('View order', 'ऑर्डर देखें') + ' ' + id}
-                      title={uiT('View order', 'ऑर्डर देखें')}
-                      onClick={view}
-                      className={iconBtn}
-                    >
-                      <Eye size={18} />
-                    </button>
-                    {canManage && active && (stage > 0 || fwd > 0) && (
-                      <button
-                        disabled={locked}
-                        onClick={() => move(o, true)}
-                        className={iconBtn}
-                        title={back}
-                        aria-label={back}
-                      >
-                        <Undo2 size={18} />
-                      </button>
-                    )}
-                    {canManage && next ? (
-                      <button
-                        disabled={locked}
-                        className={primary + ' flex-1'}
-                        onClick={() => move(o)}
-                      >
-                        {locked ? (
-                          <Loader2 size={16} className="animate-spin" />
-                        ) : (
-                          <ArrowRight size={17} />
-                        )}
-                        {labels[next]}
-                      </button>
-                    ) : o.status === 'Ready' ? (
-                      <button
-                        className={primary + ' flex-1'}
-                        onClick={() => navigate('/pickup?orderId=' + o._id)}
-                      >
-                        <Truck size={17} />
-                        {uiT('Pickup', 'पिकअप')}
-                      </button>
+                {canManage && active && (stage > 0 || fwd > 0) && (
+                  <button
+                    disabled={locked}
+                    onClick={() => move(o, true)}
+                    className="record-icon"
+                    title={back}
+                    aria-label={back}
+                  >
+                    <Undo2 size={17} />
+                  </button>
+                )}
+                {canManage && next ? (
+                  <button
+                    disabled={locked}
+                    className={next === 'Ordered' ? 'record-icon' : 'record-action primary'}
+                    aria-label={advanceLabels[next]}
+                    title={advanceLabels[next]}
+                    onClick={() => move(o)}
+                  >
+                    {statusLoading.has(o._id) ? (
+                      <Loader2 size={16} className="animate-spin" />
                     ) : (
-                      <button
-                        onClick={view}
-                        className="text-sm font-medium ml-auto hover:underline"
-                      >
-                        {uiT('Customer record', 'ग्राहक विवरण')} →
-                      </button>
+                      NextIcon && <NextIcon size={17} />
                     )}
-                  </div>
-                </div>
-              </article>
+                    {next !== 'Ordered' && advanceLabels[next]}
+                  </button>
+                ) : o.status === 'Ready' ? (
+                  <button
+                    className="record-action primary"
+                    onClick={() => navigate('/pickup?orderId=' + o._id)}
+                  >
+                    <Truck size={17} />
+                    {uiT('Pickup', 'पिकअप')}
+                  </button>
+                ) : (
+                  <button onClick={view} className="record-action">
+                    <Eye size={17} />
+                    {uiT('View order', 'ऑर्डर देखें')}
+                  </button>
+                )}
+              </OrderRecord>
             );
           })}
-        </div>
+        </RecordList>
       )}
       {pages > 1 && (
         <div className="flex items-center justify-center gap-3">
@@ -675,16 +430,12 @@ export default function Orders() {
       {modal && (
         <Modal
           open
-          title={
-            modal.back
-              ? uiT('Correct stage', 'चरण ठीक करें')
-              : uiT('Move order', 'ऑर्डर आगे बढ़ाएं')
-          }
+          title={uiT('Choose pairs', 'जोड़ी चुनें')}
           onClose={() => setAdvanceModal(null)}
           size="sm"
         >
           <p className="text-sm text-th-secondary">
-            {customerName(modal.order)} · {reference(modal.order)}
+            {orderContact(modal.order).name || '—'} · {reference(modal.order)}
           </p>
           <p className="mt-3 font-bold">
             {modal.back && modal.order.forwardedCount
@@ -693,10 +444,7 @@ export default function Orders() {
           </p>
           <p className="text-sm my-3 text-th-secondary">
             {modal.back
-              ? uiT(
-                  'Messages already sent cannot be recalled.',
-                  'भेजे गए संदेश वापस नहीं लिए जा सकते।'
-                )
+              ? uiT('Messages already sent cannot be recalled.', 'भेजे गए संदेश वापस नहीं लिए जा सकते।')
               : uiT(
                   'Completing a stage may notify the customer.',
                   'चरण पूरा होने पर ग्राहक को संदेश मिल सकता है।'
@@ -737,8 +485,7 @@ export default function Orders() {
                 void doAdvance(modal.order, modal.nextStatus, advanceQty, modal.back);
               }}
             >
-              <Check size={16} />
-              {uiT('Confirm', 'पुष्टि')}
+              {modal.back ? uiT('Undo', 'वापस लें') : uiT('Move', 'आगे बढ़ाएं')}
             </button>
           </div>
         </Modal>

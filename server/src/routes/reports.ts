@@ -8,6 +8,7 @@ const router = Router();
 const gridQuery = z.object({
   page: z.coerce.number().int().min(1).max(1000000).default(1),
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  search: z.string().trim().max(100).optional(),
   startDate: z.iso.date().optional(),
   endDate: z.iso.date().optional(),
 });

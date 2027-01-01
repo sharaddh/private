@@ -1,46 +1,53 @@
+import DirectorySearch from '../components/DirectorySearch';
+import { customerLookup } from '../utils/customerLookup';
+import { visitCurrency, suggestName } from '../utils/visit';
+import CustomerReminder from '../components/CustomerReminder';
+import OrderPrescription from '../components/OrderPrescription';
+import { RecordList, RecordIdentity, RecordBalance } from '../components/RecordList';
+import { colors, reference, stageLabels } from '../utils/orderStages';
+import Modal from '../components/Modal';
 import ListError from '../components/ListError';
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { createPortal } from 'react-dom';
+import './customers.css';
 import api from '../api';
 import { clearAllCache } from '../hooks/useCache';
 import { useDebounce } from '../hooks';
 import { useCustomerFieldSuggestions } from '../hooks/useCustomerSuggestions';
 import PageSkeleton from '../components/PageSkeleton';
 import SmartSuggestInput from '../components/smart/SmartSuggestInput';
-import ShineCard from '../components/ShineCard';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useTranslate } from '../context/TranslateContext';
 import { customerService } from '../services';
 import {
+  Bell,
   Edit2,
   Trash2,
-  UserPlus,
-  Search,
+  UserRound,
   Phone,
   Users,
-  X,
   MapPin,
   Tag,
   Activity,
-  IndianRupee,
-  Calendar,
-  Glasses,
+  History,
+  ReceiptText,
+  Plus,
 } from 'lucide-react';
 import type {
   Customer,
   CustomerFormData,
   Prescription,
   Order,
-  EyeData,
   PaginatedResponse,
   PaginationParams,
 } from '../types';
 
 interface CardDetail {
+  loadedAt?: number;
   loading: boolean;
-  prescriptions: Prescription[];
+  prescriptions: (Prescription & { _id?: string; createdAt?: string })[];
+  failed?: boolean;
   orders: Order[];
 }
 
@@ -48,53 +55,32 @@ function fmtDate(d?: string | Date): string {
   if (!d) return '—';
   const date = new Date(d);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
-
-function signedNum(v?: number | string | null): string {
-  if (v == null || v === '') return '—';
-  const n = Number(v);
-  if (Number.isNaN(n)) return '—';
-  return `${n > 0 ? '+' : ''}${n.toFixed(2)}`;
-}
-
-function rxSummary(p?: Prescription | null): string {
-  if (!p) return '';
-  const r = p.rightEye?.dv as Partial<EyeData> | undefined;
-  const l = p.leftEye?.dv as Partial<EyeData> | undefined;
-  const rx = (e?: Partial<EyeData>): string => {
-    if (e?.sph == null) return '—';
-    const cyl = e.cyl ? ` / ${signedNum(e.cyl)}` : '';
-    return `${signedNum(e.sph)}${cyl}`;
-  };
-  const bits = [`R ${rx(r)}`, `L ${rx(l)}`];
-  if (p.pd) bits.push(`PD ${p.pd}`);
-  return bits.join('   ');
-}
-
-const ORDER_COLORS: Record<string, string> = {
-  Ready: 'bg-[#1ed760]/15 text-[#1ed760]',
-  'In Lab': 'bg-[#3b82f6]/15 text-[#3b82f6]',
-  Ordered: 'bg-[#a78bfa]/15 text-[#a78bfa]',
-  Delivered: 'bg-th-elevated text-th-secondary',
-  Pending: 'bg-[#e8a427]/15 text-[#e8a427]',
-  Cancelled: 'bg-red-500/10 text-red-400',
-};
 
 const PAGE_SIZE = 40;
+const PREVIEW_SIZE = 3;
+function recentRows<T>(data: T[] | PaginatedResponse<T> | undefined) {
+  const rows = Array.isArray(data) ? data : data?.data;
+  if (!Array.isArray(rows)) throw new Error('History unavailable');
+  return rows.slice(0, PREVIEW_SIZE);
+}
+
+type CustomerFilter = 'all' | 'due' | 'abha' | 'unvisited';
 
 export default function Customers(): React.JSX.Element {
   const toast = useToast();
   const [list, setList] = useState<Customer[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [ayushmanFilter, setAyushmanFilter] = useState<'all' | 'abha'>('all');
+  const [customerFilter, setCustomerFilter] = useState<CustomerFilter>('all');
   const [page, setPage] = useState<number>(1);
   const [pages, setPages] = useState<number>(1);
   const [total, setTotal] = useState<number>(0);
-  const [abhaCount, setAbhaCount] = useState<number>(0);
-  const debouncedSearch = useDebounce(searchQuery, 350);
-  const [showForm, setShowForm] = useState<boolean>(false);
+  const [abhaCount, setAbhaCount] = useState<number>();
+  const lookup = customerLookup(searchQuery);
+  const debouncedSearch = useDebounce(lookup, 220);
+
   const [editing, setEditing] = useState<Customer | null>(null);
   const [form, setForm] = useState<CustomerFormData>({
     name: '',
@@ -115,178 +101,142 @@ export default function Customers(): React.JSX.Element {
     options: customerNameSuggestions,
     loading: customerNamesLoading,
     reload: reloadCustomerNames,
-  } = useCustomerFieldSuggestions('name', showForm);
+  } = useCustomerFieldSuggestions('name', !!editing);
   const {
     options: citySuggestions,
     loading: citiesLoading,
     reload: reloadCities,
-  } = useCustomerFieldSuggestions('city', showForm);
+  } = useCustomerFieldSuggestions('city', !!editing);
   const navigate = useNavigate();
   const { isStaff } = useAuth();
   const { uiT } = useTranslate();
+  const [listRevision, setListRevision] = useState(0);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [recalculating, setRecalculating] = useState<boolean>(false);
   const [detailMap, setDetailMap] = useState<Record<string, CardDetail>>({});
-  const [hover, setHover] = useState<null | {
-    c: Customer;
-    left: number;
-    top: number;
-    width: number;
-  }>(null);
-  const hoverCloseTimer = useRef<number | null>(null);
+  const [reminderId, setReminderId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Customer | null>(null);
+  const detail = preview && detailMap[preview._id];
+  const labels = stageLabels(uiT);
   const detailFetching = useRef<Set<string>>(new Set());
 
   async function loadCardDetail(id: string) {
     if (detailFetching.current.has(id)) return;
-    if (detailMap[id]) return;
+    const loadedAt = detailMap[id]?.loadedAt;
+    if (loadedAt && Date.now() - loadedAt < 60_000) return;
     detailFetching.current.add(id);
     setDetailMap((m) => ({ ...m, [id]: { loading: true, prescriptions: [], orders: [] } }));
     try {
+      const query = new URLSearchParams({ customerId: id, limit: String(PREVIEW_SIZE) });
       const [rxRes, ordRes] = await Promise.all([
-        api.get<Prescription[]>('/api/prescriptions?customerId=' + id),
-        api.get<Order[]>('/api/orders?customerId=' + id),
+        api.get<Prescription[] | PaginatedResponse<Prescription>>('/api/prescriptions?' + query),
+        api.get<Order[] | PaginatedResponse<Order>>('/api/orders?' + query),
       ]);
-      const listOf = (res: unknown): unknown[] => {
-        const data = (res as { data?: unknown })?.data;
-        if (Array.isArray(data)) return data as unknown[];
-        if (
-          data &&
-          typeof data === 'object' &&
-          Array.isArray((data as Record<string, unknown>).data)
-        )
-          return ((data as Record<string, unknown>).data as unknown[]) || [];
-        return [];
-      };
-      const prescriptions = (listOf(rxRes) as Prescription[]).filter((p) => p && p.rightEye);
-      const orders = listOf(ordRes) as Order[];
-      setDetailMap((m) => ({ ...m, [id]: { loading: false, prescriptions, orders } }));
+      if (!rxRes.success || !ordRes.success) throw new Error('History unavailable');
+      const prescriptions = recentRows(rxRes.data).filter(
+        (p) => p && (p.rightEye || p.leftEye || p.pd)
+      );
+      const orders = recentRows(ordRes.data);
+      const fetchedAt = Date.now();
+      setDetailMap((m) => ({
+        ...m,
+        [id]: { loading: false, loadedAt: fetchedAt, prescriptions, orders },
+      }));
     } catch {
-      setDetailMap((m) => ({ ...m, [id]: { loading: false, prescriptions: [], orders: [] } }));
+      setDetailMap((m) => ({
+        ...m,
+        [id]: { loading: false, failed: true, prescriptions: [], orders: [] },
+      }));
     } finally {
       detailFetching.current.delete(id);
     }
   }
 
-  function openHover(e: React.MouseEvent<Element>, c: Customer) {
-    if (hoverCloseTimer.current) {
-      window.clearTimeout(hoverCloseTimer.current);
-      hoverCloseTimer.current = null;
-    }
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setHover({ c, left: rect.left, top: rect.top, width: rect.width });
-    loadCardDetail(c._id);
-  }
-
-  function closeHoverSoon() {
-    if (hoverCloseTimer.current) window.clearTimeout(hoverCloseTimer.current);
-    hoverCloseTimer.current = window.setTimeout(() => setHover(null), 180);
-  }
-
-  function cancelCloseHover() {
-    if (hoverCloseTimer.current) {
-      window.clearTimeout(hoverCloseTimer.current);
-      hoverCloseTimer.current = null;
-    }
-  }
-
-  const generation = useRef(0);
   const [failed, setFailed] = useState(false);
-  const firstLoad = useRef<boolean>(true);
+  const [loadedKey, setLoadedKey] = useState('');
+  const requestKey = JSON.stringify([page, lookup, customerFilter, listRevision]);
+  const busy = loadedKey !== requestKey;
 
-  const fetchCustomers = useCallback(async (): Promise<void> => {
-    const current = ++generation.current;
-    if (firstLoad.current) setLoading(true);
-    try {
-      const params: PaginationParams = { page, limit: PAGE_SIZE };
-      const q = debouncedSearch.trim();
-      if (q) params.search = q;
-      if (ayushmanFilter === 'abha') params.isAyushman = true;
-
-      const res = await customerService.list<PaginatedResponse<Customer>>(params);
-      if (generation.current !== current) return;
-      if (!res.success || !res.data) throw new Error();
-      setFailed(false);
-      const data = res.data as unknown;
-      if (Array.isArray(data)) {
-        setList(data as Customer[]);
-        setTotal(data.length);
-        setPages(1);
-      } else {
-        const page_ = data as { data?: Customer[]; total?: number; pages?: number } | undefined;
-        const rows = page_?.data ?? [];
-        setList(rows);
-        setTotal(page_?.total ?? rows.length);
-        setPages(page_?.pages ?? 1);
-      }
-    } catch {
-      if (current !== generation.current) return;
-      setFailed(true);
-      setList([]);
-      setTotal(0);
-      setPages(1);
-    } finally {
-      if (current === generation.current) {
-        firstLoad.current = false;
-        setLoading(false);
-      }
-    }
-  }, [page, debouncedSearch, ayushmanFilter]);
-
-  const fetchAbhaCount = useCallback(async (): Promise<void> => {
-    try {
-      const res = await customerService.list<PaginatedResponse<Customer>>({
-        limit: 1,
-        isAyushman: true,
-      });
-      const data = res.data as unknown as { total?: number } | undefined;
-      setAbhaCount(typeof data?.total === 'number' ? data.total : 0);
-    } catch {
-      setAbhaCount(0);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchCustomers();
-    return () => {
-      generation.current++;
-    };
-  }, [fetchCustomers]);
-
-  useEffect(() => {
-    fetchAbhaCount();
-  }, [fetchAbhaCount]);
-
-  // Reset to the first page whenever the query or filter changes.
-  useEffect(() => {
+  function changeSearch(value: string) {
+    setSearchQuery(value);
     setPage(1);
-  }, [debouncedSearch, ayushmanFilter]);
-
-  const refetch = useCallback(
-    (invalidate?: boolean): void => {
-      if (invalidate) clearAllCache();
-      fetchCustomers();
-      fetchAbhaCount();
-    },
-    [fetchCustomers, fetchAbhaCount]
-  );
-
-  function openCreate(): void {
-    setEditing(null);
-    setForm({
-      name: '',
-      email: '',
-      mobile: '',
-      alternateMobile: '',
-      address: '',
-      city: '',
-      age: '',
-      gender: '',
-      tags: '',
-      isAyushman: false,
-      abhaNumber: '',
-    });
-    setShowForm(true);
-    setError('');
   }
+  function changeFilter(value: CustomerFilter) {
+    setCustomerFilter(value);
+    setPage(1);
+  }
+  function refreshList() {
+    setListRevision((revision) => revision + 1);
+  }
+
+  useEffect(() => {
+    if (lookup !== debouncedSearch) return;
+    let active = true;
+    async function fetchCustomers() {
+      try {
+        const params: PaginationParams & { hasBalance?: boolean; noVisits?: boolean } = {
+          page,
+          limit: PAGE_SIZE,
+        };
+        const q = debouncedSearch.trim();
+        if (q) params.search = q;
+        if (customerFilter === 'abha') params.isAyushman = true;
+        if (customerFilter === 'due') params.hasBalance = true;
+        if (customerFilter === 'unvisited') params.noVisits = true;
+
+        const res = await customerService.list<PaginatedResponse<Customer>>(params);
+        if (!active) return;
+        if (!res.success || !res.data) throw new Error();
+        setFailed(false);
+        const data = res.data as unknown;
+        if (Array.isArray(data)) {
+          setList(data as Customer[]);
+          setTotal(data.length);
+          setPages(1);
+        } else {
+          const page_ = data as { data?: Customer[]; total?: number; pages?: number } | undefined;
+          const rows = page_?.data ?? [];
+          if (!rows.length && page > 1 && page > (page_?.pages || 1)) {
+            setPage(Math.max(1, page_?.pages || 1));
+            return;
+          }
+          setList(rows);
+          setTotal(page_?.total ?? rows.length);
+          setPages(page_?.pages ?? 1);
+        }
+      } catch {
+        if (!active) return;
+        setFailed(true);
+        setList([]);
+        setTotal(0);
+        setPages(1);
+      } finally {
+        if (active) {
+          setLoading(false);
+          setLoadedKey(requestKey);
+        }
+      }
+    }
+    void fetchCustomers();
+    return () => {
+      active = false;
+    };
+  }, [page, lookup, debouncedSearch, customerFilter, requestKey]);
+
+  useEffect(() => {
+    let active = true;
+    customerService
+      .list<PaginatedResponse<Customer>>({ limit: 1, isAyushman: true })
+      .then((res) => {
+        if (active) setAbhaCount(res.data?.total);
+      })
+      .catch(() => {
+        if (active) setAbhaCount(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [listRevision]);
 
   function openEdit(c: Customer): void {
     setEditing(c);
@@ -303,12 +253,12 @@ export default function Customers(): React.JSX.Element {
       isAyushman: c.isAyushman || false,
       abhaNumber: c.abhaNumber || '',
     });
-    setShowForm(true);
     setError('');
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
+    if (!editing || deletingId || isLoading) return;
     setIsLoading(true);
     setError('');
     try {
@@ -322,19 +272,13 @@ export default function Customers(): React.JSX.Element {
         email: form.email || undefined,
         mobile: form.mobile || undefined,
       };
-      const res = editing
-        ? await customerService.update<Customer>(editing._id, payload)
-        : await customerService.create<Customer>(payload);
+      const res = await customerService.update<Customer>(editing._id, payload);
       if (res.success) {
         void reloadCustomerNames();
         void reloadCities();
-        setShowForm(false);
-        if (!editing && res.data?._id) {
-          navigate(`/customers/${res.data._id}`);
-        } else {
-          fetchCustomers();
-          fetchAbhaCount();
-        }
+        setEditing(null);
+        refreshList();
+        toast.success(uiT('Customer updated', 'ग्राहक अपडेट किया गया'));
       } else setError(res.message || uiT('Operation failed', 'ऑपरेशन विफल'));
     } catch {
       setError(uiT('An error occurred', 'एक त्रुटि हुई'));
@@ -343,53 +287,76 @@ export default function Customers(): React.JSX.Element {
     }
   }
 
-  async function handleDelete(id: string): Promise<void> {
+  async function handleDelete(customer: Customer): Promise<void> {
     if (
+      deletingId ||
       !confirm(
         uiT(
-          'Are you sure you want to delete this customer?',
-          'क्या आप वाकई इस ग्राहक को हटाना चाहते हैं?'
+          'Permanently delete ' +
+            customer.name +
+            '? This also removes visits, prescriptions, orders, bills, payments and pending WhatsApp updates. This cannot be undone.',
+          customer.name +
+            ' को हमेशा के लिए हटाएं? उनकी विज़िट, पर्चे, ऑर्डर, बिल, भुगतान और लंबित WhatsApp अपडेट भी हट जाएंगे। इसे वापस नहीं किया जा सकता।'
         )
       )
     )
       return;
-    const res = await customerService.remove<Customer>(id);
-    if (res.success) {
-      fetchCustomers();
-      fetchAbhaCount();
+    setDeletingId(customer._id);
+    try {
+      const res = await customerService.remove(customer._id);
+      if (!res.success) {
+        toast.error(
+          res.message ||
+            uiT(
+              'Could not delete customer. Please retry.',
+              'ग्राहक नहीं हटाया जा सका। दोबारा कोशिश करें।'
+            )
+        );
+        return;
+      }
+      setEditing(null);
+      setList((rows) => rows.filter((c) => c._id !== customer._id));
+      setDetailMap((current) => {
+        const next = { ...current };
+        delete next[customer._id];
+        return next;
+      });
+      toast.success(uiT('Customer deleted', 'ग्राहक हटा दिया गया'));
+      void reloadCustomerNames();
+      // Reload with the current search and page even if they changed during deletion.
+      setListRevision((revision) => revision + 1);
+    } catch {
+      toast.error(
+        uiT(
+          'Could not confirm deletion. Refresh the customer list.',
+          'हटाने की पुष्टि नहीं हुई। ग्राहक सूची रीफ़्रेश करें।'
+        )
+      );
+    } finally {
+      setDeletingId(null);
     }
   }
 
   if (loading) return <PageSkeleton page="customers" />;
 
   return (
-    <div className="min-h-screen bg-th-base text-th-text p-6 max-w-7xl mx-auto">
-      <div className="flex items-center justify-between flex-wrap gap-4">
+    <div className="customer-directory bg-th-base text-th-text pb-6 pt-2">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h1 className="text-2xl font-bold text-th-text tracking-tight">
-            {uiT('Customers', 'ग्राहक')}
+            {uiT('Customers', 'ग्राहक')}{' '}
+            {!busy && <span className="text-base font-medium text-th-secondary">{total}</span>}
           </h1>
-          <p className="text-sm text-th-secondary mt-0.5">
-            {uiT(
-              'Search, view, and manage customer profiles.',
-              'ग्राहक प्रोफ़ाइल खोजें, देखें और प्रबंधित करें।'
-            )}
-          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {!isStaff && (
           <button
-            onClick={openCreate}
-            className="inline-flex items-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 transition-colors"
-          >
-            <UserPlus size={16} /> {uiT('Add Customer', 'ग्राहक जोड़ें')}
-          </button>
-          {!isStaff && (
-            <button
-              onClick={async (): Promise<void> => {
-                setRecalculating(true);
+            onClick={async (): Promise<void> => {
+              setRecalculating(true);
+              try {
                 const res = await api.post('/api/recalculate/customer-totals', {});
                 if (res.success) {
-                  refetch(true);
+                  clearAllCache();
+                  refreshList();
                   const d = res.data as Record<string, unknown> | undefined;
                   toast.success(
                     `${uiT('Fixed', 'ठीक किया')} ${(d as { updated?: number })?.updated || 0} ${uiT('customer records', 'ग्राहक रिकॉर्ड')}`
@@ -400,270 +367,179 @@ export default function Customers(): React.JSX.Element {
                       (res.message || uiT('Unknown error', 'अज्ञात त्रुटि'))
                   );
                 }
+              } catch {
+                toast.error(uiT('Recalculation failed', 'पुनर्गणना विफल'));
+              } finally {
                 setRecalculating(false);
-              }}
-              disabled={recalculating}
-              className="flex items-center gap-1.5 text-[15px] font-bold uppercase tracking-wider px-4 py-2 rounded-lg bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text transition-colors disabled:opacity-50"
-            >
-              <Activity size={14} />
-              {recalculating
-                ? uiT('Fixing...', 'सुधार हो रहा है...')
-                : uiT('Fix Data', 'डेटा ठीक करें')}
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="relative mt-6" role="search">
-        <Search
-          size={16}
-          className="absolute left-4 top-1/2 -translate-y-1/2 text-th-secondary pointer-events-none"
-        />
-        <input
-          type="text"
-          placeholder={uiT(
-            'Search by name, mobile, email, or ID...',
-            'नाम, मोबाइल, ईमेल या आईडी से खोजें...'
-          )}
-          value={searchQuery}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
-          aria-label={uiT('Search customers', 'ग्राहक खोजें')}
-          className="w-full bg-th-elevated text-th-text placeholder-[#a7a7a7] pl-11 pr-10 py-3 rounded-lg text-sm outline-none focus:ring-2 focus:ring-[#1ed760] transition-shadow"
-        />
-        {searchQuery.trim() && (
-          <button
-            onClick={() => setSearchQuery('')}
-            className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full hover:bg-th-card text-th-secondary hover:text-th-text transition-colors"
+              }
+            }}
+            disabled={recalculating}
+            className="ml-auto inline-flex gap-1.5 items-center text-xs font-medium px-2 py-2 rounded-md text-th-secondary hover:bg-th-hover hover:text-th-text transition-colors disabled:opacity-50"
           >
-            <X size={14} />
+            <Activity size={14} />
+            {recalculating
+              ? uiT('Updating…', 'अपडेट हो रहा है…')
+              : uiT('Recalculate totals', 'कुल फिर से गिनें')}
           </button>
         )}
       </div>
 
-      <div className="flex items-center gap-2 mt-3">
-        <button
-          onClick={() => setAyushmanFilter('all')}
-          className={`px-3 py-1.5 rounded-lg text-[13px] font-bold transition-colors ${
-            ayushmanFilter === 'all'
-              ? 'bg-[#1ed760] text-black'
-              : 'bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text'
-          }`}
-        >
-          {uiT('All', 'सभी')}
-        </button>
-        <button
-          onClick={() => setAyushmanFilter('abha')}
-          className={`px-3 py-1.5 rounded-lg text-[13px] font-bold transition-colors ${
-            ayushmanFilter === 'abha'
-              ? 'bg-[#1ed760] text-black'
-              : 'bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text'
-          }`}
-        >
-          ABHA {abhaCount}
-        </button>
+      <div className="customer-tools">
+        <DirectorySearch
+          label={uiT('Search customers', 'ग्राहक खोजें')}
+          placeholder={uiT('Name, phone, email or ID', 'नाम, फोन, ईमेल या आईडी')}
+          value={searchQuery}
+          busy={busy}
+          onChange={changeSearch}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+
+            if (busy || failed || !list.length) return;
+            if (e.key === 'Enter' && lookup && total === 1 && list.length === 1) {
+              navigate('/customers/' + list[0]._id);
+            }
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              document.querySelector<HTMLButtonElement>('.records-customers .record-open')?.focus();
+            }
+          }}
+        />
+        <div className="customer-filters">
+          <button aria-pressed={customerFilter === 'all'} onClick={() => changeFilter('all')}>
+            {uiT('All', 'सभी')}
+          </button>
+          <button aria-pressed={customerFilter === 'due'} onClick={() => changeFilter('due')}>
+            {uiT('Balance due', 'बकाया')}
+          </button>
+          <button
+            aria-pressed={customerFilter === 'unvisited'}
+            onClick={() => changeFilter('unvisited')}
+          >
+            {uiT('No visits', 'बिना विज़िट')}
+          </button>
+          <button aria-pressed={customerFilter === 'abha'} onClick={() => changeFilter('abha')}>
+            ABHA {!lookup && abhaCount}
+          </button>
+        </div>
       </div>
 
-      {failed ? (
-        <ListError retry={fetchCustomers} />
+      {busy ? (
+        <p role="status" className="py-6 text-sm text-th-secondary">
+          {uiT('Loading customers…', 'ग्राहक लोड हो रहे हैं…')}
+        </p>
+      ) : failed ? (
+        <ListError retry={refreshList} />
       ) : list.length === 0 ? (
         <div className="bg-th-surface rounded-lg text-center py-16 mt-6">
-          <div className="w-16 h-16 bg-th-hover rounded-full flex items-center justify-center mx-auto mb-4">
+          <div className="w-16 h-16 bg-th-hover rounded-lg flex items-center justify-center mx-auto mb-4">
             <Users size={28} className="text-[#535353]" />
           </div>
           <h3 className="text-lg font-bold text-th-text mb-1">
-            {searchQuery
+            {lookup || customerFilter !== 'all'
               ? uiT('No customers found', 'कोई ग्राहक नहीं मिला')
               : uiT('No customers yet', 'अभी तक कोई ग्राहक नहीं')}
           </h3>
           <p className="text-sm text-th-secondary mb-5">
             {searchQuery
               ? `${uiT('No results matching', 'कोई परिणाम मेल नहीं खा रहा')} "${searchQuery}"`
-              : uiT('Start by adding your first customer.', 'अपना पहला ग्राहक जोड़कर शुरू करें।')}
+              : customerFilter === 'due'
+                ? uiT('No outstanding balances.', 'कोई बकाया नहीं है।')
+                : customerFilter === 'unvisited'
+                  ? uiT('Every customer has a visit.', 'सभी ग्राहकों की विज़िट दर्ज है।')
+                  : customerFilter === 'abha'
+                    ? uiT('No ABHA customers yet.', 'अभी तक कोई ABHA ग्राहक नहीं है।')
+                    : uiT('Register customers in New Visit.', 'नई विज़िट में ग्राहक जोड़ें।')}
           </p>
+          {(lookup || customerFilter !== 'all') && (
+            <button
+              className="px-4 py-2 rounded-md bg-th-hover text-sm font-semibold"
+              onClick={() => {
+                changeSearch('');
+                changeFilter('all');
+              }}
+            >
+              {uiT('Clear filters', 'फ़िल्टर हटाएं')}
+            </button>
+          )}
         </div>
       ) : (
-        <div className="mt-6">
-          <p className="text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-3">
-            {total} {uiT('customer(s)', 'ग्राहक')}
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-            {list.map((c: Customer) => {
-              const d = detailMap[c._id];
-              const lastRx = d?.prescriptions?.[0] as
-                (Prescription & { _id?: string; createdAt?: string }) | undefined;
-              const rxText = lastRx
-                ? rxSummary(lastRx)
-                : d?.loading
-                  ? '…'
-                  : uiT('No prescription yet', 'अभी तक कोई नुस्खा नहीं');
+        <div className="mt-4">
+          <RecordList mode="customers">
+            {list.map((c) => {
+              const profile = () => navigate('/customers/' + c._id);
+              const billLabel = c.isAyushman
+                ? uiT('Bill with Ayushman', 'आयुष्मान से बिल बनाएं')
+                : uiT('Bill', 'बिल बनाएं');
+
               return (
-                <div
-                  key={c._id}
-                  onMouseEnter={(e: React.MouseEvent<HTMLDivElement>) => openHover(e, c)}
-                  onMouseLeave={closeHoverSoon}
-                >
-                  <ShineCard
-                    onClick={() => navigate(`/customers/${c._id}`)}
-                    className="group relative bg-th-surface rounded-xl cursor-pointer hover:shadow-lg hover:shadow-black/10 active:scale-[0.98] overflow-hidden border border-th-border hover:border-[#1ed760]/30"
-                  >
-                    <div className="p-4">
-                      <div className="flex items-start gap-3">
-                        <div className="relative flex-shrink-0">
-                          <div
-                            className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-base ${
-                              (c.pendingAmount || 0) > 0
-                                ? 'bg-[#e8a427] text-black'
-                                : 'bg-[#1ed760] text-black'
-                            }`}
-                          >
-                            {c.name?.charAt(0)?.toUpperCase() || '?'}
-                          </div>
-                          {(c.pendingAmount || 0) > 0 && (
-                            <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-red-500 rounded-full border-2 border-th-surface" />
-                          )}
-                        </div>
-
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <h3 className="font-semibold text-sm text-th-text truncate">
-                              {c.name}
-                            </h3>
-                            {c.isAyushman && (
-                              <span className="px-1.5 py-0.5 bg-[#1ed760]/15 text-[#1ed760] rounded-md text-[11px] font-bold shrink-0">
-                                ABHA
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-th-secondary">
-                            {c.mobile ? (
-                              <span className="flex items-center gap-1">
-                                <Phone size={11} /> {c.mobile.replace(/^0+/, '')}
-                              </span>
-                            ) : null}
-                            {c.age ? (
-                              <span>
-                                {c.age}y{c.gender ? `, ${c.gender[0]}` : ''}
-                              </span>
-                            ) : c.gender ? (
-                              <span>{c.gender}</span>
-                            ) : null}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 mt-2.5 opacity-70 group-hover:opacity-100 transition-opacity">
-                        <button
-                          onClick={(e: React.MouseEvent) => {
-                            e.stopPropagation();
-                            navigate(`/pickup?customerId=${c._id}`);
-                          }}
-                          className="p-1.5 rounded-md bg-[#1ed760]/10 text-[#1ed760] hover:bg-[#1ed760]/20 transition-colors"
-                          title={uiT('Bill', 'बिल बनाएं')}
-                        >
-                          <IndianRupee size={18} />
-                        </button>
-                        <button
-                          onClick={(e: React.MouseEvent) => {
-                            e.stopPropagation();
-                            openEdit(c);
-                          }}
-                          className="p-1.5 rounded-md text-th-secondary hover:bg-th-elevated hover:text-[#1ed760] transition-colors"
-                          title={uiT('Edit', 'संपादित करें')}
-                        >
-                          <Edit2 size={18} />
-                        </button>
-                        {!isStaff && (
-                          <button
-                            onClick={(e: React.MouseEvent) => {
-                              e.stopPropagation();
-                              handleDelete(c._id);
-                            }}
-                            className="p-1.5 rounded-md text-th-secondary hover:bg-red-500/10 hover:text-red-400 transition-colors"
-                            title={uiT('Delete', 'हटाएं')}
-                          >
-                            <Trash2 size={18} />
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1.5 mt-2 text-[13px]">
-                        <Glasses size={14} className="text-[#1ed760]/70 shrink-0" />
-                        <span
-                          className={`min-w-0 flex-1 truncate font-mono ${
-                            lastRx ? 'text-th-text' : 'text-th-secondary'
-                          }`}
-                          title={rxText}
-                        >
-                          {rxText}
-                        </span>
-                      </div>
-
-                      {c.isAyushman && (
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-2">
-                          <span className="text-[13px] text-th-secondary">
-                            {c.ayushmanUsedYear === new Date().getFullYear()
-                              ? `${uiT('Next specs', 'अगली सुविधा')}: 1 ${uiT(
-                                  'Jan',
-                                  'जनवरी'
-                                )} ${new Date().getFullYear() + 1}`
-                              : uiT('Eligible now', 'अभी पात्र')}
-                          </span>
-                          <button
-                            onClick={(e: React.MouseEvent) => {
-                              e.stopPropagation();
-                              navigate(`/pickup?customerId=${c._id}`);
-                            }}
-                            className="ml-auto px-2 py-0.5 bg-[#1ed760] text-black rounded-md text-[13px] font-bold hover:bg-[#1ed760]/80 transition-colors"
-                            title={uiT('Bill with Ayushman', 'आयुष्मान से बिल बनाएं')}
-                          >
-                            {uiT('Bill', 'बिल बनाएं')}
-                          </button>
-                        </div>
-                      )}
-
-                      {c.tags && c.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1 mt-2">
-                          {c.tags.slice(0, 2).map((t: string) => (
-                            <span
-                              key={t}
-                              className="px-1.5 py-0.5 bg-[#1ed760]/10 text-[#1ed760] rounded text-[13px] font-medium"
-                            >
-                              {t}
-                            </span>
-                          ))}
-                          {c.tags.length > 2 && (
-                            <span className="text-[13px] text-th-secondary px-0.5">
-                              +{c.tags.length - 2}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between px-4 py-2.5 bg-th-elevated/50 border-t border-th-border">
-                      <div className="flex items-center gap-3">
-                        <span className="flex items-center gap-1 text-[15px] font-bold text-th-secondary">
-                          <Calendar size={15} /> {c.totalVisits || 0}
-                        </span>
-                        <span className="flex items-center gap-1 text-[15px] font-bold text-[#1ed760]">
-                          <IndianRupee size={14} /> ₹{(c.totalSpent || 0).toLocaleString()}
-                        </span>
-                      </div>
-                      {(c.pendingAmount || 0) > 0 ? (
-                        <span className="text-[14px] font-semibold text-[#e8a427]">
-                          ₹{(c.pendingAmount || 0).toLocaleString()} {uiT('due', 'बकाया')}
-                        </span>
-                      ) : (c.totalVisits || 0) > 0 ? (
-                        <span className="text-[14px] text-[#1ed760] font-medium">
-                          {uiT('Clear', 'चुकता')}
-                        </span>
-                      ) : null}
-                    </div>
-                  </ShineCard>
-                </div>
+                <article key={c._id} className="record-row" aria-label={c.name}>
+                  <RecordIdentity name={c.name} mobile={c.mobile} onOpen={profile}>
+                    {c.isAyushman && <span className="customer-abha">ABHA</span>}
+                  </RecordIdentity>
+                  <div className="record-state">
+                    <span className="font-medium">
+                      {c.totalVisits || 0}{' '}
+                      {c.totalVisits === 1 ? uiT('visit', 'विज़िट') : uiT('visits', 'विज़िट')}
+                    </span>
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      className="inline-flex items-center gap-1.5 min-h-8 text-[13px] font-medium text-[rgb(var(--accent-text))] hover:underline"
+                      onClick={() => {
+                        setPreview(c);
+                        void loadCardDetail(c._id);
+                      }}
+                    >
+                      <History size={15} />
+                      {uiT('History', 'इतिहास')}
+                    </button>
+                  </div>
+                  <RecordBalance
+                    customer
+                    due={c.pendingAmount || (c.totalVisits || c.totalSpent ? 0 : undefined)}
+                    total={c.totalSpent || (c.totalVisits ? 0 : undefined)}
+                  />
+                  <div className="record-actions">
+                    <button
+                      className="record-icon"
+                      onClick={() => openEdit(c)}
+                      title={uiT('Edit', 'संपादित करें')}
+                      aria-label={uiT('Edit', 'संपादित करें')}
+                    >
+                      <Edit2 size={16} />
+                    </button>
+                    {!isStaff && (
+                      <button
+                        type="button"
+                        className="record-icon"
+                        aria-haspopup="dialog"
+                        title={uiT('WhatsApp reminder', 'WhatsApp रिमाइंडर')}
+                        aria-label={uiT('WhatsApp reminder', 'WhatsApp रिमाइंडर')}
+                        onClick={() => setReminderId(c._id)}
+                      >
+                        <Bell size={17} />
+                      </button>
+                    )}
+                    <button
+                      className="record-icon"
+                      onClick={() => navigate('/pickup?customerId=' + c._id)}
+                      title={billLabel}
+                      aria-label={billLabel}
+                    >
+                      <ReceiptText size={18} />
+                    </button>
+                    <button
+                      className="record-action primary"
+                      onClick={() => navigate('/customers/' + c._id + '/create-visit')}
+                    >
+                      <Plus size={17} />
+                      {uiT('New visit', 'नई विज़िट')}
+                    </button>
+                  </div>
+                </article>
               );
             })}
-          </div>
+          </RecordList>
 
           {pages > 1 && (
             <div className="flex items-center justify-center gap-3 mt-5">
@@ -689,433 +565,372 @@ export default function Customers(): React.JSX.Element {
         </div>
       )}
 
-      {hover &&
-        createPortal(
-          (() => {
-            const d = detailMap[hover.c._id];
-            const orders = d?.orders || [];
-            const rxItems = (d?.prescriptions || []) as Array<
-              Prescription & { _id?: string; createdAt?: string }
-            >;
-            const counts: Record<string, number> = {};
-            orders.forEach((o) => {
-              counts[o.status] = (counts[o.status] || 0) + 1;
-            });
-            const totalBilled = orders.reduce(
-              (s, o) => s + (Number(o.billInfo?.totalAmount) || 0),
-              0
-            );
-            const orderPending = orders.reduce(
-              (s, o) => s + (Number(o.billInfo?.pendingAmount) || 0),
-              0
-            );
-            const popW = 340;
-            const vw = window.innerWidth;
-            const vh = window.innerHeight;
-            let left = hover.left + hover.width + 10;
-            if (left + popW > vw - 8) left = Math.max(8, hover.left - popW - 10);
-            const top = Math.max(8, Math.min(hover.top, vh - 420));
-            return (
-              <div
-                className="fixed z-[90] w-[340px] max-w-[90vw] rounded-xl border border-th-border bg-th-surface shadow-2xl shadow-black/40 overflow-hidden animate-fade-in"
-                style={{ left, top, maxHeight: '78vh' }}
-                onMouseEnter={cancelCloseHover}
-                onMouseLeave={closeHoverSoon}
-              >
-                <div className="flex items-center gap-3 px-4 py-3 border-b border-th-border bg-th-elevated/40">
-                  <div className="w-10 h-10 rounded-full bg-[#1ed760] text-black flex items-center justify-center font-bold shrink-0">
-                    {hover.c.name?.charAt(0)?.toUpperCase() || '?'}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="font-semibold text-sm text-th-text truncate">{hover.c.name}</p>
-                      {hover.c.isAyushman && (
-                        <span className="px-1.5 py-0.5 bg-[#1ed760]/15 text-[#1ed760] rounded-md text-[10px] font-bold shrink-0">
-                          ABHA
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-th-secondary truncate">
-                      {hover.c.mobile
-                        ? hover.c.mobile.replace(/^0+/, '')
-                        : uiT('No mobile', 'मोबाइल नहीं')}
-                      {hover.c.age ? ` · ${hover.c.age}y` : ''}
-                      {hover.c.city ? ` · ${hover.c.city}` : ''}
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setHover(null)}
-                    className="p-1 rounded-md text-th-secondary hover:text-th-text hover:bg-th-elevated shrink-0"
-                    aria-label={uiT('Close', 'बंद करें')}
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-
-                <div
-                  className="px-4 py-3 overflow-y-auto scrollbar-none"
-                  style={{ maxHeight: 'calc(78vh - 128px)' }}
-                >
-                  <div className="grid grid-cols-3 gap-2 mb-3">
-                    <div className="bg-th-elevated/40 rounded-lg px-2 py-1.5 text-center">
-                      <p className="text-sm font-bold text-th-text">{hover.c.totalVisits || 0}</p>
-                      <p className="text-[10px] uppercase tracking-wide text-th-secondary">
-                        {uiT('Visits', 'विज़िट')}
-                      </p>
-                    </div>
-                    <div className="bg-th-elevated/40 rounded-lg px-2 py-1.5 text-center">
-                      <p className="text-sm font-bold text-[#1ed760]">
-                        ₹{(Number(hover.c.totalSpent) || 0).toLocaleString()}
-                      </p>
-                      <p className="text-[10px] uppercase tracking-wide text-th-secondary">
-                        {uiT('Spent', 'खर्च')}
-                      </p>
-                    </div>
-                    <div className="bg-th-elevated/40 rounded-lg px-2 py-1.5 text-center">
-                      <p
-                        className={`text-sm font-bold ${
-                          (hover.c.pendingAmount || 0) > 0 ? 'text-[#e8a427]' : 'text-th-secondary'
-                        }`}
-                      >
-                        ₹{(Number(hover.c.pendingAmount) || 0).toLocaleString()}
-                      </p>
-                      <p className="text-[10px] uppercase tracking-wide text-th-secondary">
-                        {uiT('Due', 'बकाया')}
-                      </p>
-                    </div>
-                  </div>
-
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-th-secondary mb-1.5">
-                    {uiT('Recent details', 'हाल का विवरण')}
-                  </p>
-                  {d?.loading ? (
-                    <div className="space-y-1.5">
-                      {[0, 1].map((i) => (
-                        <div key={i} className="h-8 bg-th-elevated rounded animate-pulse" />
-                      ))}
-                    </div>
-                  ) : rxItems.length === 0 ? (
-                    <p className="text-xs text-th-secondary">
-                      {uiT('No prescriptions yet', 'अभी तक कोई नुस्खा नहीं')}
-                    </p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {rxItems.slice(0, 3).map((p, i) => (
-                        <div
-                          key={p._id || i}
-                          className="flex items-center justify-between gap-2 bg-th-elevated/40 rounded-lg px-2.5 py-1.5"
-                        >
-                          <span className="font-mono text-[12px] text-th-text truncate">
-                            {rxSummary(p)}
-                          </span>
-                          <span className="text-[11px] text-th-secondary shrink-0">
-                            {fmtDate(p.createdAt)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-th-secondary mt-3 mb-1.5">
-                    {uiT('Orders summary', 'ऑर्डर सारांश')}
-                  </p>
-                  {d?.loading ? (
-                    <div className="h-8 bg-th-elevated rounded animate-pulse" />
-                  ) : orders.length === 0 ? (
-                    <p className="text-xs text-th-secondary">
-                      {uiT('No orders yet', 'अभी तक कोई ऑर्डर नहीं')}
-                    </p>
-                  ) : (
-                    <>
-                      <div className="flex flex-wrap gap-1 mb-2">
-                        {Object.entries(counts).map(([status, n]) => (
-                          <span
-                            key={status}
-                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                              ORDER_COLORS[status] || 'bg-th-elevated text-th-secondary'
-                            }`}
-                          >
-                            {status} · {n}
-                          </span>
-                        ))}
-                      </div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-th-secondary">{uiT('Total billed', 'कुल बिल')}</span>
-                        <span className="font-bold text-th-text">
-                          ₹{totalBilled.toLocaleString()}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-xs mt-1">
-                        <span className="text-th-secondary">{uiT('Open due', 'बकाया')}</span>
-                        <span className="font-bold text-[#e8a427]">
-                          ₹{orderPending.toLocaleString()}
-                        </span>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2 px-4 py-3 border-t border-th-border">
-                  <button
-                    onClick={() => navigate(`/customers/${hover.c._id}`)}
-                    className="flex-1 px-3 py-2 rounded-lg border border-th-border text-th-text text-sm font-semibold hover:bg-th-elevated transition-colors"
-                  >
-                    {uiT('View Profile', 'प्रोफ़ाइल')}
-                  </button>
-                  <button
-                    onClick={() => navigate(`/pickup?customerId=${hover.c._id}`)}
-                    className="flex-1 px-3 py-2 rounded-lg bg-[#1ed760] text-black text-sm font-bold hover:bg-[#1ed760]/90 transition-colors"
-                  >
-                    {uiT('Bill', 'बिल बनाएं')}
-                  </button>
-                </div>
-              </div>
-            );
-          })(),
-          document.body
-        )}
-
-      {showForm &&
-        createPortal(
+      {reminderId && (
+        <CustomerReminder
+          key={reminderId}
+          customerId={reminderId}
+          onClose={() => setReminderId(null)}
+        />
+      )}
+      {preview && (
+        <Modal
+          title={uiT('Customer history', 'ग्राहक इतिहास')}
+          open
+          onClose={() => setPreview(null)}
+          size="lg"
+        >
           <div
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-            onClick={() => setShowForm(false)}
+            role="region"
+            aria-label={preview.name}
+            className="text-sm text-th-text space-y-5 [overflow-wrap:anywhere]"
           >
-            <div
-              className="bg-th-surface rounded-lg w-full max-w-2xl max-h-[90vh] flex flex-col shadow-xl"
-              onClick={(e: React.MouseEvent) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between px-6 py-4 border-b border-th-border">
-                <h3 className="text-base font-bold text-th-text">
-                  {editing ? uiT('Edit', 'संपादित करें') : uiT('Add Customer', 'ग्राहक जोड़ें')}
-                </h3>
-                <button
-                  onClick={() => setShowForm(false)}
-                  className="p-1.5 hover:bg-th-elevated rounded-full text-th-secondary hover:text-th-text transition-colors"
-                >
-                  <X size={18} />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-semibold">{preview.name}</h3>
+                <p className="text-th-secondary">
+                  {[preview.mobile, preview.customerId, preview.city].filter(Boolean).join(' · ')}
+                </p>
+                {!!preview.tags?.length && (
+                  <p className="text-th-secondary text-xs mt-1">{preview.tags.join(' · ')}</p>
+                )}
+              </div>
+              <button
+                className="record-action primary max-w-fit whitespace-nowrap"
+                onClick={() => navigate('/customers/' + preview._id)}
+              >
+                {uiT('Profile', 'प्रोफ़ाइल')}
+              </button>
+            </div>
+            <dl className="grid grid-cols-3 py-3 gap-3 border-y border-th-border tabular-nums">
+              <div>
+                <dt className="text-th-secondary">{uiT('Visits', 'विज़िट')}</dt>
+                <dd className="font-semibold">{preview.totalVisits || 0}</dd>
+              </div>
+              <div>
+                <dt className="text-th-secondary">{uiT('Spent', 'खर्च')}</dt>
+                <dd className="font-semibold">{visitCurrency(preview.totalSpent || 0)}</dd>
+              </div>
+              <div>
+                <dt className="text-th-secondary">{uiT('Due', 'बकाया')}</dt>
+                <dd className="font-semibold">{visitCurrency(preview.pendingAmount || 0)}</dd>
+              </div>
+            </dl>
+            {detail?.failed ? (
+              <div role="alert">
+                {uiT('History unavailable', 'इतिहास उपलब्ध नहीं')}{' '}
+                <button className="ml-2 underline" onClick={() => loadCardDetail(preview._id)}>
+                  {uiT('Retry', 'पुनः प्रयास करें')}
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto scrollbar-none p-6">
-                {error && (
-                  <div className="bg-red-500/10 border border-red-500/20 text-red-300 px-3 py-2.5 rounded-lg text-sm mb-3">
-                    {error}
-                  </div>
-                )}
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <div className="bg-th-elevated rounded-lg p-4">
-                    <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                      <UserPlus size={14} className="text-[#1ed760]" />{' '}
-                      {uiT('Personal Info', 'व्यक्तिगत जानकारी')}
-                    </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      <div>
-                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Name', 'नाम')} *
-                        </label>
-                        <SmartSuggestInput
-                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                          value={form.name}
-                          onChange={(value) => setForm({ ...form, name: value })}
-                          suggestions={customerNameSuggestions}
-                          loading={customerNamesLoading}
-                          required
-                          aria-label={uiT('Customer name', 'ग्राहक का नाम')}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Age', 'आयु')}
-                        </label>
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                          value={form.age}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                            setForm({ ...form, age: e.target.value })
-                          }
-                          aria-label={uiT('Customer age', 'ग्राहक की आयु')}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Gender', 'लिंग')}
-                        </label>
-                        <select
-                          className="w-full bg-th-hover text-th-text px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                          value={form.gender}
-                          onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                            setForm({ ...form, gender: e.target.value })
-                          }
-                          aria-label={uiT('Customer gender', 'ग्राहक का लिंग')}
-                        >
-                          <option value="">{uiT('Select', 'चुनें')}</option>
-                          <option value="Male">{uiT('Male', 'पुरुष')}</option>
-                          <option value="Female">{uiT('Female', 'महिला')}</option>
-                          <option value="Other">{uiT('Other', 'अन्य')}</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="bg-th-elevated rounded-lg p-4">
-                    <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                      <Phone size={14} className="text-[#1ed760]" /> {uiT('Contact', 'संपर्क')}
-                    </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      <div>
-                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Mobile', 'मोबाइल')} *
-                        </label>
-                        <input
-                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                          value={form.mobile}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                            setForm({ ...form, mobile: e.target.value })
-                          }
-                          aria-label={uiT('Mobile number', 'मोबाइल नंबर')}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Alt Mobile', 'वैकल्पिक मोबाइल')}
-                        </label>
-                        <input
-                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                          value={form.alternateMobile}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                            setForm({ ...form, alternateMobile: e.target.value })
-                          }
-                          aria-label={uiT('Alternate mobile number', 'वैकल्पिक मोबाइल नंबर')}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Email', 'ईमेल')}
-                        </label>
-                        <input
-                          type="email"
-                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                          value={form.email}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                            setForm({ ...form, email: e.target.value })
-                          }
-                          aria-label={uiT('Email address', 'ईमेल पता')}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="bg-th-elevated rounded-lg p-4">
-                    <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                      <MapPin size={14} className="text-[#1ed760]" /> {uiT('Address', 'पता')}
-                    </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      <div className="md:col-span-2">
-                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('Address', 'पता')}
-                        </label>
-                        <textarea
-                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                          rows={2}
-                          value={form.address}
-                          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
-                            setForm({ ...form, address: e.target.value })
-                          }
-                          aria-label={uiT('Address', 'पता')}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          {uiT('City', 'शहर')}
-                        </label>
-                        <SmartSuggestInput
-                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                          value={form.city}
-                          onChange={(value) => setForm({ ...form, city: value })}
-                          suggestions={citySuggestions}
-                          loading={citiesLoading}
-                          showOnEmpty
-                          maxSuggestions={12}
-                          aria-label={uiT('City', 'शहर')}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="bg-th-elevated rounded-lg p-4">
-                    <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                      <Tag size={14} className="text-[#1ed760]" /> {uiT('Tags', 'टैग')}
-                    </h3>
-                    <input
-                      className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                      placeholder="tag1, tag2"
-                      value={form.tags}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                        setForm({ ...form, tags: e.target.value })
+            ) : !detail || detail.loading ? (
+              <p role="status">{uiT('Loading history…', 'इतिहास लोड हो रहा है…')}</p>
+            ) : (
+              <>
+                <section className="space-y-2">
+                  <h3 className="font-semibold">{uiT('Recent orders', 'पिछले ऑर्डर')}</h3>
+                  {!detail.orders.length && (
+                    <p className="text-th-secondary">
+                      {uiT('No orders yet', 'अभी तक कोई ऑर्डर नहीं')}
+                    </p>
+                  )}
+                  {detail.orders.map((o) => (
+                    <button
+                      key={o._id}
+                      onClick={() =>
+                        navigate(
+                          '/customers/' +
+                            preview._id +
+                            '?visitId=' +
+                            (o.visitId || '') +
+                            '&orderId=' +
+                            encodeURIComponent(o._id)
+                        )
                       }
-                      aria-label={uiT('Tags', 'टैग')}
-                    />
-                  </div>
-                  <div className="bg-th-elevated rounded-lg p-4">
-                    <h3 className="text-[15px] font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
-                      <Tag size={14} className="text-[#1ed760]" /> Ayushman Bharat Scheme
-                    </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="checkbox"
-                          id="isAyushman"
-                          checked={form.isAyushman}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                            setForm({ ...form, isAyushman: e.target.checked })
-                          }
-                          className="w-4 h-4 rounded border-th-border text-[#1ed760] focus:ring-[#1ed760]"
-                        />
-                        <label htmlFor="isAyushman" className="text-sm text-th-text font-medium">
-                          Ayushman Beneficiary
-                        </label>
+                      className="flex flex-wrap w-full gap-2 items-center text-left py-1 hover:underline"
+                    >
+                      <span>{reference(o)}</span>
+                      <span className="text-th-secondary text-xs">{fmtDate(o.createdAt)}</span>
+                      <span
+                        className={
+                          'ml-auto rounded-md px-2 py-1 text-xs font-medium ' + colors[o.status]
+                        }
+                      >
+                        {labels[o.status] || o.status}
+                      </span>
+                    </button>
+                  ))}
+                </section>
+                <section className="space-y-3">
+                  <h3 className="font-semibold">
+                    {uiT('Recent prescriptions', 'पिछले प्रिस्क्रिप्शन')}
+                  </h3>
+                  {!detail.prescriptions.length && (
+                    <p className="text-th-secondary">
+                      {uiT('No prescriptions yet', 'अभी तक कोई नुस्खा नहीं')}
+                    </p>
+                  )}
+                  {detail.prescriptions.map((rx, i) => (
+                    <div key={rx._id || i} className="space-y-1.5">
+                      <div className="flex justify-between text-xs text-th-secondary">
+                        <span>{fmtDate(rx.createdAt)}</span>
+                        {rx.pd && <span>PD {rx.pd}</span>}
                       </div>
-                      <div>
-                        <label className="block text-[15px] font-bold uppercase tracking-wider text-th-secondary mb-1">
-                          ABHA Number
-                        </label>
-                        <input
-                          className="w-full bg-th-hover text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
-                          value={form.abhaNumber}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                            setForm({ ...form, abhaNumber: e.target.value })
-                          }
-                          placeholder="ABHA number"
-                          aria-label="ABHA number"
-                        />
-                      </div>
+                      <OrderPrescription rx={rx} embedded />
                     </div>
-                  </div>{' '}
-                  <div className="flex justify-end gap-2 pt-3 border-t border-th-border">
-                    <button
-                      type="button"
-                      onClick={() => setShowForm(false)}
-                      className="text-[15px] font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text transition-colors"
-                    >
-                      {uiT('Cancel', 'रद्द करें')}
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={isLoading}
-                      className="text-[15px] font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
-                    >
-                      {isLoading
-                        ? uiT('Saving...', 'सहेजा जा रहा है...')
-                        : editing
-                          ? uiT('Edit', 'संपादित करें')
-                          : uiT('Add Customer', 'ग्राहक जोड़ें')}
-                    </button>
-                  </div>
-                </form>
+                  ))}
+                </section>
+              </>
+            )}
+            <button
+              className="record-action w-full"
+              onClick={() => navigate('/pickup?customerId=' + preview._id)}
+            >
+              <ReceiptText size={16} />
+              {uiT('Open billing', 'बिल खोलें')}
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {editing && (
+        <Modal
+          open
+          size="lg"
+          title={uiT('Edit customer', 'ग्राहक संपादित करें')}
+          onClose={() => {
+            if (!isLoading && !deletingId) setEditing(null);
+          }}
+        >
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="border-b border-th-border pb-4">
+              <h3 className="text-sm font-semibold text-th-text flex items-center gap-2 mb-3">
+                <UserRound size={14} className="text-[#1ed760]" />{' '}
+                {uiT('Personal Info', 'व्यक्तिगत जानकारी')}
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-th-secondary mb-1">
+                    {uiT('Name', 'नाम')} *
+                  </label>
+                  <SmartSuggestInput
+                    className="w-full border border-th-border bg-th-base text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                    value={form.name}
+                    onChange={(value) => setForm({ ...form, name: value })}
+                    suggestions={customerNameSuggestions}
+                    filterOptions={suggestName}
+                    loading={customerNamesLoading}
+                    required
+                    aria-label={uiT('Customer name', 'ग्राहक का नाम')}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-th-secondary mb-1">
+                    {uiT('Age', 'आयु')}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="150"
+                    inputMode="numeric"
+                    className="w-full border border-th-border bg-th-base text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                    value={form.age}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setForm({ ...form, age: e.target.value })
+                    }
+                    aria-label={uiT('Customer age', 'ग्राहक की आयु')}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-th-secondary mb-1">
+                    {uiT('Gender', 'लिंग')}
+                  </label>
+                  <select
+                    className="w-full border border-th-border bg-th-base text-th-text px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                    value={form.gender}
+                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                      setForm({ ...form, gender: e.target.value })
+                    }
+                    aria-label={uiT('Customer gender', 'ग्राहक का लिंग')}
+                  >
+                    <option value="">{uiT('Select', 'चुनें')}</option>
+                    <option value="Male">{uiT('Male', 'पुरुष')}</option>
+                    <option value="Female">{uiT('Female', 'महिला')}</option>
+                    <option value="Other">{uiT('Other', 'अन्य')}</option>
+                  </select>
+                </div>
               </div>
             </div>
-          </div>,
-          document.body
-        )}
+            <div className="border-b border-th-border pb-4">
+              <h3 className="text-sm font-semibold text-th-text flex items-center gap-2 mb-3">
+                <Phone size={14} className="text-[#1ed760]" /> {uiT('Contact', 'संपर्क')}
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-th-secondary mb-1">
+                    {uiT('Mobile', 'मोबाइल')} *
+                  </label>
+                  <input
+                    className="w-full border border-th-border bg-th-base text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                    required
+                    type="tel"
+                    value={form.mobile}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setForm({ ...form, mobile: e.target.value })
+                    }
+                    aria-label={uiT('Mobile number', 'मोबाइल नंबर')}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-th-secondary mb-1">
+                    {uiT('Alt Mobile', 'वैकल्पिक मोबाइल')}
+                  </label>
+                  <input
+                    className="w-full border border-th-border bg-th-base text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                    value={form.alternateMobile}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setForm({ ...form, alternateMobile: e.target.value })
+                    }
+                    aria-label={uiT('Alternate mobile number', 'वैकल्पिक मोबाइल नंबर')}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-th-secondary mb-1">
+                    {uiT('Email', 'ईमेल')}
+                  </label>
+                  <input
+                    type="email"
+                    className="w-full border border-th-border bg-th-base text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                    value={form.email}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setForm({ ...form, email: e.target.value })
+                    }
+                    aria-label={uiT('Email address', 'ईमेल पता')}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="border-b border-th-border pb-4">
+              <h3 className="text-sm font-semibold text-th-text flex items-center gap-2 mb-3">
+                <MapPin size={14} className="text-[#1ed760]" /> {uiT('Address', 'पता')}
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium text-th-secondary mb-1">
+                    {uiT('Address', 'पता')}
+                  </label>
+                  <textarea
+                    className="w-full border border-th-border bg-th-base text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                    rows={2}
+                    value={form.address}
+                    onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+                      setForm({ ...form, address: e.target.value })
+                    }
+                    aria-label={uiT('Address', 'पता')}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-th-secondary mb-1">
+                    {uiT('City', 'शहर')}
+                  </label>
+                  <SmartSuggestInput
+                    className="w-full border border-th-border bg-th-base text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                    value={form.city}
+                    onChange={(value) => setForm({ ...form, city: value })}
+                    suggestions={citySuggestions}
+                    loading={citiesLoading}
+                    showOnEmpty
+                    maxSuggestions={12}
+                    aria-label={uiT('City', 'शहर')}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="border-b border-th-border pb-4">
+              <h3 className="text-sm font-semibold text-th-text flex items-center gap-2 mb-3">
+                <Tag size={14} className="text-[#1ed760]" /> {uiT('Tags', 'टैग')}
+              </h3>
+              <input
+                className="w-full border border-th-border bg-th-base text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                placeholder="tag1, tag2"
+                value={form.tags}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                  setForm({ ...form, tags: e.target.value })
+                }
+                aria-label={uiT('Tags', 'टैग')}
+              />
+            </div>
+            <div className="border-b border-th-border pb-4">
+              <h3 className="text-sm font-semibold text-th-text flex items-center gap-2 mb-3">
+                <Tag size={14} className="text-[#1ed760]" /> Ayushman Bharat Scheme
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    id="isAyushman"
+                    checked={form.isAyushman}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setForm({ ...form, isAyushman: e.target.checked })
+                    }
+                    className="w-4 h-4 rounded border-th-border text-[#1ed760] focus:ring-[#1ed760]"
+                  />
+                  <label htmlFor="isAyushman" className="text-sm text-th-text font-medium">
+                    Ayushman Beneficiary
+                  </label>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-th-secondary mb-1">
+                    ABHA Number
+                  </label>
+                  <input
+                    className="w-full border border-th-border bg-th-base text-th-text placeholder-[#a7a7a7] px-3 py-2.5 rounded-md text-sm outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow"
+                    value={form.abhaNumber}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setForm({ ...form, abhaNumber: e.target.value })
+                    }
+                    placeholder="ABHA number"
+                    aria-label="ABHA number"
+                  />
+                </div>
+              </div>
+            </div>{' '}
+            <div className="sticky -bottom-6 bg-th-surface flex flex-wrap items-center justify-end gap-2 py-3 border-t border-th-border">
+              {!isStaff && (
+                <button
+                  type="button"
+                  className="mr-auto p-2 rounded-md text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                  aria-label={uiT('Delete customer', 'ग्राहक हटाएं')}
+                  title={uiT('Delete customer', 'ग्राहक हटाएं')}
+                  disabled={isLoading || !!deletingId}
+                  onClick={() => handleDelete(editing)}
+                >
+                  <Trash2 size={18} />
+                </button>
+              )}
+              {error && (
+                <p role="alert" className="w-full text-sm text-red-600 dark:text-red-400">
+                  {error}
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={isLoading || !!deletingId}
+                onClick={() => setEditing(null)}
+                className="text-sm font-semibold px-3 py-2 rounded-lg bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text transition-colors"
+              >
+                {uiT('Cancel', 'रद्द करें')}
+              </button>
+              <button
+                type="submit"
+                disabled={isLoading || !!deletingId}
+                className="text-sm font-semibold px-3 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
+              >
+                {isLoading ? uiT('Saving...', 'सहेजा जा रहा है...') : uiT('Save', 'सहेजें')}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

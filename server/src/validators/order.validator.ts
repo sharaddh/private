@@ -1,3 +1,4 @@
+import { collectionDateSchema } from "../services/collectionDate";
 import { z } from "zod";
 import { VALID_CLASSIFICATIONS, VALID_PAYMENT_MODES } from "../types";
 import { splitsSchema } from "./payment.validator";
@@ -43,7 +44,12 @@ export const updateOrderSchema = z.object({
   coatingPrice: z.number().min(0).optional(),
   accessories: z.array(z.string()).optional(),
   quantity: z.number().int().min(1).optional(),
-  deliveryDate: z.string().optional(),
+  deliveryDate: z.union([z.literal(""), z.iso.date(), z.iso.datetime({ offset: true })]).optional(),
+  labExpectedDate: z
+    .union([z.literal(""), z.iso.date(), z.iso.datetime({ offset: true })])
+    .optional(),
+  labAssigned: z.string().optional(),
+  labRemarks: z.string().optional(),
   status: z.string().optional(),
   classification: z.enum(VALID_CLASSIFICATIONS).optional(),
   rightLensStatus: z.enum(VALID_CLASSIFICATIONS).optional(),
@@ -53,6 +59,7 @@ export const updateOrderSchema = z.object({
 });
 
 export const statusUpdateSchema = z.object({
+  actualDeliveryDate: collectionDateSchema.optional(),
   status: z.string().min(1),
   collectPayment: z.number().min(0).optional(),
   paymentMode: z.enum(VALID_PAYMENT_MODES).optional(),
@@ -77,6 +84,7 @@ export const demandSendSchema = z.object({
 });
 
 export const collectPaymentSchema = z.object({
+  collectionDate: collectionDateSchema.optional(),
   collectPayment: z.number().positive("Payment amount must be positive"),
   paymentMode: z.enum(VALID_PAYMENT_MODES).optional(),
   splits: splitsSchema.optional(),

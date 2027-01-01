@@ -56,6 +56,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     currentBranchIdRef.current = state.currentBranchId;
   }, [state.currentBranchId]);
 
+  const login = useCallback((token: string, refresh: string) => {
+    localStorage.setItem(STORAGE_KEYS.token, token);
+    localStorage.setItem(STORAGE_KEYS.refresh, refresh);
+    localStorage.removeItem(STORAGE_KEYS.branchId);
+    setState({ token, refreshToken: refresh, user: null, currentBranchId: null });
+    clearAllCache();
+  }, []);
+
+  const logout = useCallback(() => {
+    try {
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith('visitDraft:') || key.startsWith('visitDraft_'))
+          sessionStorage.removeItem(key);
+      }
+    } catch {
+      /* Browser storage may be unavailable. */
+    }
+    localStorage.removeItem(STORAGE_KEYS.token);
+    localStorage.removeItem(STORAGE_KEYS.refresh);
+    localStorage.removeItem(STORAGE_KEYS.branchId);
+    setState({ token: null, refreshToken: null, user: null, currentBranchId: null });
+    setBranches([]);
+    clearAllCache();
+  }, []);
+
+  const setUser = useCallback((user: User) => {
+    setState((s) => ({ ...s, user }));
+    setBranches(user.branches || []);
+  }, []);
+
+  const setCurrentBranch = useCallback((branchId: string) => {
+    localStorage.setItem(STORAGE_KEYS.branchId, branchId);
+    setState((s) => ({ ...s, currentBranchId: branchId }));
+    clearAllCache();
+  }, []);
+
   useEffect(() => {
     if (!state.token) return;
 
@@ -89,35 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [state.token]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const login = useCallback((token: string, refresh: string) => {
-    localStorage.setItem(STORAGE_KEYS.token, token);
-    localStorage.setItem(STORAGE_KEYS.refresh, refresh);
-    localStorage.removeItem(STORAGE_KEYS.branchId);
-    setState({ token, refreshToken: refresh, user: null, currentBranchId: null });
-    clearAllCache();
-  }, []);
-
-  const logout = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEYS.token);
-    localStorage.removeItem(STORAGE_KEYS.refresh);
-    localStorage.removeItem(STORAGE_KEYS.branchId);
-    setState({ token: null, refreshToken: null, user: null, currentBranchId: null });
-    setBranches([]);
-    clearAllCache();
-  }, []);
-
-  const setUser = useCallback((user: User) => {
-    setState((s) => ({ ...s, user }));
-    setBranches(user.branches || []);
-  }, []);
-
-  const setCurrentBranch = useCallback((branchId: string) => {
-    localStorage.setItem(STORAGE_KEYS.branchId, branchId);
-    setState((s) => ({ ...s, currentBranchId: branchId }));
-    clearAllCache();
-  }, []);
+  }, [state.token, logout, setCurrentBranch]);
 
   const role = state.user?.role;
   const isAdmin = !!state.token && role !== 'staff';

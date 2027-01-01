@@ -1,4 +1,13 @@
 {
+  "ORDER_LENS_EXPIRY": {
+    "name": "kmj_contact_lens_expiry",
+    "header": "Contact lens expiry",
+    "body": "Hello {{1}}, the contact lens expiry date recorded for KMJ Optical order {{2}} is {{3}}. Contact the store if you have questions about your order.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Open portal",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "ORD-42AB1270", "31/12/2027"]
+  },
   "ORDER_CREATED": {
     "name": "kmj_order_draft",
     "header": "Order draft saved",
@@ -80,6 +89,15 @@
     "url": "https://kmjoptical.onrender.com/?portal=1",
     "samples": ["Asha Sharma", "₹1,400", "KMJ-1042"]
   },
+  "PRESCRIPTION_DOCUMENT": {
+    "name": "kmj_prescription_document",
+    "header": "DOCUMENT",
+    "body": "Hello {{1}}, your requested KMJ Optical prescription dated {{2}} is attached as a PDF.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Open portal",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma", "01 Dec 2026"]
+  },
   "INVOICE_GENERATED": {
     "name": "kmj_invoice_document",
     "header": "DOCUMENT",
@@ -97,5 +115,32 @@
     "button": "View offer",
     "url": "https://kmjoptical.onrender.com/?portal=1",
     "samples": ["Asha Sharma"]
+  },
+  "CUSTOMER_EYE_CHECKUP": {
+    "name": "kmj_eye_checkup_reminder",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma"],
+    "header": "Eye checkup reminder",
+    "body": "Hello {{1}}, Would you like to schedule an eye checkup at KMJ Optical? Reply with your preferred day and time, and our team will confirm availability.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Open portal"
+  },
+  "CUSTOMER_PRESCRIPTION_REVIEW": {
+    "name": "kmj_prescription_review_reminder",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma"],
+    "header": "Glasses prescription review",
+    "body": "Hello {{1}}, KMJ Optical can help you review your current glasses prescription. If you would like to arrange a review, reply with a convenient day and time.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Open portal"
+  },
+  "CUSTOMER_FOLLOW_UP": {
+    "name": "kmj_follow_up_reminder",
+    "url": "https://kmjoptical.onrender.com/?portal=1",
+    "samples": ["Asha Sharma"],
+    "header": "Follow-up visit",
+    "body": "Hello {{1}}, Thank you for visiting KMJ Optical. Would you like a follow-up visit to discuss the fit and comfort of your glasses? Reply to arrange a time with our team.",
+    "footer": "KMJ Optical • Reply STOP to opt out",
+    "button": "Open portal"
   }
 }

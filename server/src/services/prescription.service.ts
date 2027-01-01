@@ -1,3 +1,4 @@
+import { withPd } from "./pd";
 import { Prescription } from "../models/prescription";
 import { Customer } from "../models/customer";
 import { Visit } from "../models/visit";
@@ -9,6 +10,8 @@ interface PrescriptionData {
   visitId?: string;
   rightEye?: Record<string, unknown>;
   leftEye?: Record<string, unknown>;
+  pdLeft?: string;
+  pdRight?: string;
   pd?: string;
   problems?: string;
   notes?: string;
@@ -19,6 +22,8 @@ const UPDATE_WHITELIST = [
   "visitId",
   "rightEye",
   "leftEye",
+  "pdLeft",
+  "pdRight",
   "pd",
   "problems",
   "notes",
@@ -53,7 +58,7 @@ export async function createPrescription(data: PrescriptionData) {
     if (!visit) throw new AppError(404, "Visit not found");
   }
 
-  return Prescription.create({ data: data as any });
+  return Prescription.create({ data: withPd(data) as any });
 }
 
 export async function updatePrescription(id: string, data: PrescriptionData) {
@@ -66,7 +71,7 @@ export async function updatePrescription(id: string, data: PrescriptionData) {
       filtered[key] = (data as Record<string, unknown>)[key];
     }
   }
-  return Prescription.update({ where: { id }, data: filtered });
+  return Prescription.update({ where: { id }, data: withPd(filtered) });
 }
 
 export async function deletePrescription(id: string) {

@@ -1,10 +1,10 @@
 import bcrypt from "bcrypt";
-import { prisma } from "../db/prisma";
+import { prisma, type Prisma } from "../db/prisma";
 import { Branch } from "../models/branch";
 import { User } from "../models/user";
 import { clearBranchCache } from "../models/db";
 import { AppError } from "../middleware/errorHandler";
-import { logger } from "../utils/logger";
+
 import { boundedListArgs, type ListPageParams } from "./listBounds";
 import { invalidateBranchMeta } from "./branchContext";
 
@@ -25,33 +25,25 @@ interface BranchData {
   settings?: Record<string, unknown>;
 }
 
-async function syncBranchShopSettings(branch: any) {
-  try {
-    const s = (branch.settings || {}) as Record<string, unknown>;
-    const text = (key: string) => (typeof s[key] === "string" ? (s[key] as string) : "");
-    await prisma.settings.upsert({
-      where: { branchId: branch.id },
-      create: {
-        branchId: branch.id,
-        shopName: text("shopName") || branch.name || "",
-        shopAddress: text("shopAddress") || branch.address || "",
-        shopPhone: text("shopPhone") || branch.phone || "",
-        shopEmail: text("shopEmail") || branch.email || "",
-        adminWhatsApp: text("ownerPhone"),
-        logo: text("logo"),
-      },
-      update: {
-        shopName: text("shopName") || branch.name || "",
-        shopAddress: text("shopAddress") || branch.address || "",
-        shopPhone: text("shopPhone") || branch.phone || "",
-        shopEmail: text("shopEmail") || branch.email || "",
-        adminWhatsApp: text("ownerPhone"),
-        logo: text("logo"),
-      },
-    });
-  } catch (e: any) {
-    logger.warn(`Could not sync branch shop settings: ${e?.message}`);
-  }
+async function syncBranchShopSettings(
+  tx: Prisma.TransactionClient,
+  branch: Prisma.BranchGetPayload<true>
+) {
+  const s = (branch.settings || {}) as Record<string, unknown>;
+  const text = (key: string) => (typeof s[key] === "string" ? (s[key] as string) : "");
+  const shop = {
+    shopName: text("shopName") || branch.name,
+    shopAddress: text("shopAddress") || branch.address || "",
+    shopPhone: text("shopPhone") || branch.phone || "",
+    shopEmail: text("shopEmail") || branch.email || "",
+    adminWhatsApp: text("ownerPhone"),
+    logo: text("logo"),
+  };
+  await tx.settings.upsert({
+    where: { branchId: branch.id },
+    create: { branchId: branch.id, ...shop },
+    update: shop,
+  });
 }
 
 const UPDATE_WHITELIST = [
@@ -78,7 +70,7 @@ export async function listActiveBranches(page: ListPageParams = {}) {
 
 export async function listAllBranches(page: ListPageParams = {}) {
   const { take, skip } = boundedListArgs(page);
-  return Branch.findMany({ orderBy: { name: "asc" }, take, skip });
+  return Branch.findMany({ orderBy: [{ name: "asc" }, { id: "asc" }], take, skip });
 }
 
 export async function getBranchById(id: string) {
@@ -105,42 +97,44 @@ export async function createBranch(data: BranchData) {
   const existingUser = await User.findFirst({ where: { username: data.ownerUsername } });
   if (existingUser) throw new AppError(409, "Owner username already exists");
 
-  const branch = await Branch.create({
-    data: {
-      name: data.name!,
-      code: data.code!,
-      dbName: data.dbName!,
-      address: data.address || "",
-      phone: data.phone || "",
-      email: data.email || "",
-      settings: {
-        shopName: data.name || "",
-        shopAddress: data.address || "",
-        shopPhone: data.phone || "",
-        shopEmail: data.email || "",
-        logo: data.logo || "",
-        ownerName: data.ownerName || "",
-        ownerPhone: data.ownerPhone || "",
-        ownerEmail: data.ownerEmail || "",
-      },
-    },
-  });
-
-  await syncBranchShopSettings(branch);
-
   const passwordHash = await bcrypt.hash(data.ownerPassword, 10);
-  await User.create({
-    data: {
-      username: data.ownerUsername,
-      passwordHash,
-      name: data.ownerName || "",
-      mobile: data.ownerPhone || "",
-      role: "owner",
-      primaryBranchId: branch.id,
-      branches: { connect: [{ id: branch.id }] },
-    },
-  });
+  const branch = await prisma.$transaction(async (tx) => {
+    const branch = await tx.branch.create({
+      data: {
+        name: data.name!,
+        code: data.code!,
+        dbName: data.dbName!,
+        address: data.address || "",
+        phone: data.phone || "",
+        email: data.email || "",
+        settings: {
+          shopName: data.name || "",
+          shopAddress: data.address || "",
+          shopPhone: data.phone || "",
+          shopEmail: data.email || "",
+          logo: data.logo || "",
+          ownerName: data.ownerName || "",
+          ownerPhone: data.ownerPhone || "",
+          ownerEmail: data.ownerEmail || "",
+        },
+      },
+    });
 
+    await syncBranchShopSettings(tx, branch);
+    await tx.user.create({
+      data: {
+        username: data.ownerUsername!,
+        passwordHash,
+        name: data.ownerName || "",
+        mobile: data.ownerPhone || "",
+        role: "owner",
+        primaryBranchId: branch.id,
+        branches: { connect: [{ id: branch.id }] },
+      },
+    });
+
+    return branch;
+  });
   clearBranchCache();
   await invalidateBranchMeta(branch.id);
   return branch;
@@ -152,30 +146,6 @@ export async function updateBranch(id: string, data: Record<string, unknown>) {
       ? (data.settings as Record<string, unknown>)
       : undefined;
 
-  if (
-    incomingSettings ||
-    data.ownerName ||
-    data.ownerPhone ||
-    data.ownerEmail ||
-    data.logo ||
-    data.name ||
-    data.address ||
-    data.phone ||
-    data.email
-  ) {
-    const existing = await Branch.findUnique({ where: { id }, select: { settings: true } });
-    const settings = { ...((existing?.settings as Record<string, unknown>) || {}) };
-    if (data.name) settings.shopName = data.name as string;
-    if (data.address) settings.shopAddress = data.address as string;
-    if (data.phone) settings.shopPhone = data.phone as string;
-    if (data.email) settings.shopEmail = data.email as string;
-    if (data.ownerName) settings.ownerName = data.ownerName as string;
-    if (data.ownerPhone) settings.ownerPhone = data.ownerPhone as string;
-    if (data.ownerEmail) settings.ownerEmail = data.ownerEmail as string;
-    if (data.logo) settings.logo = data.logo as string;
-    if (incomingSettings) Object.assign(settings, incomingSettings);
-    data.settings = settings;
-  }
   const filtered: Record<string, unknown> = {};
   for (const key of UPDATE_WHITELIST) {
     if (key in data) {
@@ -196,38 +166,68 @@ export async function updateBranch(id: string, data: Record<string, unknown>) {
     if (existing) throw new AppError(409, "Database name already exists");
   }
 
-  const branch = await Branch.update({ where: { id }, data: filtered as any });
-  if (!branch) throw new AppError(404, "Branch not found");
-
-  await syncBranchShopSettings(branch);
-
-  if (data.ownerUsername) {
-    const branchOwner = await User.findFirst({
-      where: { role: "owner", branches: { some: { id } } },
-      select: { id: true },
-    });
-    if (branchOwner) {
-      const existing = await User.findFirst({
-        where: { username: data.ownerUsername as string, id: { not: branchOwner.id } },
+  const username = typeof data.ownerUsername === "string" ? data.ownerUsername.trim() : undefined;
+  if (username === "") throw new AppError(400, "Enter an owner username");
+  const passwordHash = data.ownerPassword
+    ? await bcrypt.hash(data.ownerPassword as string, 10)
+    : undefined;
+  const branch = await prisma.$transaction(async (tx) => {
+    const existing = await tx.branch.findUnique({ where: { id }, select: { settings: true } });
+    if (!existing) throw new AppError(404, "Branch not found");
+    if (username || passwordHash) {
+      const linked = await tx.user.findMany({
+        where: { role: "owner", branches: { some: { id } } },
+        select: {
+          id: true,
+          primaryBranchId: true,
+          branches: { select: { id: true }, where: { isActive: true } },
+        },
       });
-      if (existing) throw new AppError(409, "Owner username already exists");
-      await User.update({
-        where: { id: branchOwner.id },
-        data: { username: data.ownerUsername as string },
-      });
+      const primary = linked.filter((u) => u.primaryBranchId === id);
+      const candidates = primary.length
+        ? primary
+        : linked.filter(
+            (u) => !u.primaryBranchId && u.branches.length === 1 && u.branches[0].id === id
+          );
+      if (candidates.length !== 1)
+        throw new AppError(
+          409,
+          "This branch needs a unique primary owner before editing login details."
+        );
+      const ownerId = candidates[0].id;
+      if (
+        username &&
+        (await tx.user.findFirst({
+          where: { username, id: { not: ownerId } },
+          select: { id: true },
+        }))
+      )
+        throw new AppError(409, "Owner username already exists");
+      await tx.user.update({ where: { id: ownerId }, data: { username, passwordHash } });
     }
-  }
-  if (data.ownerPassword) {
-    const branchOwner = await User.findFirst({
-      where: { role: "owner", branches: { some: { id } } },
-      select: { id: true },
+    const settings = { ...((existing.settings as Record<string, unknown>) || {}) };
+    const fields = {
+      name: "shopName",
+      address: "shopAddress",
+      phone: "shopPhone",
+      email: "shopEmail",
+      ownerName: "ownerName",
+      ownerPhone: "ownerPhone",
+      ownerEmail: "ownerEmail",
+      logo: "logo",
+    };
+    for (const [field, key] of Object.entries(fields))
+      if (typeof data[field] === "string") settings[key] = data[field];
+    const updated = await tx.branch.update({
+      where: { id },
+      data: {
+        ...filtered,
+        settings: { ...settings, ...incomingSettings } as Prisma.InputJsonObject,
+      },
     });
-    if (branchOwner) {
-      const hash = await bcrypt.hash(data.ownerPassword as string, 10);
-      await User.update({ where: { id: branchOwner.id }, data: { passwordHash: hash } });
-    }
-  }
-
+    await syncBranchShopSettings(tx, updated);
+    return updated;
+  });
   clearBranchCache();
   await invalidateBranchMeta(id);
   return branch;

@@ -1,7 +1,10 @@
+import './sidebar.css';
+import { suggestName } from '../utils/visit';
 import { warmPage } from '../routes';
-import { useState, useRef, useCallback, useEffect, memo, type ReactNode } from 'react';
+import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { get, post } from '../api';
+import HeaderSearch from './HeaderSearch';
+import { post } from '../api';
 import { invalidateCache } from '../hooks/useCache';
 import { useCustomerFieldSuggestions } from '../hooks/useCustomerSuggestions';
 import SmartSuggestInput from './smart/SmartSuggestInput';
@@ -12,7 +15,7 @@ import { useTheme } from '../context/ThemeContext';
 import {
   LayoutDashboard,
   Users,
-  ShoppingCart,
+  PackageCheck,
   FileText,
   CreditCard,
   Package,
@@ -22,16 +25,13 @@ import {
   MessageCircle,
   Menu,
   X,
-  Search,
-  Phone,
   PlusCircle,
   Camera,
   UserPlus,
   Hand,
-  ChevronLeft,
+  PanelLeftOpen,
   Building2,
-  Loader2,
-  PanelLeft,
+  PanelLeftClose,
   Sun,
   Moon,
   Boxes,
@@ -61,80 +61,32 @@ const initialDrawer: DrawerForm = {
   abhaNumber: '',
 };
 
-const allDesktopMenu = [
-  { path: '/workspace', label: 'New Visit', icon: PlusCircle, staff: true },
-  { path: '/', label: 'Dashboard', icon: LayoutDashboard, staff: true },
-  { path: '/customers', label: 'Customers', icon: Users, staff: true },
-  { path: '/orders', label: 'Orders', icon: ShoppingCart, staff: true },
-  { path: '/bills', label: 'Bills', icon: FileText, staff: true },
-  { path: '/inventory', label: 'Inventory', icon: Package, staff: true },
-  { path: '/inventory-v2', label: 'Inventory v2', icon: Boxes, staff: false },
-  { path: '/delivery', label: 'Delivery', icon: Truck, staff: false },
-  { path: '/pickup', label: 'Pickup', icon: Hand, staff: true },
-  { path: '/payments', label: 'Payments', icon: CreditCard, staff: false },
-  { path: '/reports', label: 'Reports', icon: BarChart3, staff: false },
-  { path: '/communications', label: 'WhatsApp', icon: MessageCircle, staff: false },
-  { path: '/cameras', label: 'Cameras', icon: Camera, staff: false },
-  { path: '/settings', label: 'Settings', icon: Settings, staff: true },
+const menu = [
+  { path: '/workspace', label: 'New Visit', icon: PlusCircle, staff: true, group: 'main' },
+  { path: '/', label: 'Dashboard', icon: LayoutDashboard, staff: true, group: 'main' },
+  { path: '/customers', label: 'Customers', icon: Users, staff: true, group: 'main' },
+  { path: '/orders', label: 'Orders', icon: Package, staff: true, group: 'orders' },
+  { path: '/delivery', label: 'Delivery', icon: Truck, staff: false, group: 'orders' },
+  { path: '/pickup', label: 'Pickup', icon: Hand, staff: true, group: 'orders' },
+  { path: '/bills', label: 'Bills', icon: FileText, staff: true, group: 'billing' },
+  { path: '/payments', label: 'Payments', icon: CreditCard, staff: false, group: 'billing' },
+  { path: '/reports', label: 'Reports', icon: BarChart3, staff: false, group: 'billing' },
+  { path: '/inventory', label: 'Inventory', icon: PackageCheck, staff: true, group: 'store' },
+  { path: '/inventory-v2', label: 'Inventory v2', icon: Boxes, staff: false, group: 'store' },
+  { path: '/communications', label: 'WhatsApp', icon: MessageCircle, staff: false, group: 'store' },
+  { path: '/cameras', label: 'Cameras', icon: Camera, staff: false, group: 'store' },
+  { path: '/settings', label: 'Settings', icon: Settings, staff: true, group: 'footer' },
 ];
 
-const allMobileNav = [
-  { path: '/', label: 'Home', icon: LayoutDashboard, staff: true },
-  { path: '/customers', label: 'Customers', icon: Users, staff: true },
-  { path: '/pickup', label: 'Pickup', icon: Hand, staff: true },
-  { path: '/orders', label: 'Orders', icon: ShoppingCart, staff: true },
-  { path: '/bills', label: 'Bills', icon: FileText, staff: true },
-];
+const quickPaths = ['/', '/customers', '/pickup', '/orders', '/bills'];
+const sidebarPreference = 'kmj.sidebar.collapsed';
 
 function getToken(): string | null {
   return localStorage.getItem('accessToken');
 }
 
-const SearchResultItem = memo(function SearchResultItem({
-  customer,
-  isHighlighted,
-  onClick,
-}: {
-  customer: Record<string, unknown>;
-  isHighlighted: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-200 border-b border-th-border/50 last:border-b-0 ${isHighlighted ? 'bg-th-hover' : 'hover:bg-th-hover/60'}`}
-    >
-      <div
-        className="flex h-9 w-9 items-center justify-center rounded-full font-semibold text-xs flex-shrink-0"
-        style={{ backgroundColor: '#1ed760', color: '#121212' }}
-      >
-        {String(customer.name ?? '?')
-          .charAt(0)
-          .toUpperCase()}
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-th-text truncate">{String(customer.name ?? '')}</p>
-        <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-th-secondary">
-          {customer.mobile ? (
-            <>
-              <Phone size={9} className="shrink-0" />
-              {String(customer.mobile)}
-            </>
-          ) : null}
-          {customer.mobile && customer.customerId ? <span className="mx-1">·</span> : null}
-          {customer.customerId ? <span>{String(customer.customerId)}</span> : null}
-        </p>
-      </div>
-      <div className="rounded-lg bg-th-elevated px-2 py-1 text-xs font-semibold uppercase tracking-wide text-th-secondary group-hover:bg-[#1ed760]/15 group-hover:text-th-accent transition-all">
-        Open
-      </div>
-    </button>
-  );
-});
-
 export default function Layout({ children }: { children: ReactNode }) {
-  const { isStaff, currentBranch } = useAuth();
+  const { user, isStaff, currentBranch } = useAuth();
   const { uiT } = useTranslate();
   const { dark, toggle: toggleTheme } = useTheme();
 
@@ -161,13 +113,13 @@ export default function Layout({ children }: { children: ReactNode }) {
     },
     [uiT]
   );
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Array<Record<string, unknown>>>([]);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => localStorage.getItem(sidebarPreference) !== 'true'
+  );
+  function toggleSidebar() {
+    localStorage.setItem(sidebarPreference, String(sidebarOpen));
+    setSidebarOpen(!sidebarOpen);
+  }
   const [showAddDrawer, setShowAddDrawer] = useState(false);
   const [drawerForm, setDrawerForm] = useState<DrawerForm>(initialDrawer);
   const [drawerSaving, setDrawerSaving] = useState(false);
@@ -183,18 +135,22 @@ export default function Layout({ children }: { children: ReactNode }) {
     reload: reloadCities,
   } = useCustomerFieldSuggestions('city', showAddDrawer);
 
-  const searchRef = useRef<HTMLDivElement>(null);
-  const mobileSidebarRef = useRef<HTMLElement>(null);
-  const searchTimer = useRef<ReturnType<typeof setTimeout>>();
+  const mobileSidebarRef = useRef<HTMLDialogElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const toast = useToast();
 
+  const currentPath =
+    location.pathname === '/collect'
+      ? '/bills'
+      : /^\/customers\/[^/]+\/(create-visit|new-visit)\/?$/.test(location.pathname)
+        ? '/workspace'
+        : location.pathname;
   const isActive = (path: string) =>
-    path === '/'
-      ? location.pathname === '/'
-      : location.pathname === path || location.pathname.startsWith(`${path}/`);
-
+    currentPath === path || (path !== '/' && currentPath.startsWith(path + '/'));
+  const desktopMenu = menu.filter((m) => m.staff || (user && !isStaff));
+  const pageLabel = desktopMenu.find((m) => isActive(m.path))?.label;
+  const hasDirectorySearch = /^\/(customers|orders)\/?$/.test(location.pathname);
   const isAuthPage = ['/login', '/staff-login', '/owner-setup'].includes(location.pathname);
 
   useEffect(() => {
@@ -202,25 +158,20 @@ export default function Layout({ children }: { children: ReactNode }) {
       document.title = 'KMJ Optical — Login';
       return;
     }
-    const match = desktopMenu.find((m) => isActive(m.path));
-    document.title = match ? `KMJ Optical — ${match.label}` : 'KMJ Optical';
-  }, [location.pathname, isAuthPage]);
+    document.title = pageLabel ? `KMJ Optical — ${pageLabel}` : 'KMJ Optical';
+  }, [pageLabel, isAuthPage]);
 
   useEffect(() => {
     if (!isAuthPage && !getToken()) navigate('/login', { replace: true });
   }, [isAuthPage, navigate]);
 
   useEffect(() => {
-    if (mobileSidebarRef.current) mobileSidebarRef.current.inert = !mobileOpen;
-  }, [mobileOpen]);
-
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (searchRef.current && !searchRef.current.contains(e.target as Node)) setSearchOpen(false);
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, []);
+    const desktop = window.matchMedia('(min-width:1024px)');
+    const close = () => mobileSidebarRef.current?.close();
+    close();
+    desktop.addEventListener('change', close);
+    return () => desktop.removeEventListener('change', close);
+  }, [location.key]);
 
   useEffect(() => {
     if (!showAddDrawer) return;
@@ -235,7 +186,10 @@ export default function Layout({ children }: { children: ReactNode }) {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
-        const input = searchRef.current?.querySelector('input');
+        if (document.querySelector('[role="dialog"], dialog[open]')) return;
+        const input =
+          document.querySelector<HTMLInputElement>('#directory-search') ??
+          document.querySelector<HTMLInputElement>('#header-search');
         if (input) {
           input.focus();
           input.select();
@@ -246,90 +200,15 @@ export default function Layout({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleSearch = useCallback((value: string) => {
-    const trimmed = value.trim();
-    setSearchQuery(value);
-    setHighlightedIndex(-1);
-    if (searchTimer.current) clearTimeout(searchTimer.current);
-
-    if (!trimmed) {
-      setSearchResults([]);
-      setSearchOpen(false);
-      setSearchLoading(false);
-      return;
-    }
-
-    setSearchLoading(true);
-    searchTimer.current = setTimeout(async () => {
-      const res = await get<Array<Record<string, unknown>>>(
-        '/api/customers?search=' + encodeURIComponent(trimmed)
-      );
-      if (res.success) {
-        const list = (res.data as any)?.data || res.data || [];
-        const results = Array.isArray(list) ? list : [];
-        setSearchResults(results);
-        setSearchOpen(results.length > 0 || trimmed.length > 0);
-      } else {
-        setSearchResults([]);
-        setSearchOpen(true);
-      }
-      setSearchLoading(false);
-    }, 250);
-  }, []);
-
-  const clearSearch = useCallback(() => {
-    if (searchTimer.current) clearTimeout(searchTimer.current);
-    setSearchQuery('');
-    setSearchResults([]);
-    setSearchOpen(false);
-    setSearchLoading(false);
-    setHighlightedIndex(-1);
-  }, []);
-
-  const goToCustomer = useCallback(
-    (id: string) => {
-      setSearchOpen(false);
-      setSearchQuery('');
-      setSearchResults([]);
-      setHighlightedIndex(-1);
-      navigate(`/customers/${id}`);
-    },
-    [navigate]
-  );
-
-  const goAddCustomer = useCallback(() => {
-    setSearchOpen(false);
-    setDrawerForm({ ...initialDrawer, mobile: searchQuery.replace(/\D/g, '') });
+  function goAddCustomer(query: string) {
+    const mobile = /^[+0-9() -]+$/.test(query)
+      ? query.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '')
+      : '';
+    const name = /^[\p{L}\p{M} .'-]+$/u.test(query) ? query : '';
+    setDrawerForm({ ...initialDrawer, mobile, name });
     setDrawerError('');
     setShowAddDrawer(true);
-  }, [searchQuery]);
-
-  const handleSearchKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLInputElement>) => {
-      if (!searchOpen && searchResults.length === 0) return;
-
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        setHighlightedIndex((prev) => (prev + 1) % Math.max(searchResults.length, 1));
-      } else if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        setHighlightedIndex((prev) =>
-          prev <= 0 ? Math.max(searchResults.length - 1, 0) : prev - 1
-        );
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        if (highlightedIndex >= 0 && searchResults[highlightedIndex]) {
-          goToCustomer(String((searchResults[highlightedIndex] as any)._id));
-        } else if (searchQuery.trim()) {
-          goAddCustomer();
-        }
-      } else if (event.key === 'Escape') {
-        setSearchOpen(false);
-        setHighlightedIndex(-1);
-      }
-    },
-    [goAddCustomer, goToCustomer, highlightedIndex, searchOpen, searchQuery, searchResults]
-  );
+  }
 
   const handleCreateCustomer = useCallback(async () => {
     if (!drawerForm.name.trim()) {
@@ -380,327 +259,140 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   if (isAuthPage) return <>{children}</>;
 
-  const desktopMenu = allDesktopMenu.filter((m) => !isStaff || m.staff);
-  const mobileNav = allMobileNav.filter((m) => !isStaff || m.staff);
+  const mobileNav = quickPaths.flatMap((path) => desktopMenu.filter((item) => item.path === path));
+  const groups = [
+    { id: 'main', label: '' },
+    { id: 'orders', label: uiT('Fulfilment', 'ऑर्डर प्रबंधन') },
+    { id: 'billing', label: uiT('Billing', 'बिलिंग') },
+    { id: 'store', label: uiT('Store', 'स्टोर') },
+  ];
+  function navigation(mobile: boolean) {
+    const expanded = mobile || sidebarOpen;
+    const ThemeIcon = dark ? Sun : Moon;
+    const themeLabel = dark ? uiT('Light mode', 'लाइट मोड') : uiT('Dark mode', 'डार्क मोड');
+    const toggleLabel = mobile
+      ? uiT('Close mobile menu', 'मेन्यू बंद करें')
+      : expanded
+        ? uiT('Collapse sidebar', 'साइडबार छोटा करें')
+        : uiT('Expand sidebar', 'साइडबार बड़ा करें');
+    const Toggle = mobile ? X : expanded ? PanelLeftClose : PanelLeftOpen;
+    function link(item: (typeof menu)[number]) {
+      const active = isActive(item.path);
+      const Icon = item.icon;
+      const label = trLabel(item.label);
+      return (
+        <Link
+          key={item.path}
+          to={item.path}
+          onFocus={() => warmPage(item.path)}
+          onPointerDown={() => warmPage(item.path)}
+          onMouseEnter={() => warmPage(item.path)}
+          onClick={() => {
+            if (mobile) mobileSidebarRef.current?.close();
+          }}
+          className={item.path === '/workspace' ? 'kmj-new-visit' : undefined}
+          aria-label={label}
+          title={expanded ? undefined : label}
+          aria-current={active ? 'page' : undefined}
+        >
+          <Icon size={19} strokeWidth={active ? 2.2 : 1.8} aria-hidden />
+          {expanded && <span>{label}</span>}
+        </Link>
+      );
+    }
+    return (
+      <div className="kmj-side" data-compact={!expanded}>
+        <div className="kmj-brand">
+          {expanded && (
+            <>
+              <img src="/favicon-dark.svg" alt="" />
+              <strong>KMJ Optical</strong>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={mobile ? () => mobileSidebarRef.current?.close() : toggleSidebar}
+            aria-label={toggleLabel}
+            title={toggleLabel}
+          >
+            <Toggle size={19} />
+          </button>
+        </div>
+        <nav aria-label={mobile ? 'Mobile navigation links' : 'Main navigation'}>
+          {groups.map((group) => (
+            <div key={group.id} className="kmj-side-group">
+              {expanded && group.label && <h3>{group.label}</h3>}
+              {desktopMenu.filter((item) => item.group === group.id).map(link)}
+            </div>
+          ))}
+        </nav>
+        <div className="kmj-side-footer">
+          {desktopMenu.filter((item) => item.group === 'footer').map(link)}
+          <button
+            type="button"
+            aria-label={uiT('Toggle theme', 'थीम बदलें')}
+            title={themeLabel}
+            onClick={toggleTheme}
+          >
+            <ThemeIcon size={18} />
+            {expanded && <span>{themeLabel}</span>}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen overflow-hidden bg-th-base">
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 z-20 lg:hidden"
-          style={{ backgroundColor: 'rgba(0,0,0,0.7)' }}
-          onClick={() => setMobileOpen(false)}
-        />
-      )}
-
-      {/* Mobile Sidebar Overlay */}
-      <aside
+      <dialog
         ref={mobileSidebarRef}
-        aria-label="Mobile navigation"
-        className={`${mobileOpen ? 'translate-x-0' : '-translate-x-full'} lg:hidden fixed z-30 h-full w-60 flex flex-col bg-th-surface border-r border-th-border transition-transform duration-300`}
+        className="kmj-mobile-menu"
+        aria-label={uiT('Mobile navigation', 'मोबाइल मेन्यू')}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) mobileSidebarRef.current?.close();
+        }}
       >
-        <div className="flex items-center h-16 px-4 border-b border-th-border flex-shrink-0">
-          <div className="flex items-center justify-center flex-shrink-0">
-            <img
-              src={dark ? '/favicon-dark.svg' : '/favicon-light.svg'}
-              alt="Logo"
-              className="h-10 w-10 object-contain"
-            />
-            <span className="ml-2.5 font-semibold text-base text-th-text whitespace-nowrap">
-              KMJ Optical
-            </span>
-          </div>
-          <button
-            onClick={() => setMobileOpen(false)}
-            aria-label="Close mobile menu"
-            className="ml-auto flex h-11 w-11 items-center justify-center rounded-lg text-th-secondary transition-all duration-200 hover:bg-th-hover"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <nav
-          aria-label="Mobile navigation links"
-          className="flex-1 py-2 px-1.5 flex flex-col gap-0.5 overflow-y-auto scrollbar-none"
-        >
-          {desktopMenu.map((item) => {
-            const Icon = item.icon;
-            const active = isActive(item.path);
-            return (
-              <Link
-                key={item.path}
-                to={item.path}
-                onFocus={() => warmPage(item.path)}
-                onPointerDown={() => warmPage(item.path)}
-                onMouseEnter={() => warmPage(item.path)}
-                aria-current={isActive(item.path) ? 'page' : undefined}
-                onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-all duration-150 ${
-                  active
-                    ? 'bg-[#1ed760]/10 text-th-accent font-semibold'
-                    : 'hover:bg-th-hover text-th-secondary hover:text-th-text'
-                }`}
-              >
-                <Icon size={20} strokeWidth={active ? 2.2 : 1.8} />
-                <span className="text-[15px] truncate">{trLabel(item.label)}</span>
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="px-2 py-2 border-t border-th-border">
-          <button
-            onClick={toggleTheme}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-all duration-150 hover:bg-th-hover text-th-secondary hover:text-th-text"
-            aria-label="Toggle theme"
-          >
-            <div className="relative w-5 h-5 flex items-center justify-center flex-shrink-0">
-              <Sun
-                size={20}
-                className={`absolute transition-all duration-300 ${dark ? 'rotate-0 scale-100 opacity-100' : 'rotate-90 scale-0 opacity-0'}`}
-              />
-              <Moon
-                size={20}
-                className={`absolute transition-all duration-300 ${dark ? '-rotate-90 scale-0 opacity-0' : 'rotate-0 scale-100 opacity-100'}`}
-              />
-            </div>
-            <span className="text-[15px] truncate">
-              {dark ? uiT('Light Mode', 'लाइट मोड') : uiT('Dark Mode', 'डार्क मोड')}
-            </span>
-          </button>
-        </div>
-      </aside>
-
-      {/* Desktop Sidebar */}
-      <aside
-        className={`${sidebarOpen ? 'w-60' : 'w-[60px]'} hidden lg:flex flex-col transition-all duration-300 ease-out relative z-30 h-full bg-th-surface border-r border-th-border flex-shrink-0`}
-      >
-        {/* Logo */}
-        <div
-          className={`flex items-center h-16 border-b border-th-border flex-shrink-0 ${sidebarOpen ? 'px-4 justify-between' : 'px-0 justify-center'}`}
-        >
-          <div className="flex items-center justify-center flex-shrink-0">
-            <img
-              src={dark ? '/favicon-dark.svg' : '/favicon-light.svg'}
-              alt="Logo"
-              className={`${sidebarOpen ? 'h-10 w-10' : 'h-8 w-8'} object-contain transition-all duration-300`}
-            />
-            {sidebarOpen && (
-              <span className="ml-2.5 font-semibold text-base text-th-text whitespace-nowrap">
-                KMJ Optical
-              </span>
-            )}
-          </div>
-          {sidebarOpen && (
-            <button
-              onClick={() => setSidebarOpen(false)}
-              aria-label="Collapse sidebar"
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-th-secondary transition-all duration-200 hover:bg-th-hover"
-            >
-              <ChevronLeft size={16} />
-            </button>
-          )}
-        </div>
-        {!sidebarOpen && (
-          <div className="flex justify-center py-1 border-b border-th-border">
-            <button
-              onClick={() => setSidebarOpen(true)}
-              aria-label="Expand sidebar"
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-th-secondary transition-all duration-200 hover:bg-th-hover"
-            >
-              <Menu size={16} />
-            </button>
-          </div>
-        )}
-
-        {/* Nav items */}
-        <nav
-          aria-label="Main navigation"
-          className="flex-1 py-2 px-1.5 flex flex-col gap-0.5 overflow-y-auto scrollbar-none"
-        >
-          {desktopMenu.map((item) => {
-            const Icon = item.icon;
-            const active = isActive(item.path);
-            return (
-              <Link
-                key={item.path}
-                to={item.path}
-                onFocus={() => warmPage(item.path)}
-                onPointerDown={() => warmPage(item.path)}
-                onMouseEnter={() => warmPage(item.path)}
-                aria-current={isActive(item.path) ? 'page' : undefined}
-                onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-all duration-150 ${
-                  active
-                    ? 'bg-[#1ed760]/10 text-th-accent font-semibold'
-                    : 'hover:bg-th-hover text-th-secondary hover:text-th-text'
-                }`}
-              >
-                <Icon size={20} strokeWidth={active ? 2.2 : 1.8} />
-                {sidebarOpen && <span className="text-[15px] truncate">{trLabel(item.label)}</span>}
-              </Link>
-            );
-          })}
-        </nav>
-
-        {/* Theme toggle */}
-        <div className="px-2 py-2 border-t border-th-border">
-          <button
-            onClick={toggleTheme}
-            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-all duration-150 hover:bg-th-hover text-th-secondary hover:text-th-text`}
-            aria-label="Toggle theme"
-          >
-            <div className="relative w-5 h-5 flex items-center justify-center flex-shrink-0">
-              <Sun
-                size={20}
-                className={`absolute transition-all duration-300 ${dark ? 'rotate-0 scale-100 opacity-100' : 'rotate-90 scale-0 opacity-0'}`}
-              />
-              <Moon
-                size={20}
-                className={`absolute transition-all duration-300 ${dark ? '-rotate-90 scale-0 opacity-0' : 'rotate-0 scale-100 opacity-100'}`}
-              />
-            </div>
-            {sidebarOpen && (
-              <span className="text-[15px] truncate">
-                {dark ? uiT('Light Mode', 'लाइट मोड') : uiT('Dark Mode', 'डार्क मोड')}
-              </span>
-            )}
-          </button>
-        </div>
+        {navigation(true)}
+      </dialog>
+      <aside className="hidden lg:block shrink-0 h-full" aria-label={uiT('Sidebar', 'साइडबार')}>
+        {navigation(false)}
       </aside>
 
       {/* Main content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Header */}
         <header className="sticky top-0 z-30 flex h-14 sm:h-16 items-center justify-between border-b border-th-border px-3 sm:px-4 lg:px-6 bg-th-surface/80 backdrop-blur-xl shadow-sm flex-shrink-0">
-          {/* Left: Mobile menu + Sidebar toggle + Page title */}
+          {/* Left: Mobile menu and page title */}
           <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
             <button
-              onClick={() => setMobileOpen(true)}
+              onClick={() => mobileSidebarRef.current?.showModal()}
+              aria-haspopup="dialog"
               aria-label="Open mobile menu"
               className="flex h-11 w-11 items-center justify-center rounded-lg text-th-secondary transition-colors hover:bg-th-hover lg:hidden"
             >
               <Menu size={20} />
             </button>
-            <button
-              onClick={() => setSidebarOpen(true)}
-              aria-label="Open sidebar"
-              className="hidden h-11 w-11 items-center justify-center rounded-lg text-th-secondary transition-colors hover:bg-th-hover lg:flex"
+            <h2
+              className={`truncate text-sm font-semibold text-th-text sm:block ${hasDirectorySearch ? '' : 'hidden'}`}
             >
-              <PanelLeft size={20} />
-            </button>
-            <h2 className="hidden truncate text-sm font-semibold text-th-text sm:block">
-              {trLabel(desktopMenu.find((m) => isActive(m.path))?.label || 'Dashboard')}
+              {trLabel(pageLabel || 'Dashboard')}
             </h2>
           </div>
 
-          {/* Center: Search Bar */}
-          <div
-            ref={searchRef}
-            className="relative mx-2 sm:mx-4 flex w-full max-w-xl flex-1 items-center justify-center"
-          >
-            <div
-              className={`group flex w-full items-center rounded-xl border bg-th-hover/50 transition-all duration-300 ease-out ${
-                searchOpen
-                  ? 'border-th-accent/30 ring-4 ring-[#1ed760]/10 shadow-[0_8px_30px_rgba(30,215,96,0.15)]'
-                  : 'border-th-border hover:border-th-accent/15 hover:shadow-sm'
-              }`}
-            >
-              <div
-                className={`ml-3 mr-2 flex h-8 w-8 items-center justify-center transition-colors duration-300 ${
-                  searchLoading || searchOpen
-                    ? 'text-th-accent'
-                    : 'text-th-secondary group-hover:text-th-accent'
-                }`}
-              >
-                {searchLoading ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Search size={16} />
-                )}
-              </div>
-              <input
-                type="text"
-                placeholder={uiT('Search customers...', 'ग्राहक खोजें...')}
-                value={searchQuery}
-                onChange={(e) => handleSearch(e.target.value)}
-                onKeyDown={handleSearchKeyDown}
-                onFocus={() => {
-                  if (searchQuery.trim()) setSearchOpen(true);
-                }}
-                className="w-full bg-transparent py-2.5 sm:py-3 pr-2 sm:pr-3 text-xs sm:text-sm font-medium text-th-text placeholder-th-secondary/60 outline-none"
-                aria-label="Search customers"
-              />
-              {searchQuery.trim() && (
-                <button
-                  type="button"
-                  onClick={clearSearch}
-                  aria-label="Clear search"
-                  className="mr-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-th-secondary transition-all hover:bg-th-card hover:text-th-text"
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-
-            {/* Search Results Dropdown */}
-            {searchOpen && searchQuery.trim() && (
-              <div className="absolute left-0 right-0 top-full z-50 mt-3 flex max-h-[22rem] flex-col overflow-hidden rounded-2xl border border-th-border bg-th-surface shadow-xl">
-                <div className="flex-1 overflow-y-auto scrollbar-none">
-                  {searchLoading ? (
-                    <div className="space-y-3 px-4 py-4">
-                      {[1, 2, 3].map((i) => (
-                        <div key={i} className="flex animate-pulse items-center gap-3">
-                          <div className="h-10 w-10 rounded-full bg-th-hover" />
-                          <div className="flex-1 space-y-2">
-                            <div className="h-3.5 w-32 rounded bg-th-hover" />
-                            <div className="h-2.5 w-20 rounded bg-th-hover/60" />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : searchResults.length > 0 ? (
-                    <div className="py-2">
-                      {searchResults.map((c, index) => (
-                        <SearchResultItem
-                          key={String(c._id ?? `${c.name}-${index}`)}
-                          customer={c}
-                          isHighlighted={index === highlightedIndex}
-                          onClick={() => goToCustomer(String(c._id ?? ''))}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="px-4 py-8 text-center text-sm text-th-secondary">
-                      <p className="font-medium text-th-text">
-                        {uiT('No customer found', 'कोई ग्राहक नहीं मिला')}
-                      </p>
-                      <p className="mt-1.5 text-xs opacity-80">
-                        {uiT(
-                          'Try a name, phone number, or customer ID',
-                          'नाम, फोन नंबर या ग्राहक आईडी से कोशिश करें'
-                        )}
-                      </p>
-                    </div>
-                  )}
-                </div>
-                <div className="border-t border-th-border p-3 bg-th-elevated">
-                  <button
-                    onClick={goAddCustomer}
-                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1ed760] px-4 py-3 text-sm font-bold uppercase tracking-wider text-black transition-all duration-200 hover:brightness-110 hover:shadow-lg active:scale-[0.98]"
-                  >
-                    <UserPlus size={16} />
-                    {uiT('Add New Customer', 'नया ग्राहक जोड़ें')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          {!hasDirectorySearch && (
+            <HeaderSearch key={location.key + (currentBranch?._id ?? '')} onAdd={goAddCustomer} />
+          )}
 
           {/* Right: Branch Indicator */}
           <div className="flex items-center justify-end flex-shrink-0">
             {currentBranch && (
-              <div className="hidden sm:flex items-center gap-2 rounded-lg bg-th-hover px-3 py-1.5 text-xs font-medium text-th-secondary">
+              <div
+                className={`sm:flex items-center gap-2 rounded-lg bg-th-hover px-3 py-1.5 text-xs font-medium text-th-secondary ${hasDirectorySearch ? 'flex' : 'hidden'}`}
+              >
                 <Building2 size={14} className="text-th-accent flex-shrink-0" />
-                <span className="hidden max-w-[120px] truncate sm:inline-block">
+                <span
+                  className={`max-w-[120px] truncate sm:inline-block ${hasDirectorySearch ? '' : 'hidden'}`}
+                >
                   {currentBranch.name}
                 </span>
               </div>
@@ -729,20 +421,18 @@ export default function Layout({ children }: { children: ReactNode }) {
                   onPointerDown={() => warmPage(item.path)}
                   onMouseEnter={() => warmPage(item.path)}
                   aria-current={isActive(item.path) ? 'page' : undefined}
-                  className="nav-link flex-1 max-w-[72px] py-1"
+                  className="nav-link kmj-quick flex-1 min-w-0 max-w-[78px] py-1"
                 >
-                  <div
-                    className={`nav-link-icon ${active ? 'text-th-accent' : 'text-th-secondary'}`}
-                  >
+                  <div className={`nav-link-icon ${active ? 'text-th-text' : 'text-th-secondary'}`}>
                     <Icon
                       size={active ? 21 : 19}
                       className={`transition-all duration-200 ${active ? 'scale-105' : ''}`}
                     />
                   </div>
                   <span
-                    className={`nav-link-label ${active ? 'text-th-accent font-semibold' : 'text-th-secondary font-normal'}`}
+                    className={`nav-link-label ${active ? 'text-th-text font-semibold' : 'text-th-secondary font-normal'}`}
                   >
-                    {trLabel(item.label)}
+                    {trLabel(item.path === '/' ? 'Home' : item.label)}
                   </span>
                 </Link>
               );
@@ -810,6 +500,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                   value={drawerForm.name}
                   onChange={(value) => setDrawerForm((f) => ({ ...f, name: value }))}
                   suggestions={customerNameSuggestions}
+                  filterOptions={suggestName}
                   loading={customerNamesLoading}
                   placeholder="Enter customer name"
                   autoFocus

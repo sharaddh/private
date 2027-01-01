@@ -9,9 +9,9 @@
 .wa-page .card {
   min-width: 0;
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: 9px;
   background: var(--bg-surface);
-  box-shadow: var(--shadow-card);
+  box-shadow: none;
 }
 .wa-page :is(.btn, .btn-primary, .btn-secondary, .btn-ghost),
 .wa-page .input-field {
@@ -35,7 +35,7 @@
 .wa-page .input-field {
   min-width: 0;
   padding-block: 0.625rem;
-  border-radius: 10px;
+  border-radius: 7px;
 }
 .wa-page :where(button, input, select, summary, a):focus-visible {
   outline: 2px solid var(--focus-ring);
@@ -112,41 +112,185 @@
 .wa-page {
   container: whatsapp / inline-size;
 }
-.wa-navigation {
-  display: flex;
-  gap: 4px;
-}
-.wa-navigation button {
-  padding: 12px 14px;
-  white-space: nowrap;
-}
-@container whatsapp (max-width: 820px) {
-  .wa-navigation {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1.25fr;
-    gap: 0;
-  }
-  .wa-navigation button {
-    padding: 8px 0;
-  }
-}
-@container whatsapp (max-width: 470px) {
-  .wa-navigation button svg {
-    display: none;
-  }
-}
-@container whatsapp (max-width: 325px) {
-  .wa-navigation button {
-    font-size: 0.8rem;
-    letter-spacing: -0.02em;
-  }
-  .wa-page > header .btn-secondary {
-    padding-inline: 0.5rem;
-  }
+.wa-page :is(.btn, .btn-secondary, .btn-primary, .btn-ghost) {
+  border-radius: 7px;
+  min-height: 40px;
 }
 .wa-page .wa-group {
   overflow: hidden;
 }
 .wa-page .wa-group > div {
   min-width: 0;
+}
+.wa-page .wa-group > div:nth-child(even),
+.wa-page .wa-entry:nth-child(even) {
+  background: var(--bg-record-alt);
+}
+.wa-navigation,
+.wa-metrics,
+.wa-overview {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.wa-navigation {
+  grid-template-columns: repeat(2, 1fr) 1.35fr repeat(3, 1fr);
+  gap: 6px;
+}
+.wa-navigation button {
+  min-height: 42px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 6px;
+}
+.wa-navigation button:hover,
+.wa-entry:hover,
+.wa-page .wa-entry:nth-child(even):hover,
+.wa-metrics button:hover {
+  background: var(--bg-hover);
+}
+.wa-navigation [aria-current='page'],
+.wa-navigation [aria-current='page']:hover {
+  color: var(--bg-surface);
+  background: var(--text-base);
+}
+.wa-metrics button {
+  padding: 12px 16px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+}
+.wa-overview {
+  gap: 16px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  align-items: start;
+}
+.wa-history {
+  min-width: 0;
+  container: history / inline-size;
+}
+.wa-compact {
+  overflow: hidden;
+}
+.wa-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.wa-compact .wa-history-head {
+  margin: 0;
+  padding: 6px 16px;
+}
+.wa-compact .wa-entries {
+  border-top: 1px solid var(--border-subtle);
+}
+.wa-entry {
+  width: 100%;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) 156px 16px;
+  grid-template-areas: 'person subject state arrow';
+  gap: 16px;
+  padding: 14px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  text-align: left;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.wa-entry + .wa-entry {
+  margin-top: 8px;
+}
+.wa-person {
+  grid-area: person;
+}
+.wa-person strong {
+  font-weight: 600;
+}
+.wa-subject {
+  grid-area: subject;
+  color: var(--text-secondary);
+}
+.wa-state {
+  grid-area: state;
+  display: flex;
+  align-items: flex-end;
+  flex-direction: column;
+  gap: 4px;
+  text-align: right;
+}
+.wa-arrow {
+  grid-area: arrow;
+}
+.wa-compact .wa-entry {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  grid-template-areas: 'person state arrow' 'subject state arrow';
+  row-gap: 3px;
+}
+@container history (max-width:660px) {
+  .wa-entry,
+  .wa-compact .wa-entry {
+    grid-template-columns: minmax(0, 1fr) minmax(88px, auto);
+    grid-template-areas: 'person state' 'subject subject';
+    padding: 12px;
+    gap: 6px;
+    align-items: start;
+  }
+  .wa-arrow {
+    display: none;
+  }
+  .wa-subject {
+    font-size: 13px;
+  }
+  .wa-state {
+    max-width: 135px;
+  }
+}
+@container whatsapp (max-width:875px) {
+  .wa-navigation {
+    grid-template-columns: 1fr 1fr 1.3fr;
+  }
+  .wa-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container whatsapp (max-width:610px) {
+  .wa-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wa-metrics button {
+    padding: 10px 12px;
+  }
+  .wa-navigation button {
+    font-size: 13px;
+    padding: 4px;
+  }
+  .wa-navigation button svg {
+    display: none;
+  }
+  .wa-page > header .btn-secondary {
+    padding-inline: 8px;
+  }
+}
+@container whatsapp (max-width:365px) {
+  .wa-navigation {
+    grid-template-columns: 1fr 1fr 1.45fr;
+    gap: 4px;
+  }
+  .wa-navigation button {
+    font-size: 12px;
+    padding-inline: 2px;
+  }
+  .wa-metrics button {
+    font-size: 12px;
+    padding: 9px;
+  }
 }

@@ -1,779 +1,503 @@
-import ListError from '../components/ListError';
-import { useScopedList } from '../hooks/useScopedList';
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import ProductLines from '../components/ProductLines';
+import CollectionDateField from '../components/CollectionDateField';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle,
-  ArrowUpRight,
-  CheckCircle,
-  Clock,
-  FlaskConical,
-  Loader2,
-  Package,
+  Eye,
+  PackageCheck,
   Search,
-  Truck,
   Wallet,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  X,
 } from 'lucide-react';
-import PageSkeleton from '../components/PageSkeleton';
-import ShineCard from '../components/ShineCard';
+import ListError from '../components/ListError';
+import Modal from '../components/Modal';
 import DateRangePicker from '../components/DateRangePicker';
+import { useAuth } from '../context/AuthContext';
 import { orderService } from '../services';
-
 import { useTranslate } from '../context/TranslateContext';
 import { useToast } from '../context/ToastContext';
-import { todayStr, toDateKey, formatDate } from '../utils/date';
+import { shopDay, validCollectionDay, formatShopDate } from '../utils/date';
+import { RecordList } from '../components/RecordList';
+import OrderRecord from '../components/OrderRecord';
+import {
+  reference,
+  stageLabels,
+  orderContact,
+  type OrderSummary as DeliveryOrder,
+} from '../utils/orderStages';
+import type { Order } from '../types';
 
 type View = 'ready' | 'all' | 'delivered';
-
-const NON_DELIVERED_STATUSES = ['Draft', 'Ordered', 'In Lab', 'Ready'] as const;
-const STATUS_ORDER: readonly string[] = ['Ready', 'In Lab', 'Ordered', 'Draft'];
-
-const STATUS_DOT: Record<string, string> = {
-  Draft: 'bg-[#b3b3b3]',
-  Ordered: 'bg-[#af2896]',
-  'In Lab': 'bg-[#e8115b]',
-  Ready: 'bg-[#509bf5]',
-  Delivered: 'bg-[#1ed760]',
-  Cancelled: 'bg-[#b3b3b3]',
-};
-
-const STATUS_BADGE: Record<string, string> = {
-  Draft: 'bg-th-elevated text-th-secondary',
-  Ordered: 'bg-[#af2896]/20 text-[#e854c7]',
-  'In Lab': 'bg-[#e8115b]/20 text-[#ff6b8a]',
-  Ready: 'bg-[#509bf5]/20 text-[#82b6ff]',
-  Delivered: 'bg-[#1ed760]/20 text-[#1ed760]',
-  Cancelled: 'bg-th-elevated text-th-secondary',
-};
-
-const STAT_STYLE: Record<string, { icon: typeof Truck; color: string; bg: string }> = {
-  Ready: { icon: Truck, color: 'text-[#509bf5]', bg: 'bg-[#509bf5]/10' },
-  'In Lab': { icon: FlaskConical, color: 'text-[#ff6b8a]', bg: 'bg-[#ff6b8a]/10' },
-  Ordered: { icon: Package, color: 'text-[#e854c7]', bg: 'bg-[#e854c7]/10' },
-};
-
-type AnyOrder = any;
-
+const stages = ['Ready', 'In Lab', 'Ordered', 'Draft'] as const;
+const amount = (value: number) => '₹' + value.toLocaleString('en-IN');
+const due = (o: Order) => o.billInfo?.pendingAmount ?? 0;
+const pickup = (o: Order) => '/pickup?orderId=' + o._id + '&collect=true';
+const control =
+  'inline-flex items-center justify-center gap-2 min-h-10 px-2.5 sm:px-3 rounded-md border border-th-border bg-th-surface text-[13px] sm:text-sm font-semibold hover:bg-th-hover aria-pressed:bg-th-text aria-pressed:text-th-surface disabled:opacity-50';
+const button =
+  'inline-flex items-center justify-center gap-2 rounded-md h-10 px-3 text-sm font-semibold bg-th-elevated hover:bg-th-hover';
+const primary =
+  'inline-flex items-center justify-center gap-2 rounded-md min-h-10 px-3 text-sm font-semibold bg-[#1ed760] text-black hover:brightness-105 disabled:opacity-50 flex-1';
 export default function Delivery() {
+  const { currentBranchId } = useAuth();
+  const [params] = useSearchParams();
+  const target = params.get('order') || undefined;
+  return <DeliveryList key={JSON.stringify([currentBranchId, target])} target={target} />;
+}
+function DeliveryList({ target }: { target?: string }) {
   const { uiT } = useTranslate();
   const navigate = useNavigate();
   const toast = useToast();
-  const [searchParams] = useSearchParams();
-
-  const [view, setView] = useState<View>('ready');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [filters] = useSearchParams();
+  const [view, setView] = useState<View>(
+    filters.get('view') === 'delivered'
+      ? 'delivered'
+      : filters.get('view') === 'all'
+        ? 'all'
+        : 'ready'
+  );
+  const [stage, setStage] = useState('all');
+  const [period, setPeriod] = useState(
+    filters.get('period') === 'today' ? 'today' : filters.get('period') === 'late' ? 'late' : 'all'
+  );
+  const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
-  const [startDate, setStartDate] = useState(todayStr());
-  const [endDate, setEndDate] = useState(todayStr());
-  const [confirmOrder, setConfirmOrder] = useState<AnyOrder | null>(null);
-  const [delivering, setDelivering] = useState(false);
+  const [range, setRange] = useState<[string, string] | null>();
+  const [selected, setSelected] = useState<DeliveryOrder | null>(null);
+  const [actualDate, setActualDate] = useState(() => shopDay());
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [rows, setRows] = useState<DeliveryOrder[]>([]);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((n) => n + 1);
+  const past = view === 'delivered';
+  const today = shopDay();
+  const chosen = range === undefined ? (search ? null : [today, today]) : range;
+  const startDate = past
+    ? chosen?.[0]
+    : period === 'today'
+      ? today
+      : period === 'upcoming'
+        ? shopDay(1)
+        : undefined;
+  const endDate = past
+    ? chosen?.[1]
+    : period === 'today'
+      ? today
+      : period === 'late'
+        ? shopDay(-1)
+        : undefined;
+  const status = past
+    ? 'Delivered'
+    : view === 'ready'
+      ? 'Ready'
+      : stage === 'all'
+        ? stages.join(',')
+        : stage;
+  const dateField = past ? 'actualDeliveryDate' : 'deliveryDate';
+  const pending = loading || input.trim() !== search;
 
-  const active = useScopedList<AnyOrder>(
-    '/api/orders',
-    { status: NON_DELIVERED_STATUSES.join(',') },
-    view !== 'delivered'
-  );
-  const history = useScopedList<AnyOrder>(
-    '/api/orders',
-    { status: 'Delivered', dateField: 'actualDeliveryDate', startDate, endDate },
-    view === 'delivered'
-  );
-  const { loading, failed, retry } = view === 'delivered' ? history : active;
-  const allOrders = active.list;
-  const deliveredOrders = history.list;
-  const readyOrders = useMemo(() => allOrders.filter((o) => o.status === 'Ready'), [allOrders]);
-  // Auto-open delivery confirmation when arriving from the dashboard (?order=<id>)
   useEffect(() => {
-    const targetId = searchParams.get('order');
-    if (!targetId || readyOrders.length === 0) return;
-    const target = readyOrders.find((o) => o._id === targetId);
-    if (target) {
-      setView('ready');
-      if (pendingAmount(target) > 0) {
-        navigate(`/pickup?orderId=${target._id}&collect=true`, { replace: true });
-      } else {
-        setConfirmOrder(target);
-        navigate('/delivery', { replace: true });
-      }
-    } else {
-      navigate('/delivery', { replace: true });
-    }
-  }, [searchParams, readyOrders, navigate]);
-
-  const todayReady = useMemo(
-    () => readyOrders.filter((o) => !!o.deliveryDate && toDateKey(o.deliveryDate) === todayStr()),
-    [readyOrders]
-  );
-
-  const filteredReady = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return todayReady;
-    return todayReady.filter((o) => {
-      const name = o.customer?.name || '';
-      const mobile = o.customer?.mobile || '';
-      return name.toLowerCase().includes(q) || mobile.includes(q);
-    });
-  }, [todayReady, search]);
-
-  const filteredAll = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return allOrders.filter((o) => {
-      if (statusFilter !== 'all' && o.status !== statusFilter) return false;
-      if (!q) return true;
-      const name = o.customer?.name || '';
-      const mobile = o.customer?.mobile || '';
-      return name.toLowerCase().includes(q) || mobile.includes(q);
-    });
-  }, [allOrders, statusFilter, search]);
-
-  const groups = useMemo(
-    () =>
-      STATUS_ORDER.map((status) => ({
+    const timer = setTimeout(
+      () => {
+        setSearch(input.trim());
+        setPage(1);
+      },
+      input ? 250 : 0
+    );
+    return () => clearTimeout(timer);
+  }, [input]);
+  useEffect(() => {
+    if (target) return;
+    let active = true;
+    setCounts({});
+    orderService
+      .statusCounts({ search, view: 'delivery' })
+      .then((res) => {
+        if (active && res.success && res.data) setCounts(res.data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [target, search, attempt]);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setFailed(false);
+    orderService
+      .listFiltered({
+        view: 'delivery',
+        orderId: target,
+        search,
         status,
-        orders: filteredAll.filter((o) => o.status === status),
-      })).filter((g) => g.orders.length > 0),
-    [filteredAll]
-  );
-
-  const stats = useMemo(
-    () => ({
-      ready: allOrders.filter((o) => o.status === 'Ready').length,
-      inLab: allOrders.filter((o) => o.status === 'In Lab').length,
-      ordered: allOrders.filter((o) => o.status === 'Ordered').length,
-      draft: allOrders.filter((o) => o.status === 'Draft').length,
-      overdue: allOrders.filter((o) => isOverdue(o)).length,
-    }),
-    [allOrders]
-  );
-
-  function statusCount(st: string): number {
-    switch (st) {
-      case 'Ready':
-        return stats.ready;
-      case 'In Lab':
-        return stats.inLab;
-      case 'Ordered':
-        return stats.ordered;
-      case 'Draft':
-        return stats.draft;
-      default:
-        return 0;
+        startDate,
+        endDate,
+        dateField,
+        page,
+        limit: 25,
+      })
+      .then((res) => {
+        if (!active) return;
+        if (!res.success || !res.data || !Array.isArray(res.data.data)) throw new Error();
+        const result = res.data;
+        const last = Math.max(1, result.pages);
+        if (page > last) {
+          setPage(last);
+          return;
+        }
+        setPages(last);
+        setTotal(result.total);
+        setRows(result.data);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [target, search, status, startDate, endDate, dateField, page, attempt]);
+  const linked = target ? rows.find((o) => o._id === target && o.status === 'Ready') : undefined;
+  const confirm = linked && !due(linked) ? linked : selected;
+  function closeConfirm() {
+    setSelected(null);
+    setActualDate(shopDay());
+    if (target) navigate('/delivery', { replace: true });
+  }
+  useEffect(() => {
+    if (!target || loading || failed) return;
+    if (linked) {
+      if (due(linked) > 0) navigate(pickup(linked), { replace: true });
+      return;
     }
+    navigate('/delivery', { replace: true });
+    toast.error(uiT('Order is no longer ready for pickup', 'ऑर्डर पिकअप के लिए तैयार नहीं है'));
+  }, [target, loading, failed, linked, navigate, toast, uiT]);
+  function reset() {
+    setPage(1);
+    setInput('');
+    setSearch('');
+    setPeriod('all');
+    setStage('all');
+    setRange(undefined);
   }
-
-  function custName(o: AnyOrder): string {
-    return o.customer?.name || '—';
-  }
-
-  function custMobile(o: AnyOrder): string {
-    return o.customer?.mobile || '';
-  }
-
-  function custId(o: AnyOrder): string {
-    if (typeof o.customerId === 'string') return o.customerId;
-    return o.customerId?._id || '';
-  }
-
-  function isOverdue(o: AnyOrder): boolean {
-    return !!o.deliveryDate && new Date(o.deliveryDate) < new Date(todayStr());
-  }
-
-  function overdueDays(o: AnyOrder): number {
-    if (!isOverdue(o)) return 0;
-    const d = new Date(o.deliveryDate);
-    const today = new Date(todayStr());
-    return Math.max(1, Math.round((today.getTime() - d.getTime()) / (1000 * 60 * 60 * 24)));
-  }
-
-  function dueLabel(o: AnyOrder): string {
-    const dateStr: string | undefined = o.deliveryDate;
-    if (!dateStr) return '';
-    const d = new Date(dateStr);
-    const today = new Date(todayStr());
-    const diff = Math.round((d.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    if (diff < 0) return `${Math.abs(diff)}d ${uiT('ago', 'पहले')}`;
-    if (diff === 0) return uiT('Today', 'आज');
-    if (diff === 1) return uiT('Tomorrow', 'कल');
-    return `${diff}d`;
-  }
-
-  function pendingAmount(o: AnyOrder): number {
-    return o.billInfo?.pendingAmount || 0;
-  }
-
-  const doDeliver = useCallback(
-    async (o: AnyOrder) => {
-      setDelivering(true);
-      const res = await orderService.advanceStatus(o._id, 'Delivered');
-      setDelivering(false);
-      setConfirmOrder(null);
-      if (res.success) {
-        toast.success(uiT('Order delivered!', 'ऑर्डर डिलीवर हो गया!'));
-        retry();
-      } else {
-        toast.error(res.message || 'Failed');
+  async function deliver(o: DeliveryOrder) {
+    if (saving || !validCollectionDay(actualDate)) return;
+    setSaving(true);
+    try {
+      const result = await orderService.markDelivered(o._id, actualDate);
+      if (!result.success) {
+        toast.error(result.message || uiT('Delivery failed', 'डिलीवरी विफल'));
+        return;
       }
-    },
-    [retry, toast, uiT]
-  );
-
-  const openDeliver = (o: AnyOrder) => {
-    if (pendingAmount(o) > 0) {
-      navigate(`/pickup?orderId=${o._id}&collect=true`);
-    } else {
-      setConfirmOrder(o);
+      toast.success(uiT('Order delivered', 'ऑर्डर डिलीवर हो गया'));
+      closeConfirm();
+      retry();
+    } catch {
+      toast.error(
+        uiT(
+          'Could not confirm delivery. Refresh to check the order.',
+          'डिलीवरी की पुष्टि नहीं हुई। ऑर्डर रीफ़्रेश करें।'
+        )
+      );
+    } finally {
+      setSaving(false);
     }
-  };
-
-  if (failed) return <ListError retry={retry} />;
-  if (loading) return <PageSkeleton page="delivery" />;
-
-  const renderOrderCard = (o: AnyOrder) => (
-    <ShineCard
-      key={o._id}
-      className="bg-th-surface rounded-2xl p-4 shadow-lg border border-th-border hover:border-[#509bf5]/40 transition-all"
-    >
-      {/* Customer */}
-      <div className="flex items-start gap-3">
-        <div className="w-11 h-11 rounded-full bg-th-elevated flex items-center justify-center text-th-secondary font-bold text-base flex-shrink-0">
-          {custName(o).charAt(0)?.toUpperCase() || '?'}
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <p className="text-[17px] font-bold text-th-text truncate">{custName(o)}</p>
-            <span
-              className={`text-[12px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${STATUS_BADGE[o.status] || 'bg-th-elevated text-th-secondary'}`}
-            >
-              {uiT(
-                o.status,
-                o.status === 'Ready'
-                  ? 'तैयार'
-                  : o.status === 'In Lab'
-                    ? 'लेब में'
-                    : o.status === 'Ordered'
-                      ? 'ऑर्डर हुआ'
-                      : 'ड्राफ्ट'
-              )}
-            </span>
-          </div>
-          {custMobile(o) && <p className="text-[14px] text-th-secondary mt-0.5">{custMobile(o)}</p>}
-        </div>
-      </div>
-
-      {/* Items */}
-      <div className="flex items-center gap-1.5 mt-3 flex-wrap">
-        {o.frameBrand && (
-          <span className="text-[13px] text-th-secondary bg-th-elevated px-2 py-0.5 rounded-md font-medium">
-            {o.frameBrand}
-            {o.frameModel ? ` ${o.frameModel}` : ''}
-          </span>
-        )}
-        {o.lensBrand && (
-          <span className="text-[13px] text-th-secondary bg-th-elevated px-2 py-0.5 rounded-md font-medium">
-            {o.lensBrand}
-          </span>
-        )}
-        {Array.isArray(o.accessories) &&
-          o.accessories.map((a: string, i: number) => (
-            <span
-              key={i}
-              className="text-[13px] text-th-secondary bg-th-elevated px-2 py-0.5 rounded-md font-medium"
-            >
-              {a}
-            </span>
-          ))}
-      </div>
-
-      {/* Date + amount */}
-      <div className="flex items-center justify-between mt-3 pt-3 border-t border-th-card">
-        <div>
-          {o.deliveryDate ? (
-            <span
-              className={`inline-flex items-center gap-1 text-[13px] font-bold px-2 py-1 rounded-lg ${isOverdue(o) ? 'text-[#e74c3c] bg-[#e74c3c]/10' : 'text-th-secondary bg-th-elevated'}`}
-            >
-              <Clock size={11} />
-              {dueLabel(o)} · {formatDate(o.deliveryDate)}
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-[13px] text-th-muted px-1">
-              <Clock size={11} /> {uiT('No date set', 'कोई तारीख नहीं')}
-            </span>
-          )}
-        </div>
-        <div className="text-right">
-          {o.billInfo?.totalAmount > 0 && (
-            <p className="text-[15px] font-bold text-th-text">
-              ₹{o.billInfo.totalAmount.toLocaleString()}
-            </p>
-          )}
-          {pendingAmount(o) > 0 && (
-            <p className="text-[13px] font-bold text-[#e74c3c]">
-              {uiT('Pending', 'बाकी')} ₹{pendingAmount(o).toLocaleString()}
-            </p>
-          )}
-        </div>
-      </div>
-
-      {/* Actions */}
-      <div className="flex items-center gap-2 mt-3">
-        {o.status === 'Ready' && (
-          <button
-            onClick={() => openDeliver(o)}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[14px] font-bold bg-[#1ed760] text-black hover:bg-[#1ed760]/90 transition-all active:scale-95 uppercase tracking-wider"
-          >
-            <CheckCircle size={13} />
-            {pendingAmount(o) > 0
-              ? `${uiT('Deliver & Collect', 'डिलीवर और एकत्र')} ₹${pendingAmount(o).toLocaleString()}`
-              : uiT('Deliver', 'डिलीवर')}
-          </button>
-        )}
-        {o.status !== 'Ready' && <div className="flex-1" />}
-        {isOverdue(o) && (
-          <span className="text-[12px] font-bold text-[#e74c3c] bg-[#e74c3c]/10 px-2 py-1 rounded-lg flex-shrink-0">
-            {overdueDays(o)}d {uiT('overdue', 'पार')}
-          </span>
-        )}
-        <button
-          onClick={() => navigate(`/customers/${custId(o)}?visitId=${o.visitId || ''}`)}
-          className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-[14px] font-bold bg-th-elevated text-th-secondary hover:text-[#1ed760] hover:bg-[#1ed760]/10 transition-all active:scale-95"
-        >
-          <ArrowUpRight size={13} /> {uiT('View', 'देखें')}
-        </button>
-      </div>
-    </ShineCard>
-  );
-
+  }
+  const labels = stageLabels(uiT);
+  const tabs = [
+    ['ready', labels.Ready, counts.Ready || 0],
+    ['all', uiT('All open', 'सभी खुले'), stages.reduce((n, s) => n + (counts[s] || 0), 0)],
+    ['delivered', labels.Delivered, null],
+  ] as const;
+  const periods = [
+    ['all', uiT('All', 'सभी')],
+    ['today', uiT('Today', 'आज')],
+    ['late', uiT('Overdue', 'समय पार')],
+    ['upcoming', uiT('Upcoming', 'आगामी')],
+  ];
+  const dateLabel = !chosen
+    ? uiT('All dates', 'सभी तारीख')
+    : startDate === today && endDate === today
+      ? uiT('Today', 'आज')
+      : startDate === endDate
+        ? formatShopDate(startDate!)
+        : startDate + ' – ' + endDate;
+  const filtered = !!input || stage !== 'all' || period !== 'all' || (past && range !== undefined);
   return (
-    <div className="bg-th-base min-h-screen">
-      <div className="max-w-[1800px] mx-auto px-3 sm:px-6 lg:px-8 py-5 md:py-7 space-y-5">
-        {/* Header */}
-        <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-th-text">
-            {uiT('Delivery', 'डिलीवरी')}
+    <div className="text-th-text">
+      <div className="pb-6 pt-2 space-y-4">
+        <header className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight mr-auto">
+            {uiT('Delivery', 'डिलीवरी')}{' '}
+            {!pending && !failed && (
+              <span className="text-base text-th-secondary font-medium">{total}</span>
+            )}
           </h1>
-          <p className="text-sm text-th-secondary mt-1">
-            {uiT(
-              'Ready orders to deliver, every undelivered order, and delivered history by date.',
-              'डिलीवर करने के लिए तैयार ऑर्डर, सभी अभी तक डिलीवर न हुए ऑर्डर, और तारीख के अनुसार डिलीवर हुए ऑर्डर।'
+          <div className="flex items-center bg-th-surface border border-th-border rounded-lg h-11 px-3 gap-2 min-w-0 basis-full order-last md:order-none md:flex-1 md:max-w-[480px] focus-within:border-[var(--focus-ring)]">
+            <Search size={18} className="text-th-secondary shrink-0" />
+            <input
+              type="search"
+              aria-label={uiT('Search deliveries', 'डिलीवरी खोजें')}
+              placeholder={uiT('Name, phone, order, bill or brand', 'नाम, फ़ोन, ऑर्डर, बिल या ब्रांड')}
+              className="bg-transparent flex-1 min-w-0 outline-none text-sm [&::-webkit-search-cancel-button]:hidden"
+              value={input}
+              maxLength={100}
+              onChange={(e) => setInput(e.target.value)}
+            />
+            {input && (
+              <button aria-label={uiT('Clear search', 'खोज हटाएं')} onClick={() => setInput('')}>
+                <X size={17} />
+              </button>
             )}
-          </p>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex gap-1 bg-th-surface rounded-xl p-1 shadow-lg">
+          </div>
           <button
-            onClick={() => setView('ready')}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-[15px] sm:text-[17px] font-bold transition-all ${
-              view === 'ready'
-                ? 'bg-[#509bf5]/10 text-[#82b6ff]'
-                : 'text-th-secondary hover:text-th-text'
-            }`}
+            className={control}
+            disabled={loading}
+            aria-label={uiT('Refresh deliveries', 'डिलीवरी रीफ़्रेश करें')}
+            onClick={retry}
           >
-            <Truck size={16} />
-            {uiT('Ready', 'तैयार')} ({todayReady.length})
+            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
           </button>
-          <button
-            onClick={() => setView('all')}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-[15px] sm:text-[17px] font-bold transition-all ${
-              view === 'all'
-                ? 'bg-[#e854c7]/10 text-[#e854c7]'
-                : 'text-th-secondary hover:text-th-text'
-            }`}
-          >
-            <Package size={16} />
-            {uiT('All Non-Delivered', 'सभी डिलीवर नहीं हुए')} ({allOrders.length})
-          </button>
-          <button
-            onClick={() => setView('delivered')}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-[15px] sm:text-[17px] font-bold transition-all ${
-              view === 'delivered'
-                ? 'bg-[#1ed760]/10 text-[#1ed760]'
-                : 'text-th-secondary hover:text-th-text'
-            }`}
-          >
-            <CheckCircle size={16} />
-            {uiT('Delivered', 'डिलीवर')}
-          </button>
-        </div>
-
-        {view === 'ready' && (
-          <>
-            {/* Search */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div className="flex-1">
-                <h2 className="text-[18px] font-bold text-th-text">
-                  {uiT('Ready to Deliver', 'डिलीवर के लिए तैयार')}
-                </h2>
-                <p className="text-[13px] text-th-secondary">
-                  {uiT(
-                    "Ready orders with today's delivery date.",
-                    'आज की डिलीवरी तारीख वाले तैयार ऑर्डर।'
-                  )}
-                </p>
-              </div>
-              <div className="relative w-full sm:w-80">
-                <Search
-                  size={17}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-th-muted pointer-events-none"
-                />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={uiT(
-                    'Search customer name or mobile…',
-                    'ग्राहक का नाम या मोबाइल खोजें…'
-                  )}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-th-surface border border-th-border text-[15px] text-th-text placeholder:text-th-muted focus:outline-none focus:border-[#509bf5] transition-colors"
-                />
-              </div>
-            </div>
-
-            {filteredReady.length === 0 ? (
-              <div className="bg-th-surface rounded-xl text-center py-16 shadow-lg">
-                <Truck size={40} className="mx-auto text-th-muted mb-3" />
-                <p className="text-th-secondary text-sm">
-                  {todayReady.length === 0
-                    ? uiT(
-                        'No orders ready for delivery today.',
-                        'आज डिलीवरी के लिए कोई ऑर्डर तैयार नहीं है।'
-                      )
-                    : uiT(
-                        'No orders found for the selected search.',
-                        'चयनित खोज के लिए कोई ऑर्डर नहीं मिला।'
-                      )}
-                </p>
-              </div>
+        </header>
+        <div className="flex flex-wrap items-center gap-2">
+          {tabs.map(([key, title, count]) => (
+            <button
+              key={key}
+              className={control}
+              aria-pressed={view === key}
+              onClick={() => {
+                setView(key);
+                setPage(1);
+                setStage('all');
+                setPeriod('all');
+              }}
+            >
+              {title}
+              {count !== null && Object.keys(counts).length > 0 && (
+                <span className="text-xs opacity-75">{count}</span>
+              )}
+            </button>
+          ))}
+          <div className="flex flex-wrap gap-1.5 items-center lg:ml-auto">
+            {past ? (
+              <DateRangePicker
+                label={dateLabel || ''}
+                startDate={startDate || ''}
+                endDate={endDate || ''}
+                onChange={(s, e) => {
+                  setRange([s, e]);
+                  setPage(1);
+                }}
+                onAll={() => {
+                  setRange(null);
+                  setPage(1);
+                }}
+              />
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
-                {filteredReady.map(renderOrderCard)}
-              </div>
-            )}
-          </>
-        )}
-
-        {view === 'all' && (
-          <>
-            {/* Stats */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              {(['Ready', 'In Lab', 'Ordered'] as const).map((st) => {
-                const meta = STAT_STYLE[st];
-                const count = statusCount(st);
-                return (
-                  <ShineCard
-                    key={st}
-                    className="bg-th-surface rounded-xl p-4 shadow-lg text-center"
-                  >
-                    <div
-                      className={`w-10 h-10 ${meta.bg} rounded-full flex items-center justify-center mx-auto mb-2`}
-                    >
-                      <meta.icon size={20} className={meta.color} />
-                    </div>
-                    <p className={`text-2xl font-bold ${meta.color}`}>{count}</p>
-                    <p className="text-[15px] text-th-secondary mt-0.5 uppercase tracking-wider font-medium">
-                      {uiT(
-                        st,
-                        st === 'Ready' ? 'तैयार' : st === 'In Lab' ? 'लेब में' : 'ऑर्डर हुआ'
-                      )}
-                    </p>
-                  </ShineCard>
-                );
-              })}
-              <ShineCard className="bg-th-surface rounded-xl p-4 shadow-lg text-center">
-                <div className="w-10 h-10 bg-[#e74c3c]/10 rounded-full flex items-center justify-center mx-auto mb-2">
-                  <AlertTriangle size={20} className="text-[#e74c3c]" />
-                </div>
-                <p className="text-2xl font-bold text-[#e74c3c]">{stats.overdue}</p>
-                <p className="text-[15px] text-th-secondary mt-0.5 uppercase tracking-wider font-medium">
-                  {uiT('Overdue', 'समय पार')}
-                </p>
-              </ShineCard>
-            </div>
-
-            {/* Status filter pills + search */}
-            <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {['all', ...NON_DELIVERED_STATUSES].map((st) => (
+              <>
+                {periods.map(([key, label]) => (
                   <button
-                    key={st}
-                    onClick={() => setStatusFilter(st)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[14px] font-bold transition-all active:scale-95 ${
-                      statusFilter === st
-                        ? 'bg-th-text text-th-base'
-                        : 'bg-th-surface text-th-secondary hover:text-th-text border border-th-border'
-                    }`}
+                    key={key}
+                    className="min-h-10 px-1.5 sm:px-2.5 text-xs sm:text-[13px] font-semibold rounded-md text-th-secondary hover:bg-th-hover aria-pressed:bg-th-surface aria-pressed:text-th-text aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-th-border"
+                    aria-pressed={period === key}
+                    onClick={() => {
+                      setPeriod(key);
+                      setPage(1);
+                    }}
                   >
-                    <span
-                      className={`w-2 h-2 rounded-full ${statusFilter === st ? 'bg-th-base' : STATUS_DOT[st] || 'bg-[#b3b3b3]'}`}
-                    />
-                    {st === 'all'
-                      ? uiT('All', 'सभी')
-                      : uiT(
-                          st,
-                          st === 'Ready'
-                            ? 'तैयार'
-                            : st === 'In Lab'
-                              ? 'लेब में'
-                              : st === 'Ordered'
-                                ? 'ऑर्डर हुआ'
-                                : 'ड्राफ्ट'
-                        )}
-                    <span className="opacity-60">
-                      ({st === 'all' ? allOrders.length : statusCount(st)})
-                    </span>
+                    {label}
                   </button>
                 ))}
-              </div>
-              <div className="relative w-full lg:w-80 lg:ml-auto">
-                <Search
-                  size={17}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-th-muted pointer-events-none"
-                />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={uiT(
-                    'Search customer name or mobile…',
-                    'ग्राहक का नाम या मोबाइल खोजें…'
-                  )}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-th-surface border border-th-border text-[15px] text-th-text placeholder:text-th-muted focus:outline-none focus:border-[#509bf5] transition-colors"
-                />
-              </div>
-            </div>
-
-            {/* Grouped orders */}
-            {filteredAll.length === 0 ? (
-              <div className="bg-th-surface rounded-xl text-center py-16 shadow-lg">
-                <Package size={40} className="mx-auto text-th-muted mb-3" />
-                <p className="text-th-secondary text-sm">
-                  {allOrders.length === 0
-                    ? uiT(
-                        'No undelivered orders. All orders have been delivered.',
-                        'कोई गैर-डिलीवर ऑर्डर नहीं। सभी ऑर्डर डिलीवर हो गए हैं।'
-                      )
-                    : uiT(
-                        'No orders found for the selected filters.',
-                        'चयनित फ़िल्टर के लिए कोई ऑर्डर नहीं मिला।'
-                      )}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-6">
-                {groups.map(({ status, orders: list }) => (
-                  <div key={status}>
-                    <div className="flex items-center gap-2 mb-3">
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full ${STATUS_DOT[status] || 'bg-[#b3b3b3]'}`}
-                      />
-                      <h2 className="text-[17px] font-bold text-th-text">
-                        {uiT(
-                          status,
-                          status === 'Ready'
-                            ? 'तैयार'
-                            : status === 'In Lab'
-                              ? 'लेब में'
-                              : status === 'Ordered'
-                                ? 'ऑर्डर हुआ'
-                                : 'ड्राफ्ट'
-                        )}
-                      </h2>
-                      <span className="text-[14px] font-bold text-th-secondary bg-th-elevated px-2 py-0.5 rounded-md">
-                        {list.length}
-                      </span>
-                      {status === 'Ready' && (
-                        <span className="text-[13px] text-[#509bf5] bg-[#509bf5]/10 px-2 py-0.5 rounded-md font-medium">
-                          {uiT('Ready to deliver', 'डिलीवर के लिए तैयार')}
-                        </span>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
-                      {list.map(renderOrderCard)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-
-        {view === 'delivered' && (
-          <>
-            {/* Date filter */}
-            <DateRangePicker
-              startDate={startDate}
-              endDate={endDate}
-              onChange={(s, e) => {
-                setStartDate(s);
-                setEndDate(e);
-              }}
-              count={deliveredOrders.length}
-              label="order"
-            />
-
-            {deliveredOrders.length === 0 ? (
-              <div className="bg-th-surface rounded-xl text-center py-16 shadow-lg">
-                <CheckCircle size={40} className="mx-auto text-th-muted mb-3" />
-                <p className="text-th-secondary text-sm">
-                  {uiT(
-                    'No orders were delivered on this date.',
-                    'इस तारीख पर कोई ऑर्डर डिलीवर नहीं हुआ।'
-                  )}
-                </p>
-              </div>
-            ) : (
-              <div className="bg-th-surface rounded-xl overflow-hidden shadow-lg divide-y divide-th-border">
-                {deliveredOrders.map((o) => (
-                  <ShineCard
-                    key={o._id}
-                    className="px-4 sm:px-5 py-4 hover:bg-th-card transition-all"
+                {view === 'all' && (
+                  <select
+                    className={control}
+                    value={stage}
+                    aria-label={uiT('Order stage', 'ऑर्डर चरण')}
+                    onChange={(e) => {
+                      setStage(e.target.value);
+                      setPage(1);
+                    }}
                   >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-th-elevated flex items-center justify-center text-th-secondary font-bold text-sm flex-shrink-0">
-                        {custName(o).charAt(0)?.toUpperCase() || '?'}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-[17px] font-bold text-th-text truncate">
-                            {custName(o)}
-                          </p>
-                          {custMobile(o) && (
-                            <span className="text-[14px] text-th-muted hidden sm:inline">
-                              {custMobile(o)}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                          {o.frameBrand && (
-                            <span className="text-[13px] text-th-secondary bg-th-elevated px-2 py-0.5 rounded-md font-medium">
-                              {o.frameBrand}
-                              {o.frameModel ? ` ${o.frameModel}` : ''}
-                            </span>
-                          )}
-                          {o.lensBrand && (
-                            <span className="text-[13px] text-th-secondary bg-th-elevated px-2 py-0.5 rounded-md font-medium">
-                              {o.lensBrand}
-                            </span>
-                          )}
-                          {o.billInfo?.totalAmount > 0 && (
-                            <span className="text-[14px] font-bold text-th-text">
-                              ₹{o.billInfo.totalAmount.toLocaleString()}
-                            </span>
-                          )}
-                          {pendingAmount(o) > 0 && (
-                            <span className="text-[13px] font-bold text-[#e74c3c] bg-[#e74c3c]/10 px-1.5 py-0.5 rounded">
-                              ₹{pendingAmount(o).toLocaleString()} {uiT('due', 'बाकी')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        {o.actualDeliveryDate && (
-                          <span className="text-[14px] font-bold text-[#1ed760] bg-[#1ed760]/10 px-2 py-1 rounded-lg">
-                            {formatDate(o.actualDeliveryDate)}
-                          </span>
-                        )}
-                        {pendingAmount(o) > 0 && (
-                          <button
-                            onClick={() => navigate(`/pickup?orderId=${o._id}&collect=true`)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[14px] font-bold bg-[#e74c3c]/10 text-[#e74c3c] hover:bg-[#e74c3c]/20 transition-all active:scale-95 uppercase tracking-wider"
-                          >
-                            <Wallet size={13} /> {uiT('Collect', 'एकत्र')} ₹
-                            {pendingAmount(o).toLocaleString()}
-                          </button>
-                        )}
-                        <button
-                          onClick={() =>
-                            navigate(`/customers/${custId(o)}?visitId=${o.visitId || ''}`)
-                          }
-                          className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-[14px] font-bold bg-th-elevated text-th-secondary hover:text-[#1ed760] hover:bg-[#1ed760]/10 transition-all active:scale-95"
-                        >
-                          <ArrowUpRight size={13} /> {uiT('View', 'देखें')}
-                        </button>
-                      </div>
-                    </div>
-                  </ShineCard>
-                ))}
-              </div>
+                    <option value="all">{uiT('All stages', 'सभी चरण')}</option>
+                    {stages.map((s) => (
+                      <option key={s} value={s}>
+                        {labels[s]}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
             )}
-          </>
+            {filtered && (
+              <button
+                onClick={reset}
+                className="text-sm font-semibold px-2 min-h-10 text-th-accent"
+              >
+                {uiT('Reset', 'रीसेट')}
+              </button>
+            )}
+          </div>
+        </div>
+        {failed ? (
+          <ListError retry={retry} />
+        ) : pending ? (
+          <p role="status">{uiT('Loading orders…', 'लोड हो रहा है…')}</p>
+        ) : !rows.length ? (
+          <div className="text-center py-12 text-th-secondary bg-th-surface rounded-lg">
+            <PackageCheck className="mx-auto mb-2" />
+            {filtered
+              ? uiT('No matching orders', 'कोई मिलान नहीं')
+              : past
+                ? uiT('No deliveries in this period', 'इस अवधि में कोई डिलीवरी नहीं')
+                : view === 'ready'
+                  ? uiT('No orders ready for pickup', 'पिकअप के लिए कोई ऑर्डर तैयार नहीं')
+                  : uiT('No open orders', 'कोई खुला ऑर्डर नहीं')}
+            {filtered && (
+              <button className="block mx-auto underline mt-2" onClick={reset}>
+                {uiT('Clear filters', 'फ़िल्टर हटाएं')}
+              </button>
+            )}
+          </div>
+        ) : (
+          <RecordList mode="delivery">
+            {rows.map((o) => {
+              const customerId =
+                typeof o.customerId === 'string' ? o.customerId : o.customerId?._id;
+              const open = () =>
+                navigate(
+                  '/customers/' +
+                    customerId +
+                    '?visitId=' +
+                    (o.visitId || '') +
+                    '&orderId=' +
+                    encodeURIComponent(o._id)
+                );
+              const balance = due(o);
+              const actionable = o.status === 'Ready' || (past && balance > 0);
+              const viewLabel = uiT('View customer', 'ग्राहक देखें');
+              return (
+                <OrderRecord delivery key={o._id} order={o} onOpen={open}>
+                  {!actionable && (
+                    <button
+                      className="record-action"
+                      aria-label={viewLabel}
+                      title={viewLabel}
+                      onClick={open}
+                    >
+                      <Eye size={17} />
+                      {uiT('View customer', 'ग्राहक देखें')}
+                    </button>
+                  )}
+                  {actionable && (
+                    <button
+                      className="record-action primary"
+                      onClick={() => {
+                        if (balance > 0) return navigate(pickup(o));
+                        setActualDate(shopDay());
+                        setSelected(o);
+                      }}
+                    >
+                      {balance > 0 ? (
+                        <>
+                          <Wallet size={16} />
+                          {past
+                            ? uiT('Collect', 'भुगतान लें')
+                            : uiT('Deliver & collect', 'डिलीवर और एकत्र')}
+                        </>
+                      ) : (
+                        <>
+                          <PackageCheck size={17} />
+                          {uiT('Deliver', 'डिलीवर')}
+                        </>
+                      )}
+                    </button>
+                  )}
+                </OrderRecord>
+              );
+            })}
+          </RecordList>
+        )}
+        {!failed && pages > 1 && (
+          <div className="flex gap-4 items-center justify-center">
+            <button
+              className={control}
+              disabled={pending || page === 1}
+              aria-label={uiT('Previous page', 'पिछला पृष्ठ')}
+              onClick={() => setPage(page - 1)}
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <span className="text-sm">
+              {page} / {pages}
+            </span>
+            <button
+              className={control}
+              disabled={pending || page === pages}
+              aria-label={uiT('Next page', 'अगला पृष्ठ')}
+              onClick={() => setPage(page + 1)}
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
         )}
       </div>
-
-      {/* Confirm delivery modal */}
-      {confirmOrder && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onClick={() => !delivering && setConfirmOrder(null)}
-        >
-          <div
-            className="bg-th-surface rounded-2xl p-6 w-full max-w-md shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-[#1ed760]/10 flex items-center justify-center flex-shrink-0">
-                <CheckCircle size={24} className="text-[#1ed760]" />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-th-text">
-                  {uiT('Confirm Delivery', 'डिलीवरी की पुष्टि करें')}
-                </h3>
-                <p className="text-[14px] text-th-secondary">
-                  {uiT(
-                    'Mark this order as delivered?',
-                    'इस ऑर्डर को डिलीवर के रूप में चिह्नित करें?'
-                  )}
-                </p>
-              </div>
+      <Modal
+        open={!!confirm}
+        onClose={() => !saving && closeConfirm()}
+        title={uiT('Confirm delivery', 'डिलीवरी की पुष्टि करें')}
+        size="sm"
+      >
+        {confirm && (
+          <div className="space-y-3 text-sm text-th-text">
+            <div className="bg-th-elevated rounded-md p-3 space-y-1">
+              <strong>
+                {[orderContact(confirm).name, orderContact(confirm).mobile]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </strong>
+              <p>{reference(confirm)}</p>
+              <ProductLines order={confirm} />
+              <p>
+                {confirm.billInfo
+                  ? amount(confirm.billInfo.totalAmount) + ' · ' + uiT('Paid', 'भुगतान हुआ')
+                  : uiT('No linked bill', 'बिल नहीं जुड़ा है')}
+              </p>
             </div>
-
-            <div className="mt-4 bg-th-elevated rounded-xl p-4 space-y-1.5">
-              <p className="text-[16px] font-bold text-th-text">{custName(confirmOrder)}</p>
-              {custMobile(confirmOrder) && (
-                <p className="text-[14px] text-th-secondary">{custMobile(confirmOrder)}</p>
-              )}
-              <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                {confirmOrder.frameBrand && (
-                  <span className="text-[13px] text-th-secondary bg-th-surface px-2 py-0.5 rounded-md font-medium">
-                    {confirmOrder.frameBrand}
-                    {confirmOrder.frameModel ? ` ${confirmOrder.frameModel}` : ''}
-                  </span>
-                )}
-                {confirmOrder.lensBrand && (
-                  <span className="text-[13px] text-th-secondary bg-th-surface px-2 py-0.5 rounded-md font-medium">
-                    {confirmOrder.lensBrand}
-                  </span>
-                )}
-              </div>
-              {confirmOrder.billInfo?.totalAmount > 0 && (
-                <p className="text-[15px] font-bold text-th-text pt-1">
-                  {uiT('Total', 'कुल')}: ₹{confirmOrder.billInfo.totalAmount.toLocaleString()}
-                </p>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 mt-5">
-              <button
-                onClick={() => !delivering && setConfirmOrder(null)}
-                disabled={delivering}
-                className="flex-1 px-4 py-2.5 rounded-xl text-[15px] font-bold bg-th-elevated text-th-secondary hover:text-th-text transition-all active:scale-95"
-              >
+            <CollectionDateField
+              value={actualDate}
+              onChange={setActualDate}
+              delivery
+              collecting={false}
+              disabled={saving}
+            />
+            <div className="flex gap-2">
+              <button className={button} disabled={saving} onClick={() => closeConfirm()}>
                 {uiT('Cancel', 'रद्द करें')}
               </button>
               <button
-                onClick={() => doDeliver(confirmOrder)}
-                disabled={delivering}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[15px] font-bold bg-[#1ed760] text-black hover:bg-[#1ed760]/90 transition-all active:scale-95 uppercase tracking-wider"
+                className={primary}
+                disabled={saving || !validCollectionDay(actualDate)}
+                onClick={() => deliver(confirm)}
               >
-                {delivering ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <CheckCircle size={16} />
-                )}
+                <PackageCheck size={17} />
                 {uiT('Deliver', 'डिलीवर')}
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

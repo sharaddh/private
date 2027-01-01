@@ -1,6 +1,9 @@
-import { ORDER_STATUS_EVENT_MAP } from "./types";
+import { deliveredBalance } from "../services/deliveredBalance";
+import { getEventDefinition, ORDER_STATUS_EVENT_MAP } from "./types";
 import { orderNumber } from "../utils/orderNumber";
 import { prisma } from "../db/prisma";
+import { generatePrescriptionPdf } from "../utils/prescriptionPdf";
+import { formatISTDate } from "../utils/date";
 import { generateBillPdf } from "../utils/pdf";
 import { TemplateMappingError } from "./templates";
 
@@ -65,6 +68,21 @@ export async function buildEventContext(params: {
       throw new TemplateMappingError("Order has moved to another stage", "stale_status");
     if (params.eventKey === "ORDER_CONFIRMED" && ["Cancelled", "Draft"].includes(order.status))
       throw new TemplateMappingError("Order no longer confirmed", "stale_status");
+    if (params.eventKey === "ORDER_LENS_EXPIRY") {
+      const expiry = String(params.payload.expiry || "");
+      if (
+        order.status !== "Delivered" ||
+        !Array.isArray(order.lensDetails) ||
+        !order.lensDetails.some(
+          (l) => l && typeof l === "object" && !Array.isArray(l) && l.expiry === expiry
+        )
+      )
+        throw new TemplateMappingError(
+          "Lens order is not delivered or date changed",
+          "stale_status"
+        );
+      values.expiry_date = expiry.split("-").reverse().join("/");
+    }
     values.order_number = orderNumber(order.id);
     const bill = await prisma.bill.findFirst({
       where: {
@@ -80,6 +98,36 @@ export async function buildEventContext(params: {
       values.pending_amount = money(bill.pendingAmount);
       values.total_amount = money(bill.totalAmount);
     }
+  } else if (params.eventKey === "PRESCRIPTION_DOCUMENT") {
+    const rx = await prisma.prescription.findFirst({
+      where: { id: params.entityId, branchId: params.branchId, customerId: params.customerId },
+      include: {
+        visit: { select: { branchId: true, customerId: true, visitDate: true, doctorName: true } },
+      },
+    });
+    if (
+      !rx ||
+      !params.payload.manualDocument ||
+      rx.updatedAt.toISOString() !== params.payload.version ||
+      (rx.visit &&
+        (rx.visit.customerId !== params.customerId || rx.visit.branchId !== params.branchId))
+    )
+      throw new TemplateMappingError("Prescription changed or unavailable", "stale_status");
+    values.visit_date = formatISTDate(rx.visit?.visitDate || rx.createdAt);
+    const buffer = await generatePrescriptionPdf(
+      rx,
+      customer.name,
+      values.visit_date,
+      rx.visit?.doctorName
+    );
+    return {
+      category: "transactional",
+      eventKey: params.eventKey,
+      customerId: customer.id,
+      customerName: customer.name,
+      values,
+      document: { buffer, filename: "KMJ-Prescription.pdf", mimeType: "application/pdf" },
+    };
   } else if (params.eventKey === "INVOICE_GENERATED") {
     const bill = await prisma.bill.findFirst({
       where: { id: params.entityId, branchId: params.branchId },
@@ -95,6 +143,8 @@ export async function buildEventContext(params: {
         "invoice_customer_mismatch"
       );
     }
+    if (params.payload.manualDocument && bill.updatedAt.toISOString() !== params.payload.version)
+      throw new TemplateMappingError("Invoice changed after confirmation", "stale_status");
     if (bill.status !== "Active")
       throw new TemplateMappingError("Invoice is not active", "invoice_cancelled");
     const settings = await prisma.settings.findUnique({ where: { branchId: params.branchId } });
@@ -138,8 +188,20 @@ export async function buildEventContext(params: {
     const billId = String(params.payload.billId || "");
     if (!billId) throw new TemplateMappingError("Bill reference is missing", "bill_missing");
     const bill = await prisma.bill.findFirst({
-      where: { id: billId, branchId: params.branchId },
+      where: {
+        id: billId,
+        branchId: params.branchId,
+        ...(params.payload.manualBalance === true ? deliveredBalance(params.branchId) : {}),
+      },
     });
+    if (
+      params.payload.manualBalance === true &&
+      (!bill ||
+        billId !== params.entityId ||
+        bill.updatedAt.toISOString() !== params.payload.version ||
+        bill.pendingAmount !== params.payload.amount)
+    )
+      throw new TemplateMappingError("Balance or delivery changed", "stale_status");
     if (!bill) throw new TemplateMappingError("Bill no longer exists", "bill_missing");
     if (bill.customerId !== params.customerId) {
       throw new TemplateMappingError(
@@ -175,7 +237,8 @@ export async function buildEventContext(params: {
   }
 
   return {
-    category: params.eventKey === "MARKETING_CAMPAIGN" ? "marketing" : "transactional",
+    category:
+      getEventDefinition(params.eventKey)?.category === "marketing" ? "marketing" : "transactional",
     eventKey: params.eventKey,
     customerId: customer.id,
     customerName: customer.name || "Customer",

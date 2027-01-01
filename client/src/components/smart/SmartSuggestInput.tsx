@@ -13,6 +13,9 @@ interface SmartSuggestInputProps extends Omit<
   suggestions: string[];
   filterOptions?: SuggestionFilter;
   onSelect?: (value: string) => void;
+  renderOption?: (value: string) => React.ReactNode;
+  optionDisabled?: (value: string) => boolean;
+  onSubmitValue?: (value: string) => void;
   showOnEmpty?: boolean;
   maxSuggestions?: number;
   loading?: boolean;
@@ -27,6 +30,9 @@ export default function SmartSuggestInput({
   suggestions,
   filterOptions,
   onSelect,
+  renderOption,
+  optionDisabled,
+  onSubmitValue,
   showOnEmpty = false,
   maxSuggestions = 8,
   loading = false,
@@ -40,6 +46,7 @@ export default function SmartSuggestInput({
   ...inputProps
 }: SmartSuggestInputProps) {
   const [open, setOpen] = useState(false);
+  const [above, setAbove] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -86,6 +93,9 @@ export default function SmartSuggestInput({
 
   function handleFocus(event: React.FocusEvent<HTMLInputElement>) {
     clearBlurTimer();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const below = window.innerHeight - bounds.bottom;
+    setAbove(below < 374 && bounds.top > below);
     onFocus?.(event);
     if (showOnEmpty || value.trim().length > 0) setOpen(true);
   }
@@ -128,7 +138,14 @@ export default function SmartSuggestInput({
     }
     if (event.key === 'Enter' && isOpen && activeIndex >= 0 && filtered[activeIndex]) {
       event.preventDefault();
-      choose(filtered[activeIndex]);
+      if (!optionDisabled?.(filtered[activeIndex])) choose(filtered[activeIndex]);
+      return;
+    }
+    if (event.key === 'Enter' && onSubmitValue && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      onSubmitValue(value);
+      setOpen(false);
+      setActiveIndex(-1);
       return;
     }
     if (event.key === 'Escape') {
@@ -164,7 +181,7 @@ export default function SmartSuggestInput({
       />
       {isOpen && (
         <div
-          className={`absolute left-0 top-full z-[80] mt-1 max-h-60 w-max min-w-full max-w-[18rem] overflow-y-auto rounded-lg border border-th-border bg-th-surface py-1 text-th-text shadow-2xl ${dropdownClassName}`}
+          className={`absolute left-0 ${above ? 'bottom-full mb-1' : 'top-full mt-1'} z-[80] max-h-60 w-max min-w-full max-w-[18rem] overflow-y-auto rounded-lg border border-th-border bg-th-surface py-1 text-th-text shadow-2xl ${dropdownClassName}`}
         >
           {loading && filtered.length === 0 ? (
             <p className="px-3 py-2 text-xs text-th-secondary">Loading suggestions...</p>
@@ -176,6 +193,8 @@ export default function SmartSuggestInput({
                   <li key={suggestion} role="option" aria-selected={active}>
                     <button
                       type="button"
+                      tabIndex={-1}
+                      disabled={optionDisabled?.(suggestion)}
                       id={`${listId}-option-${index}`}
                       ref={(node) => {
                         optionRefs.current[index] = node;
@@ -187,7 +206,7 @@ export default function SmartSuggestInput({
                         active ? 'bg-th-hover text-th-text' : 'text-th-text hover:bg-th-hover'
                       } ${optionClassName}`}
                     >
-                      <span className="truncate">{suggestion}</span>
+                      {renderOption?.(suggestion) ?? <span className="truncate">{suggestion}</span>}
                     </button>
                   </li>
                 );

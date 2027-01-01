@@ -1,24 +1,14 @@
+import CollectionDateField from '../CollectionDateField';
+import BillSummary from './BillSummary';
+import type { CartLine } from '../../utils/visitCart';
+import { visitCurrency as cash, type VisitPricing } from '../../utils/visit';
 import { motion } from 'framer-motion';
-import {
-  Percent,
-  CreditCard,
-  Truck,
-  MapPin,
-  CalendarDays,
-  Banknote,
-  CalendarClock,
-} from 'lucide-react';
+import { Percent, CreditCard, Truck, MapPin, CalendarDays, CalendarClock } from 'lucide-react';
 import { useTranslate } from '../../context/TranslateContext';
-import { toDateKey } from '../../utils/date';
+import { toDateKey, formatShopDate } from '../../utils/date';
 import SplitPaymentInput from '../SplitPaymentInput';
 import { CANONICAL_PAYMENT_MODES } from '../../constants/paymentModes';
-import {
-  isSplitActive,
-  nonZeroRows,
-  primaryRow,
-  splitTotal,
-  type SplitRow,
-} from '../../utils/splitAllocation';
+import { primaryRow, splitTotal, type SplitRow } from '../../utils/splitAllocation';
 
 /** Hindi display labels, kept beside the modes so the tiles read as before. */
 const MODE_LABELS: Record<string, string> = {
@@ -41,8 +31,11 @@ interface Props {
   setDiscountPercent: (v: number) => void;
   discountAmount: number;
   setDiscountAmount: (v: number) => void;
-  discountVal: number;
-  totalAmount: number;
+  pricing: VisitPricing;
+  visitDate?: string;
+  direct?: boolean;
+  setVisitDate?: (day: string) => void;
+  billItems: CartLine[];
   /**
    * The tender rows, 1 or 2. Row 1 is the legacy `amount`/`mode` pair and a
    * second non-zero row makes it a split. Controlled — the panel holds no
@@ -61,7 +54,6 @@ interface Props {
   /** Legacy single-mode mode. Used only when `splits` is not supplied. */
   paymentMode?: string;
   setPaymentMode?: (v: string) => void;
-  finalTotal: number;
   deliveryAddress: string;
   setDeliveryAddress: (v: string) => void;
   deliveryDate: string;
@@ -76,15 +68,17 @@ export default function PaymentPanel({
   setDiscountPercent,
   discountAmount,
   setDiscountAmount,
-  discountVal,
-  totalAmount,
+  pricing,
+  billItems,
+  visitDate,
+  direct,
+  setVisitDate,
   splits,
   setSplits,
   advancePaid: legacyAdvancePaid,
   setAdvancePaid,
   paymentMode: legacyPaymentMode,
   setPaymentMode,
-  finalTotal,
   deliveryAddress,
   setDeliveryAddress,
   deliveryDate,
@@ -97,11 +91,8 @@ export default function PaymentPanel({
     { mode: legacyPaymentMode ?? 'Cash', amount: legacyAdvancePaid ?? 0 },
   ];
 
-  const advancePaid = splitTotal(rows);
-  const paymentMode = primaryRow(rows).mode;
-  const pendingBalance = Math.max(0, finalTotal - advancePaid);
-  const isFullyPaid = advancePaid >= finalTotal;
-  const splitActive = isSplitActive(rows);
+  const visitMax = discountType === 'percent' ? 100 : Math.max(pricing.base, 0);
+  const visitError = !pricing.invalidItems && (pricing.invalidVisit || pricing.base < 0);
 
   /**
    * Route an edit back to whichever shape the caller supplied. A caller that
@@ -128,34 +119,47 @@ export default function PaymentPanel({
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -20 }}
-      className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start"
+      className="grid grid-cols-1 xl:grid-cols-3 gap-3 items-start"
     >
       {/* Left Column: Forms */}
-      <div className="lg:col-span-2 space-y-6">
+      <div className="xl:col-span-2 space-y-3">
         {/* Discount & Payment Row */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {/* Discount Panel */}
-          <div className="bg-th-surface rounded-lg shadow-lg p-5 h-full">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="w-10 h-10 rounded-sm bg-[#e53935]/10 flex items-center justify-center">
-                <Percent size={18} className="text-[#e53935]" />
+          <div className="bg-th-surface rounded-lg border border-th-border p-3 sm:p-4 h-full">
+            {direct && visitDate !== undefined && setVisitDate && (
+              <div className="pb-3 mb-3 border-b border-th-border">
+                <CollectionDateField value={visitDate} onChange={setVisitDate} collecting={false} />
+              </div>
+            )}
+            <div className="flex items-center gap-2 mb-3">
+              <div className="text-th-accent">
+                <Percent size={18} />
               </div>
               <div>
-                <h2 className="text-base font-bold text-th-text">{uiT('Discount', 'छूट')}</h2>
-                <p className="text-[15px] font-medium text-th-secondary">
-                  {uiT('Apply concession', 'छूट लागू करें')}
+                <h2 className="text-base font-bold text-th-text">
+                  {direct ? uiT('Bill discount', 'बिल छूट') : uiT('Visit discount', 'विज़िट छूट')}
+                </h2>
+                <p className="text-xs text-th-secondary">
+                  {pricing.invalidItems || pricing.base < 0
+                    ? uiT('Check item discounts', 'आइटम छूट जाँचें')
+                    : uiT('Applied to ', 'लागू राशि ') + cash(pricing.base)}
                 </p>
               </div>
             </div>
 
             <div className="flex bg-th-elevated rounded-md p-1 mb-4">
               <button
+                type="button"
+                aria-pressed={discountType === 'percent'}
                 onClick={() => setDiscountType('percent')}
                 className={`flex min-h-9 flex-1 items-center justify-center py-2 text-xs font-bold rounded-md transition-all ${discountType === 'percent' ? 'bg-[#1ed760] text-black' : 'text-th-secondary hover:text-th-text'}`}
               >
                 {uiT('Percentage (%)', 'प्रतिशत (%)')}
               </button>
               <button
+                type="button"
+                aria-pressed={discountType === 'amount'}
                 onClick={() => setDiscountType('amount')}
                 className={`flex min-h-9 flex-1 items-center justify-center py-2 text-xs font-bold rounded-md transition-all ${discountType === 'amount' ? 'bg-[#1ed760] text-black' : 'text-th-secondary hover:text-th-text'}`}
               >
@@ -169,6 +173,16 @@ export default function PaymentPanel({
               </span>
               <input
                 type="number"
+                min="0"
+                max={visitMax}
+                step="0.01"
+                inputMode="decimal"
+                aria-label={
+                  direct ? uiT('Bill discount', 'बिल छूट') : uiT('Visit discount', 'विज़िट छूट')
+                }
+                aria-invalid={visitError}
+                aria-describedby={visitError ? 'visit-discount-error' : undefined}
+                onFocus={(e) => e.currentTarget.select()}
                 placeholder={
                   discountType === 'percent'
                     ? uiT('Enter %', '% दर्ज करें')
@@ -181,21 +195,40 @@ export default function PaymentPanel({
                   else setDiscountAmount(val);
                 }}
                 onWheel={(e) => (e.target as HTMLElement).blur()}
-                className="w-full pl-9 pr-4 py-2.5 bg-th-elevated text-th-text rounded-md text-sm font-medium placeholder-th-secondary border border-th-border focus:outline-none focus:border-th-accent focus:ring-2 focus:ring-th-accent/20 transition-all"
+                className="w-full aria-[invalid=true]:border-red-500 pl-9 pr-4 py-2.5 bg-th-elevated text-th-text rounded-md text-sm font-medium placeholder-th-secondary border border-th-border focus:outline-none focus:border-th-accent focus:ring-2 focus:ring-th-accent/20 transition-all"
               />
             </div>
+            {visitError && (
+              <p
+                id="visit-discount-error"
+                role="alert"
+                className="text-xs text-red-700 dark:text-red-400 mt-2"
+              >
+                {pricing.base < 0
+                  ? uiT(
+                      'Item and scheme discounts exceed the subtotal.',
+                      'आइटम और योजना की छूट कुल राशि से अधिक है।'
+                    )
+                  : uiT('Use a discount from 0 to ', '0 से यहाँ तक छूट दें ') +
+                    (discountType === 'percent' ? '100%' : cash(visitMax))}
+              </p>
+            )}
           </div>
 
           {/* Payment Panel */}
-          <div className="bg-th-surface rounded-lg shadow-lg p-5 h-full">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="w-10 h-10 rounded-sm bg-[#1ed760]/10 flex items-center justify-center">
+          <div className="bg-th-surface rounded-lg border border-th-border p-3 sm:p-4 h-full">
+            <div className="flex items-center gap-2 mb-3">
+              <div className="text-th-accent">
                 <CreditCard size={18} className="text-th-accent" />
               </div>
               <div>
                 <h2 className="text-base font-bold text-th-text">{uiT('Payment', 'भुगतान')}</h2>
-                <p className="text-[15px] font-medium text-th-secondary">
-                  {uiT('Mode & advance collected', 'मोड और अग्रिम एकत्र')}
+                <p className="text-xs text-th-secondary">
+                  {direct
+                    ? uiT('Enter the amount received', 'प्राप्त राशि भरें')
+                    : visitDate
+                      ? uiT('Collection date · ', 'संग्रह की तारीख · ') + formatShopDate(visitDate)
+                      : uiT('Mode & advance collected', 'मोड और अग्रिम एकत्र')}
                 </p>
               </div>
             </div>
@@ -203,37 +236,36 @@ export default function PaymentPanel({
             <SplitPaymentInput
               rows={rows}
               onChange={updateRows}
-              collectable={finalTotal}
+              collectable={pricing.invalid ? 0 : pricing.total}
               modes={PAYMENT_METHODS}
               modeLabels={MODE_LABELS}
               variant="tiles"
-              showMaxButton
-              amountPlaceholder={uiT('Advance Collected', 'अग्रिम एकत्र')}
+              showMaxButton={!pricing.invalid}
+              amountPlaceholder={
+                direct ? uiT('Amount paid', 'भुगतान राशि') : uiT('Advance Collected', 'अग्रिम एकत्र')
+              }
             />
           </div>
         </div>
 
         {/* Delivery Panel */}
         {!hideDelivery && (
-          <div className="bg-th-surface rounded-lg shadow-lg p-5">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="w-10 h-10 rounded-sm bg-[#1ed760]/10 flex items-center justify-center">
+          <div className="bg-th-surface rounded-lg border border-th-border p-3 sm:p-4">
+            <div className="flex items-center gap-2 mb-3">
+              <div className="text-th-accent">
                 <Truck size={18} className="text-th-accent" />
               </div>
               <div>
                 <h2 className="text-base font-bold text-th-text">
                   {uiT('Delivery Setup', 'डिलीवरी सेटअप')}
                 </h2>
-                <p className="text-[15px] font-medium text-th-secondary">
-                  {uiT(
-                    'Schedule when the order will be ready',
-                    'शेड्यूल करें कि ऑर्डर कब तैयार होगा'
-                  )}
+                <p className="text-xs text-th-secondary">
+                  {uiT('Schedule when the order will be ready', 'शेड्यूल करें कि ऑर्डर कब तैयार होगा')}
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:p-4">
               {/* Delivery Date & Shortcuts */}
               <div className="space-y-3">
                 <div className="relative">
@@ -243,7 +275,8 @@ export default function PaymentPanel({
                   />
                   <input
                     type="date"
-                    aria-label="Delivery date"
+                    id="visit-delivery-date"
+                    aria-label={uiT('Delivery date', 'डिलीवरी की तारीख')}
                     value={deliveryDate}
                     onChange={(e) => setDeliveryDate(e.target.value)}
                     className="w-full pl-10 pr-4 py-2.5 bg-th-elevated text-th-text rounded-md text-sm font-medium border border-th-border focus:outline-none focus:border-th-accent focus:ring-2 focus:ring-th-accent/20 transition-all cursor-pointer"
@@ -292,84 +325,7 @@ export default function PaymentPanel({
         )}
       </div>
 
-      {/* Right Column: Receipt Summary */}
-      <div className="lg:col-span-1">
-        <div className="bg-th-surface rounded-lg p-6 sticky top-6 text-th-text shadow-lg">
-          <h3 className="text-lg font-bold mb-6 flex items-center gap-2">
-            <Banknote className="text-th-accent" />
-            {uiT('Summary', 'सारांश')}
-          </h3>
-
-          <div className="space-y-4 mb-6">
-            <div className="flex justify-between items-center text-sm">
-              <span className="text-th-secondary font-medium">{uiT('Subtotal', 'उप-योग')}</span>
-              <span className="font-bold">₹{totalAmount.toLocaleString()}</span>
-            </div>
-
-            {discountVal > 0 && (
-              <div className="flex justify-between items-center text-sm">
-                <span className="text-[#e53935] font-medium">{uiT('Discount', 'छूट')}</span>
-                <span className="font-bold text-[#e53935]">-₹{discountVal.toLocaleString()}</span>
-              </div>
-            )}
-
-            {splitActive ? (
-              nonZeroRows(rows).map((row, i) => (
-                <div key={`${row.mode}-${i}`} className="flex justify-between items-center text-sm">
-                  <span className="text-th-accent font-medium">
-                    {uiT('Advance Paid', 'अग्रिम भुगतान')} ({row.mode})
-                  </span>
-                  <span className="font-bold text-th-accent tabular-nums">
-                    -₹{row.amount.toLocaleString()}
-                  </span>
-                </div>
-              ))
-            ) : (
-              <div className="flex justify-between items-center text-sm">
-                <span className="text-th-accent font-medium">
-                  {uiT('Advance Paid', 'अग्रिम भुगतान')} ({paymentMode})
-                </span>
-                <span className="font-bold text-th-accent">-₹{advancePaid.toLocaleString()}</span>
-              </div>
-            )}
-          </div>
-
-          <div className="border-t border-th-elevated pt-5 mb-5 border-dashed">
-            <div className="flex justify-between items-end">
-              <span className="text-sm font-medium text-th-secondary mb-1">
-                {uiT('Final Total', 'अंतिम कुल')}
-              </span>
-              <motion.span
-                key={finalTotal}
-                initial={{ scale: 1.1 }}
-                animate={{ scale: 1 }}
-                className="text-3xl font-black tabular-nums tracking-tight"
-              >
-                ₹{finalTotal.toLocaleString()}
-              </motion.span>
-            </div>
-          </div>
-
-          <div
-            className={`p-4 rounded-md flex items-center justify-between ${
-              isFullyPaid
-                ? 'bg-[#1ed760]/10 shadow-[0_0_0_1px_#1ed760]'
-                : 'bg-[#ff9500]/10 shadow-[0_0_0_1px_#ff9500]'
-            }`}
-          >
-            <span
-              className={`text-sm font-bold ${isFullyPaid ? 'text-th-accent' : 'text-th-warning'}`}
-            >
-              {isFullyPaid ? uiT('Fully Paid', 'पूर्ण भुगतान') : uiT('Balance Due', 'शेष देय')}
-            </span>
-            <span
-              className={`text-xl font-black tabular-nums tracking-tight ${isFullyPaid ? 'text-th-accent' : 'text-th-warning'}`}
-            >
-              ₹{pendingBalance.toLocaleString()}
-            </span>
-          </div>
-        </div>
-      </div>
+      <BillSummary items={billItems} pricing={pricing} payments={rows} />
     </motion.div>
   );
 }

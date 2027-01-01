@@ -69,3 +69,37 @@ describe("Order corrections", () => {
     });
   });
 });
+
+describe("Delivery directory", () => {
+  it("combines open stages with the promised IST day", () => {
+    const where = buildOrderWhere({
+      deliveryView: true,
+      status: "Ready,In Lab",
+      dateField: "deliveryDate",
+      startDate: "2026-12-31",
+      endDate: "2026-12-31",
+    });
+    expect(where).toMatchObject({
+      status: { in: ["Ready", "In Lab"] },
+      deliveryDate: {
+        gte: new Date("2026-12-30T18:30:00Z"),
+        lte: new Date("2026-12-31T18:29:59.999Z"),
+      },
+    });
+  });
+  it("finds an exact order and matches fallback visit bills in delivery search", () => {
+    const where = buildOrderWhere({ deliveryView: true, orderId: "order-1", search: "INV-12" });
+    expect(where.id).toBe("order-1");
+    expect(where.OR).toContainEqual({
+      visit: {
+        bills: {
+          some: {
+            orderId: null,
+            status: "Active",
+            billNumber: { contains: "INV-12", mode: "insensitive" },
+          },
+        },
+      },
+    });
+  });
+});

@@ -1,3 +1,5 @@
+import CollectionDateField from '../components/CollectionDateField';
+import { shopDay, validCollectionDay } from '../utils/date';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api';
@@ -27,6 +29,7 @@ export default function CollectPayment() {
 
   const [bill, setBill] = useState<Bill | null>(null);
   const [loading, setLoading] = useState(true);
+  const [collectionDate, setCollectionDate] = useState(() => shopDay());
   const [collecting, setCollecting] = useState(false);
   const [splits, setSplits] = useState<SplitRow[]>(singleRow());
   const [success, setSuccess] = useState(false);
@@ -69,7 +72,7 @@ export default function CollectPayment() {
   })();
 
   async function handleCollect() {
-    if (!bill || !billId) return;
+    if (!bill || !billId || !validCollectionDay(collectionDate) || collecting) return;
     const amt = splitTotal(splits);
     if (!amt || amt <= 0) {
       toast.error(uiT('Enter a valid amount', 'मान्य राशि दर्ज करें'));
@@ -90,6 +93,7 @@ export default function CollectPayment() {
     setError('');
     try {
       const res = await api.post<{ bill: Bill }>(`/api/bills/${billId}/collect-payment`, {
+        collectionDate,
         ...buildPaymentPayload({
           rows: splits,
           amountField: 'amount',
@@ -205,7 +209,9 @@ export default function CollectPayment() {
                 {uiT('Payment collected successfully!', 'भुगतान सफलतापूर्वक एकत्रित हुआ!')}
               </p>
               <p className="mt-1 text-sm text-th-secondary">
-                {uiT('This bill is fully paid.', 'यह बिल पूरी तरह भुगतान हो गया।')}
+                {bill.pendingAmount > 0
+                  ? uiT('Balance due', 'बाकी') + ' ₹' + bill.pendingAmount.toLocaleString('en-IN')
+                  : uiT('This bill is fully paid.', 'यह बिल पूरी तरह भुगतान हो गया।')}
               </p>
               <button onClick={() => navigate('/')} className="btn-primary mt-5">
                 {uiT('Go to Dashboard', 'डैशबोर्ड पर जाएं')}
@@ -213,6 +219,11 @@ export default function CollectPayment() {
             </div>
           ) : (
             <ShineCard className="bg-th-surface rounded-lg p-5 space-y-4 shadow-lg">
+              <CollectionDateField
+                value={collectionDate}
+                onChange={setCollectionDate}
+                disabled={collecting}
+              />
               <SplitPaymentInput
                 rows={splits}
                 onChange={setSplits}
@@ -226,7 +237,11 @@ export default function CollectPayment() {
 
               <button
                 onClick={handleCollect}
-                disabled={collecting || isOverAllocated(splits, bill.pendingAmount)}
+                disabled={
+                  collecting ||
+                  !validCollectionDay(collectionDate) ||
+                  isOverAllocated(splits, bill.pendingAmount)
+                }
                 className="w-full bg-[#1ed760] hover:bg-[#1db954] text-black font-bold uppercase tracking-wider text-sm rounded-lg flex items-center justify-center gap-2 py-4 disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 transition-all shadow-[0_8px_24px_rgb(30,215,96,0.3)]"
               >
                 {collecting ? (

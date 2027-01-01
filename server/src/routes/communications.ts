@@ -1,3 +1,7 @@
+import { balancePreview, sendBalanceReminder } from "../whatsapp/balanceReminder";
+import { documentPreview, sendDocument } from "../whatsapp/documents";
+import { getCareReminderOptions, sendCareReminder } from "../whatsapp/careReminders";
+import { requireBranchId } from "../utils/scope";
 import { createRateLimitStore } from "../middleware/rateLimitStore";
 import { getBillingUsage } from "../whatsapp/billing";
 import { Router } from "express";
@@ -65,6 +69,39 @@ router.use(
   })
 );
 
+router.get(
+  "/documents/:kind/:id",
+  asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    res.json({
+      success: true,
+      data: await documentPreview(requireBranchId(), req.params.kind, req.params.id),
+    });
+  })
+);
+router.post(
+  "/documents/:kind/:id",
+  asyncHandler(async (req, res) => {
+    const data = await sendDocument(requireBranchId(), req.params.kind, req.params.id, req.body);
+    res.status(202).json({ success: true, data });
+  })
+);
+
+router.get(
+  "/bills/:id/balance-reminder",
+  asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    res.json({ success: true, data: await balancePreview(requireBranchId(), req.params.id) });
+  })
+);
+router.post(
+  "/bills/:id/balance-reminder",
+  asyncHandler(async (req, res) => {
+    const data = await sendBalanceReminder(requireBranchId(), req.params.id, req.body);
+    res.status(202).json({ success: true, data });
+  })
+);
+
 router.get("/status", asyncHandler(getCommunicationsStatus));
 router.get(
   "/billing",
@@ -109,6 +146,23 @@ router.get(
 router.get("/logs", validate(logsQuerySchema, "query"), asyncHandler(getLogs));
 router.get("/logs/:id", asyncHandler(getLogDetail));
 
+router.get(
+  "/customers/:customerId/reminders",
+  asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    res.json({
+      success: true,
+      data: await getCareReminderOptions(requireBranchId(), req.params.customerId),
+    });
+  })
+);
+router.post(
+  "/customers/:customerId/reminders",
+  asyncHandler(async (req, res) => {
+    const data = await sendCareReminder(requireBranchId(), req.params.customerId, req.body);
+    res.status(202).json({ success: true, data });
+  })
+);
 router.get("/customers/:customerId/preferences", asyncHandler(getCustomerPreferences));
 router.patch(
   "/customers/:customerId/preferences",

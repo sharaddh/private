@@ -87,25 +87,20 @@ export default function VisitTypeSection({
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ type: 'spring', damping: 24, stiffness: 120 }}
-      className="space-y-6"
+      className="space-y-3"
     >
       {/* Visit Type Selection */}
-      <section className="bg-th-surface rounded-lg shadow-lg p-6">
-        <div className="flex items-center gap-3 mb-6">
+      <section className="bg-th-surface rounded-lg border border-th-border p-3">
+        <div className="flex items-center gap-3 mb-3">
           <div className="w-9 h-9 rounded-sm bg-[#1ed760]/10 flex items-center justify-center">
             <Activity size={18} className="text-th-accent" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-th-text">
-              {uiT('Visit Type', 'यात्रा प्रकार')}
-            </h2>
-            <p className="text-xs text-th-secondary">
-              {uiT('Choose the purpose of your visit', 'अपनी यात्रा का उद्देश्य चुनें')}
-            </p>
+            <h2 className="text-base font-bold text-th-text">{uiT('Visit Type', 'यात्रा प्रकार')}</h2>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
           {VISIT_TYPES.map((vt) => {
             const Icon = vt.icon;
             const selected = visitType === vt.value;
@@ -115,25 +110,28 @@ export default function VisitTypeSection({
                 key={vt.value}
                 onClick={() => setVisitType(vt.value)}
                 whileTap={{ scale: 0.95 }}
-                className={`relative overflow-hidden rounded-md p-4 text-left transition-all ${
+                className={`relative flex items-center gap-2 min-h-12 overflow-hidden rounded-md px-2 py-2 text-left transition-all ${
                   selected
                     ? 'bg-th-card shadow-[0_0_0_2px_#1ed760]'
                     : 'bg-th-elevated hover:bg-th-card'
                 }`}
+                title={vt.description}
                 aria-pressed={selected}
               >
                 <div
-                  className={`w-11 h-11 rounded-sm ${vt.color} flex items-center justify-center mb-3`}
+                  className={`w-5 h-5 rounded-sm shrink-0 ${vt.color} flex items-center justify-center`}
                 >
                   <Icon size={20} className="text-th-text" />
                 </div>
-                <div className="text-sm font-semibold text-th-text mb-1">{vt.label}</div>
-                <div className="text-[15px] text-th-secondary leading-tight">{vt.description}</div>
+                <div className="text-xs sm:text-sm font-semibold text-th-text">{vt.label}</div>
+                <div className="hidden text-xs text-th-secondary leading-tight">
+                  {vt.description}
+                </div>
 
                 {selected && (
                   <motion.div
                     layoutId="visitTypeCheck"
-                    className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-[#1ed760] flex items-center justify-center"
+                    className="ml-auto shrink-0 w-4 h-4 rounded-md bg-[#1ed760] flex items-center justify-center"
                     initial={{ scale: 0 }}
                     animate={{ scale: 1 }}
                     transition={{ type: 'spring', damping: 18, stiffness: 300 }}
@@ -148,22 +146,8 @@ export default function VisitTypeSection({
       </section>
 
       {/* Visit Details */}
-      <section className="bg-th-surface rounded-lg shadow-lg p-6">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-9 h-9 rounded-sm bg-[#1ed760]/10 flex items-center justify-center">
-            <Calendar size={18} className="text-th-accent" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-th-text">
-              {uiT('Visit Details', 'यात्रा विवरण')}
-            </h2>
-            <p className="text-xs text-th-secondary">
-              {uiT('Date, doctor, and notes', 'तारीख, डॉक्टर, और नोट्स')}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <section className="bg-th-surface rounded-lg border border-th-border p-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {/* Date Input */}
           <div className="relative group">
             <Calendar

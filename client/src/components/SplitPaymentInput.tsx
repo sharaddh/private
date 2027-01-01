@@ -93,7 +93,7 @@ export default function SplitPaymentInput({
     const nextMode = modes.find((m) => m !== primary.mode) ?? modes[0] ?? 'Cash';
     // Seed row 2 with whatever is still unallocated, so the common case
     // ("half cash, half card") is one tap rather than two fields of typing.
-    const remainder = Math.max(0, collectable - primary.amount);
+    const remainder = allocation([primary], collectable).remaining;
     onChange([primary, { mode: nextMode, amount: remainder }]);
   }
 
@@ -122,8 +122,8 @@ export default function SplitPaymentInput({
 
     if (variant === 'tiles') {
       return (
-        <div className={`grid ${gridCols} gap-2`}>
-          {modes.map((m) => {
+        <div className={`grid ${modes.length === 5 ? 'grid-cols-6' : gridCols} gap-1.5`}>
+          {modes.map((m, i) => {
             const Icon = MODE_ICONS[m] ?? Wallet;
             const selected = current === m;
             return (
@@ -134,14 +134,14 @@ export default function SplitPaymentInput({
                 aria-pressed={selected}
                 aria-label={`${uiT('Payment mode', 'भुगतान मोड')} ${ariaSuffix}: ${m}`}
                 onClick={() => setRow(index, { mode: m })}
-                className={`flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-md text-[14px] font-bold transition-all ${
+                className={`${modes.length === 5 ? (i < 3 ? 'col-span-2' : 'col-span-3') : ''} flex items-center justify-center gap-1.5 min-h-10 px-1 rounded-md text-xs font-semibold transition-colors ${
                   selected
                     ? 'bg-[#1ed760]/10 text-th-accent shadow-[0_0_0_1px_#1ed760]'
                     : 'bg-th-elevated text-th-secondary hover:bg-th-card'
                 }`}
               >
-                <Icon size={16} aria-hidden="true" />
-                <span className="truncate w-full text-center">{labelFor(m)}</span>
+                <Icon size={15} aria-hidden="true" className="shrink-0" />
+                <span className="text-center">{labelFor(m)}</span>
               </button>
             );
           })}
@@ -194,17 +194,26 @@ export default function SplitPaymentInput({
           value={row.amount || ''}
           onWheel={(e) => (e.target as HTMLElement).blur()}
           onChange={(e) => setRow(index, { amount: Number(e.target.value) })}
+          style={showMaxButton && index === 0 ? { paddingRight: second ? 98 : 74 } : undefined}
           className="w-full pl-9 pr-4 py-2.5 bg-th-elevated text-th-text rounded-md text-sm font-medium placeholder-th-secondary border border-th-border focus:outline-none focus:border-th-accent focus:ring-2 focus:ring-th-accent/20 transition-all disabled:opacity-50"
         />
         {showMaxButton && index === 0 && (
           <button
             type="button"
             disabled={disabled}
-            onClick={() => setRow(0, { amount: collectable })}
-            aria-label={uiT('Collect full amount', 'पूरी राशि')}
+            onClick={() =>
+              setRow(0, {
+                amount: second ? allocation([second], collectable).remaining : collectable,
+              })
+            }
+            aria-label={
+              second
+                ? uiT('Fill remaining amount', 'बाकी राशि भरें')
+                : uiT('Collect full amount', 'पूरी राशि')
+            }
             className="absolute right-2 top-1/2 flex min-h-9 -translate-y-1/2 items-center px-3 py-1.5 bg-th-card text-[14px] font-bold rounded-md text-th-text hover:bg-[#1ed760] hover:text-black transition-colors"
           >
-            Max
+            {second ? uiT('Balance', 'बाकी') : uiT('Full', 'पूरा')}
           </button>
         )}
       </div>
@@ -229,7 +238,7 @@ export default function SplitPaymentInput({
           className="w-full py-2 rounded-lg border border-dashed border-th-border text-xs font-bold text-th-secondary hover:border-th-accent hover:text-th-accent transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
         >
           <Plus size={14} aria-hidden="true" />
-          {uiT('+ Split', '+ विभाजित करें')}
+          {uiT('Split', 'विभाजित करें')}
         </button>
       ) : (
         <div className="space-y-2 pt-1 border-t border-dashed border-th-border">
@@ -262,8 +271,7 @@ export default function SplitPaymentInput({
           role="status"
         >
           <span className="tabular-nums">
-            {uiT('Allocated', 'आवंटित')} {money(state.total)} {uiT('of', 'में से')}{' '}
-            {money(collectable)}
+            {uiT('Allocated', 'आवंटित')} {money(state.total)} {uiT('of', 'में से')} {money(collectable)}
           </span>
           {!over && state.remaining > 0 && (
             <span className="tabular-nums">

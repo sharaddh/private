@@ -16,14 +16,25 @@ class OrderService extends ApiService {
 
   async listFiltered(
     params: PaginationParams &
-      DateRangeParams & { status?: string; search?: string; dateField?: string }
+      DateRangeParams & {
+        status?: string;
+        search?: string;
+        dateField?: string;
+        orderId?: string;
+        view?: 'delivery';
+      }
   ): Promise<ApiResponse<PaginatedResponse<Order>>> {
     const qs = buildQueryString(params);
     return api.get<PaginatedResponse<Order>>(`${this.basePath}${qs}`);
   }
 
   async statusCounts(
-    params: DateRangeParams & { customerId?: string; search?: string; dateField?: string }
+    params: DateRangeParams & {
+      customerId?: string;
+      search?: string;
+      dateField?: string;
+      view?: 'delivery';
+    }
   ): Promise<ApiResponse<Record<string, number>>> {
     const qs = buildQueryString(params);
     return api.get<Record<string, number>>(`${this.basePath}/status-counts${qs}`);
@@ -42,6 +53,12 @@ class OrderService extends ApiService {
       this.basePath + '/' + id + '/step-back',
       data
     );
+  }
+  async markDelivered(id: string, actualDeliveryDate: string) {
+    return api.patch(this.basePath + '/' + id + '/status', {
+      status: 'Delivered',
+      actualDeliveryDate,
+    });
   }
   async advanceStatus(
     id: string,

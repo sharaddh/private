@@ -29,7 +29,7 @@ export async function listVisits(customerId?: string, page: ListPageParams = {})
   const { take, skip } = boundedListArgs(page);
   return Visit.findMany({
     where,
-    orderBy: [{ visitDate: "desc" }, { id: "desc" }],
+    orderBy: [{ visitDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
     take,
     skip,
   });

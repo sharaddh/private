@@ -185,15 +185,28 @@ export async function registerUser(
   return formatUserWithBranches(user);
 }
 
+async function findLoginUser(input: string) {
+  const username = input.trim();
+  const exact = await User.findFirst({ where: { username }, include: { branches: true } });
+  if (exact) return exact;
+
+  // Legacy accounts can differ only by case. Never pick between them.
+  const matches = await User.findMany({
+    where: { username: { equals: username, mode: "insensitive" } },
+    include: { branches: true },
+    take: 2,
+  });
+  return matches.length === 1 && matches[0].username.toLowerCase() === username.toLowerCase()
+    ? matches[0]
+    : null;
+}
+
 export async function loginUser(data: LoginData): Promise<LoginResult> {
   if (!data.username?.trim() || !data.password?.trim()) {
     throw new AppError(400, "Username and password required");
   }
 
-  const user = await User.findFirst({
-    where: { username: data.username },
-    include: { branches: true },
-  });
+  const user = await findLoginUser(data.username);
   if (!user) {
     throw new AppError(400, "Invalid credentials");
   }
@@ -231,10 +244,7 @@ export async function staffLogin(data: LoginData): Promise<LoginResult> {
     throw new AppError(400, "Username and password required");
   }
 
-  const user = await User.findFirst({
-    where: { username: data.username },
-    include: { branches: true },
-  });
+  const user = await findLoginUser(data.username);
   if (!user) {
     throw new AppError(400, "Invalid credentials");
   }
@@ -276,10 +286,7 @@ export async function warehouseLogin(data: LoginData): Promise<LoginResult> {
     throw new AppError(400, "Username and password required");
   }
 
-  const user = await User.findFirst({
-    where: { username: data.username },
-    include: { branches: true },
-  });
+  const user = await findLoginUser(data.username);
   if (!user) {
     throw new AppError(400, "Invalid credentials");
   }
@@ -562,8 +569,16 @@ export async function listUsers(
 
   const { take, skip } = boundedListArgs(page);
   const users = await User.findMany({
-    orderBy: { createdAt: "desc" },
-    include: { branches: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      role: true,
+      username: true,
+      name: true,
+      mobile: true,
+      primaryBranchId: true,
+      branches: { select: { id: true, isActive: true, code: true, name: true, dbName: true } },
+    },
     take,
     skip,
   });

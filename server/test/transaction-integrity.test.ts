@@ -1,3 +1,6 @@
+import { getCareReminderOptions, sendCareReminder } from "../src/whatsapp/careReminders";
+import hindi from "../src/whatsapp/remindersHi.json";
+import { ensureWhatsAppDefaults } from "../src/whatsapp/templates";
 /**
  * Transaction-integrity / concurrency tests.
  *
@@ -15,7 +18,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, afterEach } from "vitest";
 import { prisma } from "../src/db/prisma";
 import { ctx } from "../src/utils/requestContext";
-import { istDateKey } from "../src/utils/date";
+import { istDateKey, shiftDateKey, istStartOfDay } from "../src/utils/date";
 import {
   createInventoryWithdrawal,
   listInventoryWithdrawals,
@@ -27,7 +30,11 @@ import { createVisit, deleteVisit, updateVisit } from "../src/services/visit.ser
 import { createVisitSchema, updateVisitSchema } from "../src/validators/visit.validator";
 import { updatePrescription } from "../src/services/prescription.service";
 import { updatePrescriptionSchema } from "../src/validators/prescription.validator";
-import { createCustomer, getCustomerSuggestions } from "../src/services/customer.service";
+import {
+  createCustomer,
+  deleteCustomer,
+  getCustomerSuggestions,
+} from "../src/services/customer.service";
 import { getStats as dashboard } from "../src/services/dashboard.service";
 import { getAllBranchStats } from "../src/services/warehouseAggregate.service";
 import { recalculateCustomerTotals } from "../src/services/recalculate.service";
@@ -45,7 +52,7 @@ import * as orderService from "../src/services/order.service";
 import * as billService from "../src/services/bill.service";
 import * as cartService from "../src/services/cart.service";
 import * as paymentService from "../src/services/payment.service";
-import { getReportRows } from "../src/services/report.service";
+import { getRevenueReport, getReportRows } from "../src/services/report.service";
 import * as warehouseInventoryService from "../src/services/warehouseInventory.service";
 import { decrementStockForOrder, restoreStockForOrder } from "../src/services/inventory.service";
 
@@ -153,6 +160,98 @@ afterAll(async () => {
   await cleanTransactional();
   await prisma.branch.deleteMany({ where: { id: { in: [branchA.id, branchB.id] } } });
   await prisma.$disconnect();
+});
+
+describe("customer deletion", () => {
+  it("removes linked WhatsApp jobs and reminders, keeps STOP and message history, and restores stock once", async () => {
+    const branchId = branchA.id;
+    const customerId = customerA.id;
+    const where = { branchId, customerId };
+    const phoneE164 = "+919000000001";
+    await updateConsent(branchId, customerId, {
+      consentStatus: "opted_out",
+      transactionalConsent: false,
+      marketingConsent: false,
+    });
+    expect(await prisma.whatsAppConsentAudit.count({ where })).toBeGreaterThan(0);
+    await seedInventory(branchId, "DELETED-SKU", 2);
+    const bill = await prisma.bill.create({
+      data: {
+        ...where,
+        billNumber: "TEST-DELETE",
+        stockItems: { create: { sku: "DELETED-SKU", quantity: 1 } },
+      },
+    });
+    await prisma.payment.create({ data: { ...where, billId: bill.id, amount: 200 } });
+    const rule = await prisma.whatsAppReminderRule.create({
+      data: { branchId, name: "test rule" },
+    });
+    await prisma.whatsAppReminder.create({
+      data: { ...where, ruleId: rule.id, billId: bill.id, dueAt: new Date() },
+    });
+    const template = await prisma.whatsAppTemplate.create({
+      data: { branchId, eventKey: "MARKETING_CAMPAIGN", metaTemplateName: "test" },
+    });
+    const campaign = await prisma.whatsAppCampaign.create({
+      data: { branchId, templateId: template.id, name: "test" },
+    });
+    await prisma.whatsAppCampaignRecipient.create({
+      data: { ...where, phoneE164, campaignId: campaign.id, idempotencyKey: "test-recipient" },
+    });
+    const outbox = await prisma.whatsAppOutbox.create({
+      data: {
+        ...where,
+        eventType: "ORDER_CONFIRMED",
+        entityType: "order",
+        entityId: "test",
+        eventId: "test",
+        occurredAt: new Date(),
+      },
+    });
+    const message = await prisma.whatsAppMessage.create({
+      data: { ...where, phoneE164, outboxId: outbox.id, idempotencyKey: "test-message" },
+    });
+    await expect(inBranch(branchB.id, () => deleteCustomer(customerId))).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    const attempts = await Promise.allSettled(
+      [1, 2].map(() => inBranch(branchId, () => deleteCustomer(customerId)))
+    );
+    expect(attempts.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(await qty(branchId, "DELETED-SKU")).toBe(3);
+    expect(await prisma.customer.findUnique({ where: { id: customerId } })).toBeNull();
+    expect(await prisma.customer.findUnique({ where: { id: customerB.id } })).not.toBeNull();
+    expect(await prisma.whatsAppOutbox.count({ where })).toBe(0);
+    expect(await prisma.whatsAppSubscription.findUnique({ where: { phoneE164 } })).toMatchObject({
+      choice: "stop",
+    });
+    expect(await prisma.whatsAppMessage.findUnique({ where: { id: message.id } })).toMatchObject({
+      customerId: null,
+      outboxId: null,
+    });
+  });
+
+  it("rolls back all cleanup while a worker is processing an update", async () => {
+    const where = { branchId: branchA.id, customerId: customerA.id };
+    const event = {
+      ...where,
+      eventType: "ORDER_CONFIRMED",
+      entityType: "order",
+      entityId: "test",
+      occurredAt: new Date(),
+    };
+    await prisma.whatsAppOutbox.createMany({
+      data: [
+        { ...event, eventId: "pending" },
+        { ...event, eventId: "busy", status: "processing" },
+      ],
+    });
+    await expect(inBranch(branchA.id, () => deleteCustomer(customerA.id))).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(await prisma.whatsAppOutbox.count({ where })).toBe(2);
+    expect(await prisma.customer.findUnique({ where: { id: customerA.id } })).not.toBeNull();
+  });
 });
 
 describe("inventory atomicity", () => {
@@ -1314,6 +1413,245 @@ it("keeps the bill, payment and customer in sync on changes and rejects a mismat
     await paymentService.deletePayment(payment.id);
     await check(90);
     expect(await prisma.payment.count()).toBe(0);
+  });
+});
+
+it("commits one complete checkout when database round trips exceed five seconds", async () => {
+  const allocate = billService.generateBillNumber;
+  const slowAllocation = vi
+    .spyOn(billService, "generateBillNumber")
+    .mockImplementationOnce(async (db) => {
+      const number = await allocate(db);
+      // Simulate cumulative network latency inside the real interactive transaction.
+      await new Promise((resolve) => setTimeout(resolve, 5300));
+      return number;
+    });
+  const customerId = customerA.id;
+  try {
+    await inBranch(branchA.id, () =>
+      executeTransaction({
+        customerId,
+        visit: {},
+        bill: { items: [{ description: "Frame", quantity: 1, unitPrice: 100 }] },
+        payment: { amount: 30, mode: "Cash" },
+      })
+    );
+    expect(slowAllocation).toHaveBeenCalledOnce();
+    expect(await prisma.bill.count({ where: { customerId } })).toBe(1);
+    expect(await prisma.payment.count({ where: { customerId } })).toBe(1);
+    expect(await prisma.customer.findUniqueOrThrow({ where: { id: customerId } })).toMatchObject({
+      totalVisits: 1,
+      totalSpent: 100,
+      pendingAmount: 70,
+    });
+  } finally {
+    slowAllocation.mockRestore();
+  }
+});
+
+describe("Meta customer reminders", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+  it("verifies marketing permission and approved language, deduplicates, and submits via the Meta worker", async () => {
+    const branchId = branchA.id,
+      customerId = customerA.id;
+    const eventKey = "CUSTOMER_EYE_CHECKUP",
+      phone = "+919000000001",
+      language = "hi";
+    const input = { eventKey, language, phone };
+    const send = () => sendCareReminder(branchId, customerId, input);
+    vi.stubEnv("WHATSAPP_CONFIG_BRANCH_ID", branchId);
+    vi.stubEnv("WHATSAPP_PROVIDER", "meta");
+    for (const key of [
+      "META_WABA_ID",
+      "META_PHONE_NUMBER_ID",
+      "META_ACCESS_TOKEN",
+      "META_APP_SECRET",
+      "META_WEBHOOK_VERIFY_TOKEN",
+    ])
+      vi.stubEnv(key, "test");
+    vi.stubEnv("WHATSAPP_SEND_ENABLED", "true");
+    vi.stubEnv("WHATSAPP_CAMPAIGN_SEND_ENABLED", "true");
+    const sent: any[] = [];
+    const p = hindi[eventKey];
+    vi.stubGlobal("fetch", async (url: URL | string, init: RequestInit) => {
+      if (String(url).includes("/message_templates"))
+        return Response.json({
+          data: [
+            {
+              name: p.name,
+              language,
+              status: "APPROVED",
+              category: "MARKETING",
+              components: [
+                { type: "HEADER", format: "TEXT", text: p.header },
+                { type: "BODY", text: p.body },
+                { type: "FOOTER", text: p.footer },
+                { type: "BUTTONS", buttons: [{ type: "URL", url: p.url, text: p.button }] },
+              ],
+            },
+          ],
+        });
+      if (!String(url).endsWith("/messages")) throw Error("Unexpected endpoint");
+      sent.push(JSON.parse(String(init.body)));
+      return Response.json({ messages: [{ id: "wamid.test" }] });
+    });
+    await ensureWhatsAppDefaults();
+    await prisma.whatsAppSetting.update({
+      where: { branchId },
+      data: { sendEnabled: true, campaignSendEnabled: true, killSwitch: false },
+    });
+    expect((await getCareReminderOptions(branchId, customerId)).options).toHaveLength(6);
+    await expect(sendCareReminder(branchB.id, customerId, input)).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    await expect(send()).rejects.toMatchObject({ statusCode: 409 });
+    const template = await prisma.whatsAppTemplate.findFirstOrThrow({
+      where: { branchId, eventKey, languageCode: language },
+    });
+    await prisma.whatsAppTemplate.update({
+      where: { id: template.id },
+      data: { localStatus: "approved_confirmed" },
+    });
+    await prisma.whatsAppTrigger.updateMany({
+      where: { branchId, eventKey },
+      data: { enabled: true, templateId: template.id },
+    });
+    await expect(send()).rejects.toMatchObject({ statusCode: 403 });
+    await prisma.whatsAppPreference.update({
+      where: { customerId },
+      data: { marketingConsent: true, consentStatus: "opted_in" },
+    });
+    await expect(
+      sendCareReminder(branchId, customerId, { ...input, language: "en" })
+    ).rejects.toMatchObject({ statusCode: 409 });
+    await expect(
+      sendCareReminder(branchId, customerId, { ...input, body: "altered" })
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(send()).resolves.toEqual({ queued: true });
+    await expect(send()).rejects.toMatchObject({ statusCode: 409 });
+    expect(sent).toHaveLength(0);
+    await processOutboxBatch("test", 10);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].template).toMatchObject({ name: p.name, language: { code: "hi" } });
+    expect(JSON.stringify(sent[0])).toContain("Customer A");
+  });
+});
+
+describe("collection day", () => {
+  const today = istDateKey(new Date());
+  const yesterday = shiftDateKey(today, -1);
+  const earlier = shiftDateKey(today, -2);
+  const tomorrow = shiftDateKey(today, 1);
+  const bill = { items: [{ description: "Frames", unitPrice: 1000, quantity: 1 }] };
+  it("counts visit and delivery splits on their own dates and preserves today's entry timestamps", async () => {
+    await inBranch(branchA.id, async () => {
+      const customerId = customerA.id;
+      const sale = await executeTransaction({
+        customerId,
+        visit: { visitDate: earlier },
+        order: { status: "Ready" },
+        bill,
+        payment: {
+          splits: [
+            { amount: 100, mode: "Cash" },
+            { amount: 200, mode: "UPI" },
+          ],
+        },
+      });
+      const orderId = (sale.order as { id: string }).id;
+      const billId = (sale.bill as { id: string }).id;
+      const linked = await prisma.delivery.create({
+        data: { branchId: branchA.id, customerId, orderId, status: "Ready" },
+      });
+      expect(await getRevenueReport(earlier, earlier)).toMatchObject({
+        totalCollection: 300,
+        paymentCount: 2,
+      });
+      expect(await getRevenueReport(today, today)).toMatchObject({ totalCollection: 0 });
+      await orderService.updateOrderStatus(orderId, {
+        status: "Delivered",
+        actualDeliveryDate: yesterday,
+        collectPayment: 500,
+        splits: [
+          { amount: 350, mode: "Card" },
+          { amount: 150, mode: "Cash" },
+        ],
+      });
+      expect(await prisma.delivery.findUnique({ where: { id: linked.id } })).toMatchObject({
+        actualDeliveryDate: istStartOfDay(yesterday),
+      });
+      expect(
+        (
+          await orderService.listOrders({
+            dateField: "actualDeliveryDate",
+            startDate: yesterday,
+            endDate: yesterday,
+          })
+        ).data
+      ).toHaveLength(1);
+      expect(
+        (await paymentService.listPayments({ startDate: yesterday, endDate: yesterday })).data
+      ).toHaveLength(2);
+      expect(await getRevenueReport(yesterday, yesterday)).toMatchObject({
+        totalCollection: 500,
+        paymentCount: 2,
+      });
+      expect(await dashboard(true)).toMatchObject({ todayCollection: 0 });
+      await orderService.collectOrderPayment(orderId, {
+        collectPayment: 60,
+        collectionDate: yesterday,
+      });
+      await billService.collectBillPayment(billId, 40, "UPI", undefined, yesterday);
+      await orderService.collectOrderPayment(orderId, { collectPayment: 100 });
+      expect(await getRevenueReport(yesterday, yesterday)).toMatchObject({
+        totalCollection: 600,
+        paymentCount: 4,
+      });
+      expect(await getRevenueReport(today, today)).toMatchObject({
+        totalCollection: 100,
+        paymentCount: 1,
+        totalRevenue: 1000,
+      });
+      expect(await getRevenueReport(earlier, today)).toMatchObject({ totalCollection: 1000 });
+      const records = await prisma.payment.findMany({ where: { billId } });
+      expect(records.every((r) => istDateKey(r.createdAt) === today)).toBe(true);
+      expect(await prisma.bill.findUnique({ where: { id: billId } })).toMatchObject({
+        pendingAmount: 0,
+      });
+    });
+  });
+  it("rejects future payments and records an already paid delivery without a second receipt", async () => {
+    await inBranch(branchA.id, async () => {
+      const customerId = customerA.id;
+      const checkout = (visitDate: string) =>
+        executeTransaction({
+          customerId,
+          visit: { visitDate },
+          order: { status: "Ready" },
+          bill,
+          payment: { amount: 1000, mode: "Cash" },
+        });
+      await expect(checkout(tomorrow)).rejects.toMatchObject({ statusCode: 400 });
+      expect(await prisma.visit.count({ where: { customerId } })).toBe(0);
+      const sale = await checkout(yesterday);
+      const id = (sale.order as { id: string }).id;
+      await expect(
+        orderService.updateOrderStatus(id, { status: "Delivered", actualDeliveryDate: tomorrow })
+      ).rejects.toMatchObject({ statusCode: 400 });
+      const result = await orderService.updateOrderStatus(id, {
+        status: "Delivered",
+        actualDeliveryDate: yesterday,
+      });
+      expect(result.order.actualDeliveryDate).toEqual(istStartOfDay(yesterday));
+      expect(await getRevenueReport(yesterday, yesterday)).toMatchObject({
+        totalCollection: 1000,
+        paymentCount: 1,
+      });
+      expect(await getRevenueReport(today, today)).toMatchObject({ totalCollection: 0 });
+    });
   });
 });
 

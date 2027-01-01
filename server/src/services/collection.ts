@@ -1,3 +1,4 @@
+import { collectionInstant } from "./collectionDate";
 import type { Prisma } from "@prisma/client";
 import { requireBranchId } from "../utils/scope";
 import { AppError } from "../middleware/errorHandler";
@@ -7,13 +8,19 @@ import { cancelRemindersForBill } from "../whatsapp/reminders";
 
 type Target =
   { billId: string } | { order: { id: string; customerId: string; visitId: string | null } };
-export type Tender = { collectPayment?: number; paymentMode?: string; splits?: unknown };
+export type Tender = {
+  collectionDate?: string;
+  collectPayment?: number;
+  paymentMode?: string;
+  splits?: unknown;
+};
 
 export async function collectInTransaction(
   tx: Prisma.TransactionClient,
   target: Target,
   tender: Tender,
-  notes: string
+  notes: string,
+  paymentDate = collectionInstant(tender.collectionDate)
 ) {
   const branchId = requireBranchId();
   const active = { branchId, status: "Active" };
@@ -56,7 +63,14 @@ export async function collectInTransaction(
   });
   if (updated.count !== 1)
     throw new AppError(409, "Bill changed. Check the current balance and try again.");
-  const { payments } = await recordPayments(tx, { customerId, billId: id, rows, notes, branchId });
+  const { payments } = await recordPayments(tx, {
+    customerId,
+    billId: id,
+    rows,
+    notes,
+    branchId,
+    paymentDate,
+  });
   await tx.customer.update({
     where: { id: customerId, branchId },
     data: { pendingAmount: { decrement: total } },

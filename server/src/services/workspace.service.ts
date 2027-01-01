@@ -1,8 +1,15 @@
+import { collectionInstant } from "./collectionDate";
+import { saveVisitOptions } from "./visitCatalog";
+import { withPd } from "./pd";
+import { istDateKey } from "../utils/date";
 import { notifyCheckoutBill, type CheckoutBill } from "../whatsapp/checkout";
+import { priceVisit, money } from "./visitPricing";
+import type { CheckoutInput } from "../validators/workspace.validator";
+import { enqueueEvent } from "../whatsapp/events";
 import { enqueueEventSafely, orderStatusEvent } from "../whatsapp/events";
 import { captureCounterConsent } from "../whatsapp/counterConsent";
 import type { JwtPayload } from "../types";
-import { prisma } from "../db/prisma";
+import { prisma, type Prisma } from "../db/prisma";
 import { requireBranchId } from "../utils/scope";
 import { AppError } from "../middleware/errorHandler";
 import { normalizeSplits, recordPayments } from "./paymentSplits";
@@ -14,56 +21,17 @@ import {
   type StockItemRef,
 } from "./inventory.service";
 
-interface TransactionInput {
-  whatsappOptInMobile?: string;
-  customerId?: string;
-  customer?: {
-    id?: string;
-    name?: string;
-    mobile?: string;
-    email?: string;
-    age?: number;
-    gender?: string;
-    address?: string;
-    city?: string;
-  };
-  visit?: {
-    visitDate?: string;
-    visitType?: string;
-    doctorName?: string;
-    shop?: string;
-    remarks?: string;
-  };
-  prescription?: Record<string, unknown>;
-  order?: Record<string, unknown>;
-  bill?: {
-    items?: unknown[];
-    subtotal?: number;
-    discount?: number;
-    totalAmount?: number;
-    ayushmanApplied?: boolean;
-    ayushmanDiscount?: number;
-  };
-  payment?: {
-    amount?: number;
-    mode?: string;
-    paymentMode?: string;
-    notes?: string;
-    splits?: Array<{ mode: string; amount: number }>;
-  };
-  delivery?: {
-    address?: string;
-    expectedDeliveryDate?: string;
-  };
-  stockItems?: StockItemRef[];
-}
-
 export async function executeTransaction(
-  body: TransactionInput,
+  body: CheckoutInput,
   _branchId?: string,
   actor?: JwtPayload
 ): Promise<Record<string, unknown>> {
   const result: Record<string, unknown> = {};
+  if (body.visit?.visitType === "direct_sell" && !body.bill?.items?.length)
+    throw new AppError(400, "Add an item before saving a sale");
+  if (body.delivery && !body.order) throw new AppError(400, "Delivery requires an order");
+  if (body.visit?.visitType === "contact_lens" && !body.order)
+    throw new AppError(400, "Contact lens details are required");
 
   const stockRef: OrderStockRef | undefined = body.order
     ? (body.order as OrderStockRef)
@@ -71,7 +39,8 @@ export async function executeTransaction(
       ? { stockItems: body.stockItems }
       : undefined;
 
-  await prisma.$transaction(async (tx) => {
+  const saveCheckout = async (tx: Prisma.TransactionClient) => {
+    let sold: StockItemRef[] = [];
     if (stockRef) {
       await assertStockAvailable(stockRef, tx);
     }
@@ -83,9 +52,9 @@ export async function executeTransaction(
       });
     }
     if (body.customerId && !customer) throw new AppError(404, "Customer not found in this branch");
-    if (!customer && body.customer?.id) {
+    if (!customer && body.customer?._id) {
       customer = await tx.customer.findUnique({
-        where: { id: body.customer.id, branchId: requireBranchId() },
+        where: { id: body.customer._id, branchId: requireBranchId() },
       });
     }
     if (!customer && body.customer?.mobile) {
@@ -154,7 +123,7 @@ export async function executeTransaction(
             customerId: customer.id,
             visitId: visit.id,
             branchId: requireBranchId(),
-            ...body.prescription,
+            ...withPd(body.prescription),
           },
         });
         result.prescription = prescription;
@@ -162,66 +131,86 @@ export async function executeTransaction(
     }
 
     if (body.order) {
-      const { stockItems: orderStockItems, ...orderData } = body.order as Record<string, any>;
-      // Normalize date-only strings (e.g. "2026-09-20") to full ISO-8601 DateTime
-      // before passing to Prisma; otherwise order.create rejects with
-      // "Invalid value for argument `deliveryDate`".
-      for (const field of ["deliveryDate", "actualDeliveryDate", "labExpectedDate"]) {
-        const val = orderData[field];
-        if (val) orderData[field] = new Date(val);
-      }
+      const { stockItems: _stockItems, ...orderData } = body.order;
+      const lenses = orderData.lensDetails ?? [];
+      if (
+        body.visit?.visitType === "contact_lens" &&
+        (!lenses.length || lenses.some((l) => !l.expiry || l.expiry < istDateKey(new Date())))
+      )
+        throw new AppError(400, "Check the contact lens expiry date");
       const order = await tx.order.create({
         data: {
           ...orderData,
+          deliveryDate: orderData.deliveryDate ? new Date(orderData.deliveryDate) : undefined,
+          lensDetails: lenses,
           customerId: customer.id,
           visitId: (result.visit as any)?.id,
           branchId: requireBranchId(),
-          stockItems: {
-            create: (Array.isArray(orderStockItems) ? orderStockItems : []).map((it: any) => ({
-              sku: it.sku || "",
-              quantity: it.quantity || 0,
-            })),
-          },
         },
       });
       const applied = await decrementStockForOrder(body.order as OrderStockRef, tx);
-      // When the caller did not send explicit stock lines, persist what was
-      // actually deducted so a later cancel/delete restores the correct set.
-      if (!Array.isArray(orderStockItems) || orderStockItems.length === 0) {
-        if (applied.length > 0) {
-          await tx.orderStockItem.createMany({
-            data: applied.map((ref) => ({
-              orderId: order.id,
-              sku: ref.sku,
-              quantity: ref.quantity,
-            })),
-          });
-        }
+      if (applied.length)
+        await tx.orderStockItem.createMany({
+          data: applied.map((ref) => ({ ...ref, orderId: order.id })),
+        });
+      if (body.visit?.visitType === "contact_lens") {
+        const dates = new Set(lenses.map((l) => l.expiry).filter((s): s is string => !!s));
+        for (const date of dates)
+          await enqueueEvent(
+            {
+              branchId: order.branchId,
+              customerId: order.customerId,
+              entityType: "order",
+              entityId: order.id,
+              eventType: "ORDER_LENS_EXPIRY",
+              eventVersion: date,
+              availableAt: new Date(date + "T10:00:00+05:30"),
+              payload: { expiry: date },
+            },
+            tx
+          );
       }
       result.order = order;
     } else if (stockRef) {
-      await decrementStockForOrder(stockRef, tx);
+      sold = await decrementStockForOrder(stockRef, tx);
     }
 
     if (body.bill) {
-      const items = (body.bill.items || []).map((it: any) => ({
+      const items = (body.bill.items || []).map((it) => ({
         description: it.description || "",
-        quantity: it.quantity || 1,
-        unitPrice: it.unitPrice || 0,
+        quantity: it.quantity ?? 1,
+        unitPrice: it.unitPrice ?? 0,
+        offer: it.offer,
       }));
-      const subtotal = items.reduce((sum, it) => sum + it.quantity * it.unitPrice, 0);
-      const discount = body.bill.discount || 0;
+
       const ayushmanApplied = Boolean(body.bill.ayushmanApplied);
+      if (ayushmanApplied && (!customer.isAyushman || !customer.abhaNumber))
+        throw new AppError(400, "Customer is not enrolled in Ayushman");
       const ayushmanDiscount = ayushmanApplied
-        ? Math.max(0, Number(body.bill.ayushmanDiscount) || 0)
+        ? money(
+            items
+              .filter((it) => /^(frame|lens|coating):/i.test(it.description))
+              .reduce((sum, it) => sum + it.unitPrice * it.quantity, 0) * 0.5
+          )
         : 0;
-      const totalAmount = Math.max(0, subtotal - discount);
+      if (ayushmanApplied && (!ayushmanDiscount || ayushmanDiscount !== body.bill.ayushmanDiscount))
+        throw new AppError(400, "Check the Ayushman discount before saving");
+      const priced = body.bill.overall
+        ? priceVisit(items, body.bill.overall, ayushmanDiscount)
+        : null;
+      const subtotal =
+        priced?.subtotal ?? items.reduce((sum, it) => sum + it.quantity * it.unitPrice, 0);
+      const discount = priced?.discount ?? body.bill.discount ?? 0;
+      if (priced && Math.abs(discount - (body.bill.discount ?? 0)) > 0.005)
+        throw new AppError(400, "Discount changed. Review your bill.");
+      if (discount < 0 || discount > subtotal) throw new AppError(400, "Invalid discount");
+      const totalAmount = money(subtotal - discount);
       const paymentInput = body.payment;
       const normalized = normalizeSplits(paymentInput);
       // Driven by the normalized total rather than `payment.amount`, so a client
       // that sends only `splits` still produces a self-consistent bill.
       const advancePaid = normalized.total;
-      const pendingAmount = Math.max(0, totalAmount - advancePaid);
+      const pendingAmount = money(Math.max(0, totalAmount - advancePaid));
 
       if (advancePaid > totalAmount) {
         throw new AppError(400, `Collected ₹${advancePaid} but the bill total is ₹${totalAmount}`);
@@ -231,6 +220,7 @@ export async function executeTransaction(
       const bill = await tx.bill.create({
         data: {
           billNumber,
+          ...(priced?.details.length ? { discountDetails: priced.details } : {}),
           orderId: (result.order as { id: string } | undefined)?.id,
           customerId: customer.id,
           visitId: (result.visit as any)?.id,
@@ -240,11 +230,11 @@ export async function executeTransaction(
               description: it.description,
               quantity: it.quantity,
               unitPrice: it.unitPrice,
-              total: it.quantity * it.unitPrice,
+              total: money(it.quantity * it.unitPrice),
             })),
           },
           stockItems: {
-            create: (Array.isArray(body.stockItems) ? body.stockItems : []).map((it: any) => ({
+            create: sold.map((it) => ({
               sku: it.sku || "",
               quantity: it.quantity || 0,
             })),
@@ -261,14 +251,18 @@ export async function executeTransaction(
       result.bill = bill;
 
       if (ayushmanApplied && ayushmanDiscount > 0) {
-        await tx.customer.update({
-          where: { id: customer.id },
-          data: {
+        const now = new Date(),
+          year = Number(istDateKey(now).slice(0, 4));
+        const used = await tx.customer.updateMany({
+          where: {
+            id: customer.id,
+            branchId: requireBranchId(),
             isAyushman: true,
-            ayushmanLastUsedAt: new Date(),
-            ayushmanUsedYear: new Date().getFullYear(),
+            OR: [{ ayushmanUsedYear: null }, { ayushmanUsedYear: { not: year } }],
           },
+          data: { ayushmanLastUsedAt: now, ayushmanUsedYear: year },
         });
+        if (!used.count) throw new AppError(400, "Ayushman discount already used this year");
       }
 
       if (totalAmount > 0) {
@@ -286,6 +280,9 @@ export async function executeTransaction(
           customerId: customer.id,
           billId: bill.id,
           rows: normalized.rows,
+          paymentDate: collectionInstant(
+            body.visit?.visitDate ? istDateKey(body.visit.visitDate) : undefined
+          ),
           notes: paymentInput?.notes || "Advance payment",
           branchId: requireBranchId(),
         });
@@ -310,7 +307,12 @@ export async function executeTransaction(
       });
       result.delivery = delivery;
     }
-  });
+    if (body.options?.length) await saveVisitOptions(tx, requireBranchId(), body.options);
+  };
+
+  // Stock, billing and payments share one commit. Remote round trips can take
+  // longer than Prisma's five-second default, even with no lock contention.
+  await prisma.$transaction(saveCheckout, { timeout: 20_000 });
 
   const order = result.order as
     { status: string; id: string; customerId: string; branchId: string } | undefined;

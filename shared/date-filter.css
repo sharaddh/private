@@ -1,0 +1,122 @@
+.date-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 6px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  color: var(--text-base);
+  font-size: 14px;
+  font-weight: 600;
+}
+.date-filter-trigger svg {
+  flex-shrink: 0;
+}
+.date-filter-trigger[aria-expanded="true"] {
+  border-color: var(--text-base);
+}
+.date-filter-trigger[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.date-filter-panel {
+  position: fixed;
+  z-index: 110;
+  overflow: auto;
+  overscroll-behavior: contain;
+  width: min(354px, calc(100vw - 16px));
+  padding: 12px 14px 14px;
+  color: var(--text-base);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-modal);
+  border: 1px solid var(--border-medium);
+  border-radius: 12px;
+  font-size: 14px;
+  outline: none;
+}
+.date-filter-panel :is(header, footer) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.date-filter-panel header {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.date-filter-panel button,
+.date-filter-panel input {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elevated);
+  color: var(--text-base);
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 8px;
+}
+.date-filter-panel :is(header, footer) button {
+  min-width: 40px;
+}
+.date-filter-panel button:hover {
+  background: var(--bg-hover);
+}
+.date-filter-panel button:is([aria-pressed="true"], [type="submit"]) {
+  background: var(--text-base);
+  color: var(--bg-surface);
+}
+.date-filter-panel button:disabled {
+  opacity: 0.45;
+}
+.date-filter-panel button[type="submit"] {
+  margin-left: auto;
+  min-width: 100px;
+}
+.date-filter-panel :is(button, input):focus-visible {
+  outline: 2px solid var(--text-base);
+  outline-offset: 2px;
+}
+.date-filter-presets,
+.date-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.date-filter-presets button:last-child:nth-child(odd) {
+  grid-column: 1/-1;
+}
+.date-filter-fields {
+  padding: 12px 0;
+  margin-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+.date-filter-fields label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  min-width: 0;
+}
+.date-filter-fields input {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  margin-top: 5px;
+  border: 1px solid var(--border-medium);
+  font-weight: 500;
+}
+.dark .date-filter-fields input {
+  color-scheme: dark;
+}
+.date-filter-panel [role="alert"] {
+  margin-bottom: 10px;
+  color: var(--text-base);
+}
+@media (max-width: 360px) {
+  .date-filter-fields {
+    grid-template-columns: 1fr;
+  }
+}

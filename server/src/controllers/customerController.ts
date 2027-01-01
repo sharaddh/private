@@ -11,6 +11,8 @@ export async function getAll(req: Request, res: Response) {
   const { phone, search, isAyushman, page, limit, cursor, startDate, endDate } = req.query;
   const data = await customerService.listCustomers({
     phone: phone as string,
+    hasBalance: req.query.hasBalance === "true",
+    noVisits: req.query.noVisits === "true",
     search: search as string,
     isAyushman: isAyushman === undefined ? undefined : isAyushman === "true",
     page: page as string,
@@ -46,7 +48,16 @@ export async function update(req: Request, res: Response) {
 
 export async function remove(req: Request, res: Response) {
   await customerService.deleteCustomer(req.params.id);
-  await invalidateEntities("customer");
+  await invalidateEntities(
+    "customer",
+    "visit",
+    "prescription",
+    "order",
+    "delivery",
+    "bill",
+    "payment",
+    "inventory"
+  );
   sendSuccess(res, null, "Customer deleted");
 }
 

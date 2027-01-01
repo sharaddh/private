@@ -151,13 +151,14 @@ export async function getRevenueReport(start?: string, end?: string) {
     payMatch.paymentDate = { ...dateFilter };
   }
 
-  const [billAgg, paymentAgg] = await Promise.all([
+  const [billAgg, methods] = await Promise.all([
     prisma.bill.aggregate({
       where: match,
       _sum: { totalAmount: true, pendingAmount: true, discount: true },
       _count: true,
     }),
-    prisma.payment.aggregate({
+    prisma.payment.groupBy({
+      by: ["paymentMode"],
       where: payMatch,
       _sum: { amount: true },
       _count: true,
@@ -166,10 +167,15 @@ export async function getRevenueReport(start?: string, end?: string) {
 
   return {
     totalRevenue: billAgg._sum.totalAmount || 0,
-    totalCollection: paymentAgg._sum.amount ?? 0,
+    totalCollection: methods.reduce((sum, m) => sum + (m._sum.amount ?? 0), 0),
+    methods: methods.map((m) => ({
+      mode: m.paymentMode,
+      amount: m._sum.amount ?? 0,
+      count: m._count,
+    })),
     outstanding: billAgg._sum.pendingAmount ?? 0,
     billCount: billAgg._count || 0,
-    paymentCount: paymentAgg._count || 0,
+    paymentCount: methods.reduce((sum, m) => sum + m._count, 0),
     totalDiscount: billAgg._sum.discount || 0,
   };
 }
@@ -340,18 +346,25 @@ type PendingRow = {
   createdAt: string;
   totalAmount: number;
   pendingAmount: number;
-  customer: { name: string };
+  customerId: string;
+  customer: { name: string; mobile: string | null };
 };
 
 // Each grid is a single statement so rows and totals see the same snapshot,
 // including an empty last page. Limit the relation join to the visible bills.
 export async function getReportRows(
   kind: "customers" | "pending",
-  options: { page: number; limit: number; startDate?: string; endDate?: string }
+  options: { page: number; limit: number; startDate?: string; endDate?: string; search?: string }
 ) {
   const branchId = requireBranchId();
   const { page, limit, startDate, endDate } = options;
   const offset = (page - 1) * limit;
+  const query = options.search?.trim().toLowerCase();
+  const phone =
+    query && /^[+0-9 ()-]+$/.test(query)
+      ? query.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "")
+      : "";
+  const customers = Prisma.sql`"branchId"=${branchId} ${query ? Prisma.sql`AND (strpos(lower(name),${query})>0 OR strpos(mobile,${phone || query})>0)` : Prisma.empty}`;
   if (kind === "customers") {
     const columns = Prisma.sql`_id AS id,name,mobile,"totalVisits","totalSpent","pendingAmount"`;
     const [report] = await prisma.$queryRaw<
@@ -367,26 +380,27 @@ export async function getReportRows(
  COUNT(*) FILTER(WHERE "totalVisits"=1)::int AS "firstVisit",
  COUNT(*) FILTER(WHERE "totalVisits">1)::int AS "returning",
  COALESCE((SELECT json_agg(p) FROM (
- SELECT ${columns} FROM customers WHERE "branchId"=${branchId}
+ SELECT ${columns} FROM customers WHERE ${customers}
  ORDER BY created_at DESC,_id DESC LIMIT ${limit} OFFSET ${offset}) p),'[]') AS rows,
  COALESCE((SELECT json_agg(t) FROM (
- SELECT ${columns} FROM customers WHERE "branchId"=${branchId}
+ SELECT ${columns} FROM customers WHERE ${customers}
  ORDER BY "totalSpent" DESC,_id ASC LIMIT 10) t),'[]') AS "topCustomers"
- FROM customers WHERE "branchId"=${branchId}
+ FROM customers WHERE ${customers}
  `);
     return report;
   }
   const where = Prisma.sql`"branchId"=${branchId} AND status='Active' AND "pendingAmount">0
+ ${query ? Prisma.sql`AND (strpos(lower("billNumber"),${query})>0 OR "customerId" IN (SELECT _id FROM customers WHERE ${customers}))` : Prisma.empty}
  ${startDate ? Prisma.sql`AND created_at >= ${utcTimestamp(istStartOfDay(startDate))}` : Prisma.empty}
  ${endDate ? Prisma.sql`AND created_at <= ${utcTimestamp(istEndOfDay(endDate))}` : Prisma.empty}`;
   const [report] = await prisma.$queryRaw<
     { rows: PendingRow[]; total: number; amount: number; overdue: number }[]
   >(Prisma.sql`
  SELECT COUNT(*)::int AS total, COALESCE(SUM("pendingAmount"),0) AS amount,
- COALESCE(SUM("pendingAmount") FILTER(WHERE created_at<=${utcTimestamp(new Date(Date.now() - 31 * 86400000))}),0) AS overdue,
- COALESCE((SELECT json_agg(json_build_object('id',b._id,'billNumber',b."billNumber",
+ COALESCE(SUM("pendingAmount") FILTER(WHERE created_at<${utcTimestamp(new Date(istStartOfToday().getTime() - 30 * 86400000))}),0) AS overdue,
+ COALESCE((SELECT json_agg(json_build_object('id',b._id,'billNumber',b."billNumber",'customerId',b."customerId",
  'createdAt',to_char(b.created_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'totalAmount',b."totalAmount",
- 'pendingAmount',b."pendingAmount",'customer',json_build_object('name',c.name))
+ 'pendingAmount',b."pendingAmount",'customer',json_build_object('name',c.name,'mobile',c.mobile))
  ORDER BY b.created_at DESC,b._id DESC)
  FROM (SELECT _id,"billNumber","customerId",created_at,"totalAmount","pendingAmount"
  FROM bills WHERE ${where} ORDER BY created_at DESC,_id DESC LIMIT ${limit} OFFSET ${offset}) b

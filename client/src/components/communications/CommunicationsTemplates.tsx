@@ -51,7 +51,9 @@ function toForm(template: WhatsAppTemplateMapping): TemplateForm {
     languageCode: template.languageCode,
     category: template.category,
     localStatus: template.localStatus,
-    headerType: template.eventKey === 'INVOICE_GENERATED' ? 'document' : 'none',
+    headerType: ['INVOICE_GENERATED', 'PRESCRIPTION_DOCUMENT'].includes(template.eventKey)
+      ? 'document'
+      : 'none',
     notes: template.notes || '',
     parameters: raw.map((row) => ({ key: row.key, source: row.source })),
   };
@@ -296,7 +298,9 @@ export default function CommunicationsTemplates() {
                     <div className="max-w-lg my-3 rounded-lg border border-th-border p-3 space-y-2 bg-th-elevated">
                       <strong>
                         {template.proposal.header === 'DOCUMENT'
-                          ? 'Invoice PDF'
+                          ? template.eventKey === 'PRESCRIPTION_DOCUMENT'
+                            ? 'Prescription PDF'
+                            : 'Invoice PDF'
                           : template.proposal.header}
                       </strong>
                       <p>
@@ -408,7 +412,7 @@ export default function CommunicationsTemplates() {
                 <span className="mb-1 block text-th-secondary">Header type</span>
                 <div className="input-field">
                   {form.headerType === 'document'
-                    ? 'Invoice document'
+                    ? 'PDF document'
                     : 'No media (fixed text allowed)'}
                 </div>
               </label>

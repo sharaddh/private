@@ -4,6 +4,8 @@ import { LOG_LEVEL, isProduction } from "../config";
 const base = pino({
   level: LOG_LEVEL,
   base: { service: "kmj-erp-server" },
+  // pino-http includes access tokens and cookies in its default serializers.
+  redact: { paths: ["req.headers", "res.headers"], remove: true },
   timestamp: pino.stdTimeFunctions.isoTime,
   formatters: {
     level: (label) => ({ level: label }),

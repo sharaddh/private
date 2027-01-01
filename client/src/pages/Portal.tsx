@@ -1,6 +1,8 @@
+import RxTable from '../components/RxTable';
 import { PortalHome, Help } from '../components/PortalHome';
 import { useEffect, useState } from 'react';
 import {
+  ChevronDown,
   House,
   Settings,
   MessageSquareText,
@@ -12,9 +14,28 @@ import {
   RefreshCw,
   Check,
 } from 'lucide-react';
-import PortalScene from '../components/PortalScene';
+import PortalContact from '../components/PortalContact';
+import logo from '../assets/kmj-optical.svg';
 import { ArrowRight, Package, ScanEye, ReceiptText } from 'lucide-react';
+import {
+  getCountries,
+  getCountryCallingCode,
+  parsePhoneNumberFromString,
+  type CountryCode,
+} from 'libphonenumber-js/min';
 import './portal.css';
+
+const names =
+  typeof Intl.DisplayNames === 'function'
+    ? new Intl.DisplayNames(['en'], { type: 'region' })
+    : null;
+const countries = getCountries()
+  .map((iso) => ({
+    iso,
+    name: names?.of(iso) ?? iso,
+    code: getCountryCallingCode(iso),
+  }))
+  .sort((a, b) => a.name.localeCompare(b.name, 'en'));
 
 type EyeValues = Record<string, string | number | null>;
 export type Data = {
@@ -126,7 +147,10 @@ type Choices = { selection: string; profiles: { id: string; name: string; branch
 export default function Portal() {
   const [session, setSession] = useState<Session | null>(null);
   const [data, setData] = useState<Data | null>(null);
+  const [country, setCountry] = useState<CountryCode>('IN');
   const [mobile, setMobile] = useState('');
+  const prefix = '+' + getCountryCallingCode(country);
+  const placeholder = country === 'IN' ? '10-digit mobile number' : 'Mobile number';
   const [challenge, setChallenge] = useState('');
   const [choices, setChoices] = useState<Choices | null>(null);
   const [wait, setWait] = useState(0);
@@ -207,8 +231,36 @@ export default function Portal() {
     setSaved(false);
     document.querySelector('.kmj-portal')?.scrollTo(0, 0);
   }
+  function updateMobile(value: string) {
+    setError('');
+    const clean = value
+      .trim()
+      .replace(/[ ()-]/g, '')
+      .replace(/^00/, '+');
+    if (clean.startsWith('+')) {
+      const phone = parsePhoneNumberFromString(clean, { extract: false });
+      if (phone?.country && phone.isValid()) {
+        setCountry(phone.country);
+        setMobile(phone.nationalNumber);
+      } else {
+        setMobile('');
+        setError('Select the country code, then enter your mobile number.');
+      }
+      return;
+    }
+    const digits = clean.replace(/\D/g, '');
+    setMobile(country === 'IN' ? digits.replace(/^(91|0)(?=\d{10}$)/, '') : digits);
+  }
+
   async function sendCode() {
-    const response = await call<{ challenge: string }>('otp/request', 'POST', '', { mobile });
+    const phone = parsePhoneNumberFromString(mobile, country);
+    if (!phone?.isValid() || '+' + phone.countryCallingCode !== prefix) {
+      throw new Error('Enter a valid mobile number for ' + prefix + '.');
+    }
+    const response = await call<{ challenge: string }>('otp/request', 'POST', '', {
+      mobile: phone.number,
+    });
+    setMobile(phone.nationalNumber);
     setChallenge(response.challenge);
     setWait(60);
     setEnded(false);
@@ -243,13 +295,7 @@ export default function Portal() {
       <main>
         {!session ? (
           <div className="entry">
-            <div className="poster">
-              <PortalScene />
-              <h1>
-                See it all <em>clearly.</em>
-              </h1>
-              <p>Orders, prescriptions and purchases in one place.</p>
-            </div>
+            <img className="portal-brand" src={logo} alt="KMJ Optical" width="560" height="266" />
             <form
               className="signin"
               onSubmit={(e) => {
@@ -266,11 +312,15 @@ export default function Portal() {
                 });
               }}
             >
-              <h2>{choices ? 'Choose a profile' : challenge ? 'Verify your number' : 'Sign in'}</h2>
+              <h2>
+                {choices ? 'Choose a profile' : challenge ? 'Verify your number' : 'Welcome back'}
+              </h2>
               {ended && <p role="status">Signed out. You can sign in again here.</p>}
               {choices ? (
                 <>
-                  <p>Choose a profile linked to {mobile} within two minutes.</p>
+                  <p>
+                    Choose a profile linked to {prefix} {mobile} within two minutes.
+                  </p>
                   {choices.profiles.map((profile) => (
                     <button
                       className="profile-choice"
@@ -292,8 +342,8 @@ export default function Portal() {
                   {challenge ? (
                     <>
                       <p role="status">
-                        Enter the six-digit WhatsApp code sent to {mobile}. It expires in five
-                        minutes.
+                        Enter the six-digit WhatsApp code sent to {prefix} {mobile}. It expires in
+                        five minutes.
                       </p>
                       <label>
                         WhatsApp code
@@ -311,30 +361,47 @@ export default function Portal() {
                     </>
                   ) : (
                     <>
-                      <label>
-                        Registered mobile number
+                      <p>Sign in with a WhatsApp OTP</p>
+                      <div className="phone-field">
+                        <div className="dial-code">
+                          <span aria-hidden="true">{prefix}</span>
+                          <ChevronDown size={15} aria-hidden="true" />
+                          <select
+                            aria-label="Country code"
+                            autoComplete="country"
+                            value={country}
+                            disabled={busy}
+                            onChange={(e) => {
+                              setCountry(e.target.value as CountryCode);
+                              setError('');
+                            }}
+                          >
+                            {countries.map(({ iso, name, code }) => (
+                              <option key={iso} value={iso}>
+                                {name} (+{code})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                         <input
                           key="mobile"
                           type="tel"
                           name="mobile"
                           value={mobile}
-                          onChange={(e) => setMobile(e.target.value)}
+                          aria-label={placeholder}
+                          inputMode="numeric"
+                          autoComplete="tel-national"
+                          pattern={country === 'IN' ? '[0-9]{10}' : '[0-9]+'}
                           required
-                          autoComplete="tel"
-                          minLength={8}
-                          maxLength={24}
-                          placeholder="10 digits or include country code"
+                          onChange={(e) => updateMobile(e.target.value)}
+                          placeholder={placeholder}
                           readOnly={busy}
                         />
-                      </label>
-                      <p>
-                        Request one sign-in code on WhatsApp. You’ll stay signed in for three
-                        months. Sign out on shared devices.
-                      </p>
+                      </div>
                     </>
                   )}
                   <button disabled={busy} className="solid">
-                    {busy ? 'Please wait…' : challenge ? 'Verify code' : 'Send WhatsApp code'}
+                    {busy ? 'Please wait…' : challenge ? 'Verify code' : 'Send OTP'}
                     <ArrowRight size={19} />
                   </button>
                   {challenge && (
@@ -363,6 +430,7 @@ export default function Portal() {
                   {choices ? 'Start again' : 'Change number'}
                 </button>
               )}
+              {!challenge && <PortalContact />}
             </form>
           </div>
         ) : (
@@ -458,55 +526,7 @@ export default function Portal() {
                             {i === 0 ? 'Latest · ' : ''}
                             {date(rx.createdAt)}
                           </small>
-                          {Object.entries({
-                            single: '',
-                            dv: 'Distance (DV)',
-                            nv: 'Near (NV)',
-                            pc: 'PC',
-                          }).map(([kind, label]) => {
-                            const eyes = [rx.rightEye[kind], rx.leftEye[kind]];
-                            if (!eyes.some(Boolean)) return null;
-                            const columns = eyes.some((v) => v?.add != null)
-                              ? ['sph', 'cyl', 'axis', 'add', 'va']
-                              : ['sph', 'cyl', 'axis', 'va'];
-                            return (
-                              <table key={kind}>
-                                {label && (
-                                  <caption className="text-left font-semibold">{label}</caption>
-                                )}
-                                <thead>
-                                  <tr>
-                                    <th>Eye</th>
-                                    {columns.map((c) => (
-                                      <th key={c}>{c.toUpperCase()}</th>
-                                    ))}
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {eyes.map((eye, j) => (
-                                    <tr key={j}>
-                                      <th>{j ? 'Left' : 'Right'}</th>
-                                      {columns.map((k) => {
-                                        const v = eye?.[k];
-                                        const power =
-                                          typeof v === 'number' &&
-                                          ['sph', 'cyl', 'add'].includes(k);
-                                        return (
-                                          <td key={k}>
-                                            {v == null
-                                              ? '—'
-                                              : power
-                                                ? (v > 0 ? '+' : '') + v.toFixed(2)
-                                                : String(v)}
-                                          </td>
-                                        );
-                                      })}
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            );
-                          })}
+                          <RxTable rx={rx} />
                           {rx.pd && <p>PD {rx.pd}</p>}
                         </article>
                       ))}

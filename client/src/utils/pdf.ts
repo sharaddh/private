@@ -745,9 +745,8 @@ export function generateThermalReceipt(
 // ---------------------------------------------------------------------------
 
 interface PdfRxEye {
-  dv?: { sph?: number; cyl?: number; axis?: number; va?: string };
-  nv?: { sph?: number; cyl?: number; axis?: number; va?: string };
-  pc?: { sph?: number; cyl?: number; axis?: number; va?: string };
+  dv?: { sph?: number; cyl?: number; axis?: number; va?: string; add?: number };
+  nv?: { sph?: number; cyl?: number; axis?: number; va?: string; add?: number };
 }
 
 interface PdfPrescription {
@@ -760,7 +759,7 @@ interface PdfPrescription {
 
 function fmtRxVal(v?: number): string {
   if (v == null) return '—';
-  return v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2);
+  return Number(v) > 0 ? `+${Number(v).toFixed(2)}` : Number(v).toFixed(2);
 }
 
 function drawRxRow(
@@ -779,15 +778,16 @@ function drawRxRow(
   doc.setFontSize(8);
   setText(doc, dark);
 
-  if (!data || (data.sph == null && data.cyl == null && data.axis == null)) {
+  if (!data || (data.sph == null && data.cyl == null && data.axis == null && !data.va)) {
     doc.setFont('helvetica', 'italic');
     setText(doc, gray);
-    doc.text('Plain', x + 14, y);
+    doc.text('—', x + 14, y);
     return y + 5.5;
   }
 
   const parts: string[] = [];
-  if (data.sph != null) parts.push(`SPH ${fmtRxVal(data.sph)}`);
+  if (data.sph != null)
+    parts.push(label === 'ADD' ? fmtRxVal(data.sph) : `SPH ${fmtRxVal(data.sph)}`);
   if (data.cyl != null) parts.push(`CYL ${fmtRxVal(data.cyl)}`);
   if (data.axis != null) parts.push(`AXIS ${data.axis}`);
   if (data.va) parts.push(`VA ${data.va}`);
@@ -813,7 +813,7 @@ function drawRxEyeSection(
 
   y = drawRxRow(doc, 'DV', eye?.dv, x + 2, y);
   y = drawRxRow(doc, 'NV', eye?.nv, x + 2, y);
-  y = drawRxRow(doc, 'PC', eye?.pc, x + 2, y);
+  y = drawRxRow(doc, 'ADD', { sph: eye?.dv?.add ?? eye?.nv?.add }, x + 2, y);
   return y;
 }
 

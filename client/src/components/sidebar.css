@@ -1,0 +1,188 @@
+.kmj-side {
+  height: 100%;
+  width: 224px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  color: var(--text-base);
+  border-right: 1px solid var(--border-subtle);
+  transition: width 0.18s ease-out;
+  overflow: hidden;
+}
+.kmj-side[data-compact='true'] {
+  width: 66px;
+}
+.kmj-side :is(a, button),
+.kmj-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.kmj-side :is(a, button) {
+  min-height: 39px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 0 12px;
+  border-radius: 8px;
+  transition:
+    background 0.14s,
+    color 0.14s;
+}
+.kmj-side :is(a, button):hover {
+  background: var(--bg-hover);
+  color: var(--text-base);
+}
+.kmj-side :is(a, button):focus-visible {
+  outline: 2px solid var(--text-base);
+  outline-offset: -2px;
+}
+.kmj-side a[aria-current='page'] {
+  background: var(--text-base);
+  color: var(--bg-surface);
+  font-weight: 600;
+}
+.kmj-side .kmj-new-visit {
+  min-height: 44px;
+  font-weight: 650;
+  margin-bottom: 5px;
+  background: color-mix(in srgb, #628cf0 12%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, #628cf0 32%, var(--border-subtle));
+  color: var(--text-base);
+}
+.kmj-side .kmj-new-visit:not([aria-current]) svg {
+  color: color-mix(in srgb, #628cf0 65%, var(--text-base));
+}
+.kmj-side .kmj-new-visit:hover {
+  border-color: var(--text-base);
+}
+.kmj-brand {
+  height: 64px;
+  padding: 0 10px 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  gap: 9px;
+}
+.kmj-brand img {
+  width: 34px;
+  height: 34px;
+  background: #17171a;
+  border-radius: 8px;
+  padding: 2px;
+}
+.kmj-brand strong {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  flex: 1;
+}
+.kmj-brand button {
+  padding: 0;
+  justify-content: center;
+  width: 36px;
+}
+.kmj-side nav {
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-medium) transparent;
+  padding: 12px 10px;
+}
+.kmj-side-group,
+.kmj-side-footer {
+  display: grid;
+  gap: 2px;
+}
+.kmj-side-group h3 {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  padding: 14px 12px 5px;
+}
+.kmj-side-footer {
+  padding: 8px 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+.kmj-side[data-compact='true'] :is(.kmj-brand, a, button) {
+  padding: 0;
+  justify-content: center;
+}
+.kmj-side[data-compact='true'] .kmj-side-group + .kmj-side-group {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 6px;
+  margin-top: 6px;
+}
+.kmj-mobile-menu {
+  position: fixed;
+  inset: 0 auto 0 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  max-height: 100%;
+  height: 100dvh;
+  max-width: 100%;
+  background: var(--bg-surface);
+}
+.kmj-mobile-menu::backdrop {
+  background: rgb(0 0 0/0.48);
+}
+.kmj-mobile-menu .kmj-side {
+  width: min(284px, 88vw);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.kmj-mobile-menu .kmj-side :is(button, a) {
+  min-height: 44px;
+  font-size: 15px;
+}
+.kmj-quick[aria-current='page'] .nav-link-icon {
+  width: 34px;
+  background: var(--text-base);
+  color: var(--bg-surface);
+  border-radius: 6px;
+}
+.kmj-quick .nav-link-label {
+  font-size: 11px;
+}
+@media (min-width: 1024px) and (max-height: 840px) {
+  .kmj-side nav {
+    padding-block: 8px;
+  }
+  .kmj-side :is(a, button) {
+    min-height: 35px;
+  }
+  .kmj-side-group h3 {
+    padding-block: 8px 2px;
+  }
+  .kmj-side .kmj-new-visit {
+    margin-bottom: 3px;
+    min-height: 40px;
+  }
+}
+@media (min-width: 1024px) and (max-height: 740px) {
+  .kmj-side-group h3 {
+    display: none;
+  }
+  .kmj-side-group + .kmj-side-group {
+    border-top: 1px solid var(--border-subtle);
+    padding-top: 6px;
+    margin-top: 6px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kmj-mobile-menu[open] {
+    animation: kmj-slide 0.18s ease-out;
+  }
+  @keyframes kmj-slide {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kmj-side,
+  .kmj-side :is(button, a) {
+    transition: none;
+  }
+}

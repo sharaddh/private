@@ -1,5 +1,5 @@
 import { PortalOffer } from '../components/PortalAdmin';
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { createPortal } from 'react-dom';
@@ -9,7 +9,6 @@ import { useAuth } from '../context/AuthContext';
 import { useTranslate } from '../context/TranslateContext';
 import { useToast } from '../context/ToastContext';
 import {
-  Save,
   Pencil,
   User,
   Shield,
@@ -27,18 +26,19 @@ import {
   Key,
   AtSign,
   UserPlus,
-  CheckCircle2,
-  AlertCircle,
+  Search,
+  RefreshCw,
   Loader2,
   ArrowRight,
   Glasses,
-  Eye,
   PanelsTopLeft,
   Crown,
   Layers,
   Grid3X3,
 } from 'lucide-react';
 import type { User as AppUser } from '../types';
+import { directoryRows, branchOwner } from './settings/directory';
+import './settings/settings.css';
 import SettingsHeader from './settings/SettingsHeader';
 import SectionNav from './settings/SectionNav';
 
@@ -46,7 +46,6 @@ import SectionCard from './settings/SectionCard';
 import { Input, Textarea, Select } from './settings/FormField';
 import AccountPanel from './settings/AccountPanel';
 import StringListEditor from './settings/StringListEditor';
-import { DEFAULT_FORM_CATALOG, readFormCatalog, type FormCatalog } from '../hooks/useFormCatalog';
 import {
   communicationsService,
   type WhatsAppStatusPayload,
@@ -71,30 +70,11 @@ interface Branch {
     ownerName: string;
     ownerPhone: string;
     ownerEmail: string;
-    frameColors?: string[];
-    lensFeatures?: string[];
-    lensIndexes?: string[];
-    lensCoatings?: string[];
-    accessoryNames?: string[];
   };
 }
 
-function sanitizeOptions(values: string[]) {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const raw of values) {
-    const value = raw.trim();
-    if (!value) continue;
-    const key = value.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(value);
-  }
-  return result;
-}
-
 export default function Settings() {
-  const { user } = useAuth();
+  const { user, currentBranchId } = useAuth();
   const { uiT } = useTranslate();
   if (!user)
     return (
@@ -103,7 +83,7 @@ export default function Settings() {
         {uiT('Loading settings…', 'सेटिंग्स लोड हो रही हैं…')}
       </div>
     );
-  return <SettingsContent />;
+  return <SettingsContent key={currentBranchId} />;
 }
 
 function SettingsContent() {
@@ -114,7 +94,7 @@ function SettingsContent() {
   const [waStatus, setWaStatus] = useState<WhatsAppStatusPayload | null>(null);
   const [waError, setWaError] = useState('');
   const [waLoading, setWaLoading] = useState(true);
-  const [users, setUsers] = useState<(AppUser & { id?: string })[]>([]);
+  const [users, setUsers] = useState<AppUser[]>([]);
   const [showAddStaff, setShowAddStaff] = useState(false);
   const [staffForm, setStaffForm] = useState({ username: '', password: '', name: '', mobile: '' });
   const [staffBranch, setStaffBranch] = useState('');
@@ -136,14 +116,12 @@ function SettingsContent() {
     ownerUsername: '',
     ownerPassword: '',
   });
-  const [branchLogoPreview, setBranchLogoPreview] = useState('');
+  const branchLogoPreview = branchForm.logo;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [branchSaving, setBranchSaving] = useState(false);
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
-  const [catalogForm, setCatalogForm] = useState<FormCatalog>(DEFAULT_FORM_CATALOG);
-  const [catalogSaving, setCatalogSaving] = useState(false);
   const visibleSections = [
     { id: 'account', label: uiT('Account', 'खाता'), icon: <User size={17} /> },
     { id: 'branches', label: uiT('Branches', 'शाखाएँ'), icon: <Building2 size={17} /> },
@@ -162,23 +140,31 @@ function SettingsContent() {
   const activeSection =
     visibleSections.find((s) => s.id === params.get('section'))?.id ?? 'account';
 
-  const getCurrentBranchStaff = useCallback(() => {
-    return users.filter(
-      (u: any) =>
-        u.role === 'staff' &&
-        (u.branches || []).some((b: any) => (b._id || b)?.toString() === currentBranch?._id)
-    );
-  }, [users, currentBranch]);
-
+  const [query, setQuery] = useState('');
+  const [directory, setDirectory] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const loadVersion = useRef(0);
   const needsUsers = !isStaff && ['branches', 'staff'].includes(activeSection);
-  useEffect(() => {
-    if (needsUsers) {
-      api.get<(AppUser & { id?: string })[]>('/api/auth/users').then((d) => {
-        if (d.success) setUsers(d.data || []);
-      });
+  const loadDirectory = useCallback(async () => {
+    const version = ++loadVersion.current;
+    setDirectory('loading');
+    try {
+      const [branches, team] = await Promise.all([
+        directoryRows<Branch>('/api/branches'),
+        directoryRows<AppUser>('/api/auth/users'),
+      ]);
+      if (version !== loadVersion.current) return;
+      setAllBranches(branches);
+      setUsers(team);
+      setDirectory('ready');
+    } catch {
+      if (version === loadVersion.current) setDirectory('failed');
     }
-  }, [needsUsers]);
-
+  }, []);
+  useEffect(() => {
+    if (!needsUsers) return;
+    const timer = setTimeout(() => void loadDirectory(), 0);
+    return () => clearTimeout(timer);
+  }, [needsUsers, loadDirectory]);
   const loadWhatsAppStatus = useCallback(async () => {
     try {
       const res = await communicationsService.getStatus();
@@ -198,52 +184,13 @@ function SettingsContent() {
   }, []);
 
   useEffect(() => {
-    if (activeSection === 'whatsapp' && !isStaff && currentBranch?._id) void loadWhatsAppStatus();
+    if (activeSection !== 'whatsapp' || isStaff || !currentBranch?._id) return;
+    const timer = setTimeout(() => {
+      setWaLoading(true);
+      void loadWhatsAppStatus();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [isStaff, activeSection, currentBranch?._id, loadWhatsAppStatus]);
-
-  const needsBranches =
-    !isStaff && ['branches', 'staff', 'frames', 'lenses', 'accessories'].includes(activeSection);
-  const reportError = toast.error;
-  const loadBranches = useCallback(async () => {
-    try {
-      const d = await api.get<Branch[]>('/api/branches');
-      if (!d.success) throw new Error(d.message);
-      const list = d.data || [];
-      setAllBranches(list);
-      const branch = list.find((item) => item._id === currentBranch?._id);
-      if (branch) setCatalogForm(readFormCatalog(branch.settings));
-    } catch {
-      reportError(uiT('Could not load branches', 'शाखाएँ लोड नहीं हुईं'));
-    }
-  }, [currentBranch?._id, reportError, uiT]);
-
-  useEffect(() => {
-    if (needsBranches && !allBranches.length) void loadBranches();
-  }, [needsBranches, loadBranches, allBranches.length]);
-
-  async function handleSaveCatalog() {
-    if (!currentBranch?._id) {
-      toast.error('Select a branch first');
-      return;
-    }
-    const settings = {
-      frameColors: sanitizeOptions(catalogForm.frameColors),
-      lensFeatures: sanitizeOptions(catalogForm.lensFeatures),
-      lensIndexes: sanitizeOptions(catalogForm.lensIndexes),
-      lensCoatings: sanitizeOptions(catalogForm.lensCoatings),
-      accessoryNames: sanitizeOptions(catalogForm.accessoryNames),
-    };
-    setCatalogSaving(true);
-    const res = await api.put(`/api/branches/${currentBranch._id}`, { settings });
-    setCatalogSaving(false);
-    if (res.success) {
-      setCatalogForm(settings);
-      toast.success('Form options saved');
-      loadBranches();
-    } else {
-      toast.error(res.message || 'Failed to save form options');
-    }
-  }
 
   useEffect(() => {
     if (showAddStaff || showAddBranch || showLogoutConfirm) {
@@ -257,31 +204,41 @@ function SettingsContent() {
     };
   }, [showAddStaff, showAddBranch, showLogoutConfirm]);
 
-  function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  const logoRead = useRef<FileReader | null>(null);
+  function readLogo(file?: File) {
     if (!file) return;
+    if (!file.type.startsWith('image/'))
+      return toast.error(uiT('Choose an image file', 'एक चित्र चुनें'));
+    logoRead.current?.abort();
     const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string;
-      setBranchLogoPreview(dataUrl);
-      setBranchForm((f) => ({ ...f, logo: dataUrl }));
-    };
+    logoRead.current = reader;
+    reader.onload = () => setBranchForm((f) => ({ ...f, logo: String(reader.result) }));
+    reader.onerror = () => toast.error(uiT('Could not read the logo', 'लोगो नहीं पढ़ सके'));
     reader.readAsDataURL(file);
   }
-
+  useEffect(() => {
+    if (!showAddStaff && !showAddBranch && !showLogoutConfirm) return;
+    function close(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || staffSaving || branchSaving) return;
+      setShowAddStaff(false);
+      setShowAddBranch(false);
+      setEditingBranch(null);
+      setShowLogoutConfirm(false);
+    }
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('keydown', close);
+      logoRead.current?.abort();
+    };
+  }, [showAddStaff, showAddBranch, showLogoutConfirm, staffSaving, branchSaving]);
+  function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    readLogo(e.target.files?.[0]);
+    e.target.value = '';
+  }
   function handleDrop(e: React.DragEvent) {
     e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string;
-      setBranchLogoPreview(dataUrl);
-      setBranchForm((f) => ({ ...f, logo: dataUrl }));
-    };
-    reader.readAsDataURL(file);
+    readLogo(e.dataTransfer.files?.[0]);
   }
-
   function handleLogout() {
     logout();
     toast.success('Logged out successfully');
@@ -298,9 +255,11 @@ function SettingsContent() {
       toast.error('Please select a branch for this staff member');
       return;
     }
+    if (staffSaving) return;
     setStaffSaving(true);
     const res = await api.post('/api/auth/register', {
       ...staffForm,
+      username: staffForm.username.trim(),
       role: 'staff',
       branchId: staffBranch,
     });
@@ -310,19 +269,27 @@ function SettingsContent() {
       setShowAddStaff(false);
       setStaffForm({ username: '', password: '', name: '', mobile: '' });
       setStaffBranch('');
-      const list = await api.get<(AppUser & { id?: string })[]>('/api/auth/users');
-      if (list.success) setUsers(list.data || []);
+      setQuery('');
+      void loadDirectory();
     } else {
       toast.error(res.message || 'Failed to create staff');
     }
   }
 
   async function handleDeleteUser(id: string) {
-    if (!confirm('Delete this user?')) return;
+    if (
+      !confirm(
+        uiT('Delete staff account', 'स्टाफ खाता हटाएँ') +
+          ' @' +
+          users.find((u) => u._id === id)?.username +
+          '?'
+      )
+    )
+      return;
     const res = await api.del(`/api/auth/users/${id}`);
     if (res.success) {
       toast.success('User deleted');
-      setUsers((prev) => prev.filter((u) => u.id !== id));
+      setUsers((prev) => prev.filter((u) => u._id !== id));
     } else {
       toast.error(res.message || 'Failed to delete user');
     }
@@ -338,10 +305,18 @@ function SettingsContent() {
       toast.error('Owner username and password are required');
       return;
     }
+    if (branchSaving) return;
+    if (logoRead.current?.readyState === FileReader.LOADING)
+      return toast.error(uiT('Wait for the logo to finish loading', 'लोगो लोड होने दें'));
     setBranchSaving(true);
-    const res = await api.post('/api/branches', branchForm);
+    const res = await api.post('/api/branches', {
+      ...branchForm,
+      name: branchForm.name.trim(),
+      ownerUsername: branchForm.ownerUsername.trim(),
+    });
     setBranchSaving(false);
     if (res.success) {
+      setQuery('');
       toast.success('Branch created');
       setShowAddBranch(false);
       setBranchForm({
@@ -358,22 +333,19 @@ function SettingsContent() {
         ownerUsername: '',
         ownerPassword: '',
       });
-      loadBranches();
+      void loadDirectory();
     } else {
       toast.error(res.message || 'Failed to create branch');
     }
   }
 
-  const initialOwnerUsername = useRef('');
+  const initialOwnerUsername = editingBranch
+    ? (branchOwner(users, editingBranch._id)?.username ?? '')
+    : '';
   function handleEditBranch(branch: Branch) {
     setEditingBranch(branch);
-    const ownerUser = users.find(
-      (u) =>
-        u.role === 'owner' &&
-        (u.primaryBranchId ?? (u.branches?.length === 1 ? u.branches[0]._id : undefined)) ===
-          branch._id
-    );
-    initialOwnerUsername.current = ownerUser?.username ?? '';
+    const ownerUser = branchOwner(users, branch._id);
+
     setBranchForm({
       name: branch.name,
       code: branch.code,
@@ -385,24 +357,26 @@ function SettingsContent() {
       ownerName: branch.settings?.ownerName || '',
       ownerPhone: branch.settings?.ownerPhone || '',
       ownerEmail: branch.settings?.ownerEmail || '',
-      ownerUsername: initialOwnerUsername.current,
+      ownerUsername: ownerUser?.username ?? '',
       ownerPassword: '',
     });
-    setBranchLogoPreview(branch.settings?.logo || '');
+
     setShowAddBranch(true);
   }
 
   async function handleUpdateBranch(e: React.FormEvent) {
     e.preventDefault();
     if (!editingBranch || !branchForm.name.trim()) return;
+    if (branchSaving) return;
+    if (logoRead.current?.readyState === FileReader.LOADING)
+      return toast.error(uiT('Wait for the logo to finish loading', 'लोगो लोड होने दें'));
     setBranchSaving(true);
     const res = await api.put<Branch>(`/api/branches/${editingBranch._id}`, {
       ...branchForm,
+      name: branchForm.name.trim(),
       ownerName: branchForm.ownerName.trim(),
       ownerUsername:
-        branchForm.ownerUsername === initialOwnerUsername.current
-          ? undefined
-          : branchForm.ownerUsername,
+        branchForm.ownerUsername === initialOwnerUsername ? undefined : branchForm.ownerUsername,
       ownerPassword: branchForm.ownerPassword || undefined,
     });
     setBranchSaving(false);
@@ -411,6 +385,10 @@ function SettingsContent() {
       if (user && saved) {
         setUser({
           ...user,
+          username:
+            branchOwner(users, saved._id)?._id === user._id
+              ? branchForm.ownerUsername.trim() || user.username
+              : user.username,
           branches: user.branches.map((branch) =>
             branch._id === saved._id
               ? { ...branch, name: saved.name, code: saved.code, settings: saved.settings }
@@ -435,33 +413,80 @@ function SettingsContent() {
         ownerUsername: '',
         ownerPassword: '',
       });
-      loadBranches();
-      api.get<(AppUser & { id?: string })[]>('/api/auth/users').then((d) => {
-        if (d.success) setUsers(d.data || []);
-      });
+      void loadDirectory();
     } else {
       toast.error(res.message || 'Failed to update branch');
     }
   }
 
   async function handleDeleteBranch(id: string) {
-    if (!confirm('Deactivate this branch?')) return;
+    if (
+      !confirm(
+        uiT('Deactivate branch', 'शाखा निष्क्रिय करें') +
+          ' ' +
+          allBranches.find((b) => b._id === id)?.name +
+          '?'
+      )
+    )
+      return;
     const res = await api.del(`/api/branches/${id}`);
     if (res.success) {
+      if (user?.branches.some((b) => b._id === id)) {
+        const remaining = user.branches.filter((b) => b._id !== id);
+        if (!remaining.length) {
+          handleLogout();
+          return;
+        }
+        setUser({ ...user, branches: remaining });
+        if (currentBranch?._id === id) setCurrentBranch(remaining[0]._id);
+      }
       toast.success('Branch deactivated');
-      loadBranches();
+      void loadDirectory();
     } else {
       toast.error(res.message || 'Failed to deactivate branch');
     }
   }
 
-  async function handleSwitchBranch(branchId: string) {
+  function handleSwitchBranch(branchId: string) {
+    if (
+      !user?.branches.some((b) => b._id === branchId && b.isActive) ||
+      branchId === currentBranch?._id
+    )
+      return;
     setCurrentBranch(branchId);
     toast.success('Branch switched');
-    window.location.reload();
   }
 
-  const branchStaff = useMemo(() => getCurrentBranchStaff(), [getCurrentBranchStaff]);
+  const matches = (...fields: (string | undefined)[]) =>
+    fields.join(' ').toLowerCase().includes(query.trim().toLowerCase());
+  const branchStaff = users.filter(
+    (u) =>
+      u.role === 'staff' &&
+      u.branches.some((b) => b._id === currentBranch?._id) &&
+      matches(u.name, u.mobile, u.username)
+  );
+  const branches = allBranches
+    .filter((b) => matches(b.name, b.code, b.settings?.ownerName, b.address, b.phone))
+    .sort((a, b) => Number(b._id === currentBranch?._id) - Number(a._id === currentBranch?._id));
+  const directorySearch = (
+    <div className="settings-search">
+      <Search size={16} />
+      <input
+        type="search"
+        value={query}
+        aria-label={uiT('Search settings list', 'सूची खोजें')}
+        placeholder={
+          activeSection === 'staff'
+            ? uiT('Name, phone or username', 'नाम, फोन या यूज़रनेम')
+            : uiT('Branch, owner, code or phone', 'शाखा, मालिक, कोड या फोन')
+        }
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <button aria-label={uiT('Refresh list', 'सूची रीफ़्रेश करें')} onClick={() => void loadDirectory()}>
+        <RefreshCw size={16} />
+      </button>
+    </div>
+  );
 
   const waNumberStatus = waStatus?.health?.status?.toUpperCase();
   const waWebhookReady = Boolean(
@@ -484,32 +509,30 @@ function SettingsContent() {
     ? uiT('Checking...', 'जाँच रहे हैं...')
     : waError
       ? uiT('Status unavailable', 'स्थिति उपलब्ध नहीं')
-      : waReady
-        ? uiT('Connected and working', 'कनेक्टेड और काम कर रहा है')
-        : !waStatus?.providerConfigured
-          ? uiT('Not configured', 'कॉन्फ़िगर नहीं है')
-          : !waNumberConnected
-            ? uiT('Number not connected', 'नंबर कनेक्ट नहीं है')
-            : !waStatus?.effectiveSendEnabled
-              ? uiT('Configured, sending paused', 'कॉन्फ़िगर है, भेजना रुका है')
-              : uiT('Needs attention', 'ध्यान देने की जरूरत है');
+      : waStatus?.provider === 'mock'
+        ? uiT('Test mode', 'टेस्ट मोड')
+        : waReady
+          ? uiT('Connected', 'कनेक्टेड और काम कर रहा है')
+          : !waStatus?.providerConfigured
+            ? uiT('Not configured', 'कॉन्फ़िगर नहीं है')
+            : !waNumberConnected
+              ? uiT('Number not connected', 'नंबर कनेक्ट नहीं है')
+              : !waStatus?.effectiveSendEnabled
+                ? uiT('Configured, sending paused', 'कॉन्फ़िगर है, भेजना रुका है')
+                : uiT('Needs attention', 'ध्यान देने की जरूरत है');
 
   return (
-    <div className={isStaff ? 'max-w-3xl mx-auto pb-6' : 'max-w-5xl mx-auto pb-6'}>
-      <SettingsHeader
-        title={visibleSections.find((s) => s.id === activeSection)!.label}
-        onSwitchBranch={handleSwitchBranch}
-      />
-      <div
-        className={
-          isStaff ? '' : 'grid lg:grid-cols-[220px_minmax(0,1fr)] items-start gap-4 lg:gap-6'
-        }
-      >
+    <div className={'kmj-settings pb-6 text-th-text ' + (isStaff ? 'max-w-3xl mx-auto' : '')}>
+      <SettingsHeader onSwitchBranch={handleSwitchBranch} />
+      <div className={isStaff ? '' : 'settings-layout'}>
         {!isStaff && (
           <SectionNav
             sections={visibleSections}
             activeSection={activeSection}
-            onSectionClick={(id) => setParams({ section: id })}
+            onSectionClick={(id) => {
+              setQuery('');
+              setParams({ section: id });
+            }}
           />
         )}
         <div key={activeSection} className="min-w-0 space-y-4 motion-safe:animate-fade-in">
@@ -525,128 +548,62 @@ function SettingsContent() {
                   'आपके Meta WhatsApp कनेक्शन की लाइव स्थिति'
                 )}
               >
-                <div className="space-y-5">
-                  <div
-                    className={`rounded-lg border p-5 ${
-                      waLoading
-                        ? 'bg-th-elevated border-th-border'
-                        : waReady
-                          ? 'bg-[#1ed760]/5 border-[#1ed760]/20'
-                          : 'bg-[#e74c3c]/5 border-[#e74c3c]/20'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full ${
-                            waLoading
-                              ? 'bg-th-muted'
-                              : waReady
-                                ? 'bg-[#1ed760] animate-pulse'
-                                : 'bg-[#e74c3c]'
-                          }`}
-                        />
-                        <span className="text-sm font-medium text-th-text">{waStatusLabel}</span>
-                      </div>
-                      {waStatus?.health?.displayPhoneNumber && (
-                        <span className="text-xs font-medium text-th-secondary">
-                          {waStatus.health.displayPhoneNumber}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div className="flex items-center gap-2 text-sm">
-                        {waStatus?.providerConfigured ? (
-                          <CheckCircle2 size={16} className="text-[#1ed760]" />
-                        ) : (
-                          <AlertCircle size={16} className="text-[#e74c3c]" />
-                        )}
-                        <span className="text-th-secondary">
-                          {uiT('Provider', 'प्रोवाइडर')}:{' '}
-                          <span className="text-th-text">{waProviderLabel}</span>
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 text-sm">
-                        {waNumberConnected ? (
-                          <CheckCircle2 size={16} className="text-[#1ed760]" />
-                        ) : (
-                          <AlertCircle size={16} className="text-[#e74c3c]" />
-                        )}
-                        <span className="text-th-secondary">
-                          {uiT('Number', 'नंबर')}:{' '}
-                          <span className="text-th-text">
-                            {waNumberStatus || uiT('Unknown', 'अज्ञात')}
-                          </span>
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 text-sm">
-                        {waWebhookReady ? (
-                          <CheckCircle2 size={16} className="text-[#1ed760]" />
-                        ) : (
-                          <AlertCircle size={16} className="text-[#e74c3c]" />
-                        )}
-                        <span className="text-th-secondary">
-                          {uiT('Webhook', 'वेबहुक')}:{' '}
-                          <span className="text-th-text">
-                            {waError
-                              ? uiT('Unknown', 'अज्ञात')
-                              : waWebhookReady
-                                ? uiT('Verified', 'सत्यापित')
-                                : uiT('Not ready', 'तैयार नहीं')}
-                          </span>
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 text-sm">
-                        {waStatus?.effectiveSendEnabled ? (
-                          <CheckCircle2 size={16} className="text-[#1ed760]" />
-                        ) : (
-                          <AlertCircle size={16} className="text-[#e74c3c]" />
-                        )}
-                        <span className="text-th-secondary">
-                          {uiT('Sending', 'भेजना')}:{' '}
-                          <span className="text-th-text">
-                            {waError
-                              ? uiT('Unknown', 'अज्ञात')
+                <div className="space-y-4 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong>{waStatusLabel}</strong>
+                    <span className="text-th-secondary">
+                      {waStatus?.health?.displayPhoneNumber || waProviderLabel}
+                    </span>
+                  </div>
+                  {waError ? (
+                    <p role="alert">{waError}</p>
+                  ) : (
+                    !waLoading && (
+                      <dl className="settings-facts">
+                        {[
+                          [
+                            uiT('Sender', 'प्रेषक'),
+                            waStatus?.health?.verifiedName || waProviderLabel,
+                          ],
+                          [
+                            uiT('Webhook setup', 'वेबहुक सेटअप'),
+                            waWebhookReady
+                              ? uiT('Configured', 'कॉन्फ़िगर है')
+                              : uiT('Not configured', 'सेटअप बाकी'),
+                          ],
+                          [
+                            uiT('Sending', 'भेजना'),
+                            waStatus?.provider === 'mock'
+                              ? uiT('Test only', 'केवल टेस्ट')
                               : waStatus?.effectiveSendEnabled
                                 ? uiT('Enabled', 'सक्रिय')
-                                : uiT('Paused', 'रुका हुआ')}
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-
-                    {!waLoading && waError && (
-                      <p className="mt-4 text-xs text-[#e74c3c]">
-                        {uiT('Could not load status', 'स्थिति लोड नहीं हो सकी')}: {waError}
-                      </p>
-                    )}
-
-                    {!waLoading &&
-                      !waError &&
-                      !waReady &&
-                      waStatus?.queue?.lastError?.lastError && (
-                        <p className="mt-4 text-xs text-[#e74c3c]">
-                          {waStatus.queue.lastError.lastError}
-                        </p>
-                      )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button className="btn btn-primary" onClick={() => navigate('/communications')}>
-                      {uiT('Open Communications', 'Communications खोलें')}
+                                : uiT('Paused', 'रुका हुआ'),
+                          ],
+                          [uiT('In queue', 'कतार में'), String(waStatus?.queue?.pending ?? '—')],
+                        ].map(([label, value]) => (
+                          <div key={label}>
+                            <dt>{label}</dt>
+                            <dd>{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )
+                  )}
+                  <div className="flex gap-2 flex-wrap">
+                    <button className="btn-primary" onClick={() => navigate('/communications')}>
+                      {uiT('Open WhatsApp', 'WhatsApp खोलें')}
                       <ArrowRight size={16} />
                     </button>
                     <button
-                      className="btn btn-ghost"
+                      className="btn-secondary"
+                      disabled={waLoading}
                       onClick={() => {
                         setWaLoading(true);
                         void loadWhatsAppStatus();
                       }}
-                      disabled={waLoading}
                     >
-                      <Loader2 size={16} className={waLoading ? 'animate-spin' : ''} />
-                      {uiT('Refresh status', 'स्थिति रीफ़्रेश करें')}
+                      <RefreshCw size={16} />
+                      {uiT('Refresh', 'रीफ़्रेश')}
                     </button>
                   </div>
                 </div>
@@ -655,13 +612,24 @@ function SettingsContent() {
           )}
 
           {/* ──────────────── BRANCHES ──────────────── */}
-          {activeSection === 'branches' && !isStaff && (
+          {needsUsers && directory !== 'ready' && (
+            <div className="p-4 rounded-lg bg-th-surface text-sm" role="status">
+              {directory === 'loading' ? (
+                uiT('Loading…', 'लोड हो रहा है…')
+              ) : (
+                <button className="btn-secondary" onClick={() => void loadDirectory()}>
+                  {uiT('Could not load records. Try again', 'रिकॉर्ड लोड नहीं हुए। फिर कोशिश करें')}
+                </button>
+              )}
+            </div>
+          )}
+          {activeSection === 'branches' && !isStaff && directory === 'ready' && (
             <div>
               <SectionCard
                 icon={<Globe size={16} />}
-                title={uiT('Branch Management', 'शाखा प्रबंधन')}
+                title={uiT('Branches', 'शाखा प्रबंधन')}
                 subtitle={uiT(
-                  'Manage all your business locations',
+                  'Manage branch details and owner logins',
                   'अपने सभी व्यापार स्थान प्रबंधित करें'
                 )}
               >
@@ -700,165 +668,101 @@ function SettingsContent() {
                     </motion.button>
                   </div>
 
-                  {allBranches.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-12 px-4 bg-th-elevated rounded-lg border border-dashed border-th-border text-center">
-                      <Building2 size={40} className="text-[#1ed760] mb-3" />
-                      <p className="text-base font-semibold text-th-text">
-                        {uiT('Get started with your first branch', 'अपनी पहली शाखा से शुरुआत करें')}
-                      </p>
-                      <p className="text-xs text-th-secondary mt-1 mb-6 max-w-sm">
-                        {uiT(
-                          'Add a branch to create its database and owner login, then start selling',
-                          'शाखा जोड़ें — इसका डेटाबेस और मालिक लॉगिन बनेगा, फिर बिक्री शुरू करें'
-                        )}
-                      </p>
-                      <motion.button
-                        onClick={() => {
-                          setEditingBranch(null);
-                          setBranchForm({
-                            name: '',
-                            code: '',
-                            dbName: '',
-                            address: '',
-                            phone: '',
-                            email: '',
-                            logo: '',
-                            ownerName: '',
-                            ownerPhone: '',
-                            ownerEmail: '',
-                            ownerUsername: '',
-                            ownerPassword: '',
-                          });
-                          setShowAddBranch(true);
-                        }}
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                        className="btn-primary"
-                      >
-                        <UserPlus size={15} />
-                        {uiT('Add your first branch', 'अपनी पहली शाखा जोड़ें')}
-                      </motion.button>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 gap-3">
-                      {allBranches.map((b) => (
-                        <motion.div
-                          key={b._id}
-                          initial={{ opacity: 0, y: 8 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          className="group flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-th-surface rounded-lg border border-th-border transition-all duration-200"
-                        >
-                          <div className="flex items-start gap-3 min-w-0">
-                            <div
-                              className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
-                                b.isActive
-                                  ? 'bg-[#1ed760]/10 text-[#1ed760]'
-                                  : 'bg-th-elevated text-th-muted'
-                              }`}
-                            >
-                              <Building2 size={18} />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <p className="text-sm font-semibold text-th-text">{b.name}</p>
-                                <span
-                                  className={`text-[14px] px-2 py-0.5 rounded-lg font-medium ${
-                                    b.isActive ? 'badge-green' : 'badge-gray'
-                                  }`}
-                                >
-                                  {b.isActive
-                                    ? uiT('Active', 'सक्रिय')
-                                    : uiT('Inactive', 'निष्क्रिय')}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1">
-                                <span className="text-xs text-th-secondary">{b.code}</span>
-                                <span className="text-xs text-th-secondary break-words">
-                                  ·{' '}
-                                  {b.settings?.ownerName?.trim()
-                                    ? uiT('Owner', 'मालिक') + ' · ' + b.settings.ownerName.trim()
-                                    : uiT('Owner name not set', 'मालिक का नाम दर्ज नहीं है')}
-                                </span>
-                                {b.phone && (
-                                  <span className="text-xs text-th-secondary">· {b.phone}</span>
-                                )}
-                                {b.address && (
-                                  <span className="text-xs text-th-secondary truncate max-w-[200px]">
-                                    · {b.address}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0 ">
-                            <button
-                              onClick={() => handleSwitchBranch(b._id)}
-                              className="p-3 rounded-lg text-th-secondary hover:text-[#1ed760] hover:bg-th-elevated hover:bg-[#1ed760]/10 transition-all"
-                              title="Switch to this branch"
-                            >
-                              <ArrowRight size={14} />
-                            </button>
-                            <button
-                              onClick={() => handleEditBranch(b)}
-                              className="p-3 rounded-lg text-th-secondary hover:text-blue-500 hover:bg-th-elevated hover:bg-[#1ed760]/10 transition-all"
-                              title="Edit branch"
-                            >
-                              <Pencil size={16} />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteBranch(b._id)}
-                              className="p-3 rounded-lg text-th-secondary hover:text-[#e74c3c] hover:bg-th-elevated hover:bg-[#e74c3c]/10 transition-all"
-                              title="Deactivate branch"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </motion.div>
-                      ))}
-                    </div>
+                  {directorySearch}
+                  {!branches.length && (
+                    <p className="text-th-secondary text-sm">
+                      {uiT('No matching branches', 'कोई शाखा नहीं मिली')}
+                    </p>
                   )}
+                  <div className="settings-records">
+                    {branches.map((b) => {
+                      const current = b._id === currentBranch?._id;
+                      const accessible = user?.branches.some((item) => item._id === b._id);
+                      return (
+                        <article key={b._id}>
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center flex-wrap gap-2">
+                              <strong>{b.name}</strong>
+                              <span className="text-xs text-th-secondary">{b.code}</span>
+                              {(current || !b.isActive) && (
+                                <span className="settings-badge">
+                                  {current ? uiT('Current', 'वर्तमान') : uiT('Inactive', 'निष्क्रिय')}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-th-secondary">
+                              {b.settings?.ownerName?.trim()
+                                ? uiT('Owner', 'मालिक') + ' · ' + b.settings.ownerName
+                                : uiT('Owner name not set', 'मालिक का नाम दर्ज नहीं है')}
+                            </p>
+                            {(b.phone || b.address) && (
+                              <p className="text-th-secondary text-[13px]">
+                                {[b.phone, b.address].filter(Boolean).join(' · ')}
+                              </p>
+                            )}
+                          </div>
+                          <div className="settings-actions">
+                            {b.isActive && accessible && !current && (
+                              <button onClick={() => handleSwitchBranch(b._id)}>
+                                <ArrowRight size={15} />
+                                {uiT('Switch', 'बदलें')}
+                              </button>
+                            )}
+                            <button title="Edit branch" onClick={() => handleEditBranch(b)}>
+                              <Pencil size={15} />
+                              {uiT('Edit', 'संपादित करें')}
+                            </button>
+                            {b.isActive && (
+                              <button
+                                title="Deactivate branch"
+                                aria-label={
+                                  uiT('Deactivate branch', 'शाखा निष्क्रिय करें') + ' ' + b.name
+                                }
+                                onClick={() => handleDeleteBranch(b._id)}
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
                 </div>
               </SectionCard>
             </div>
           )}
 
           {/* ──────────────── STAFF & SECURITY ──────────────── */}
-          {activeSection === 'staff' && !isStaff && (
+          {activeSection === 'staff' && !isStaff && directory === 'ready' && (
             <div>
               <SectionCard
                 icon={<Shield size={16} />}
                 title={uiT('Staff & Security', 'स्टाफ और सुरक्षा')}
                 subtitle={uiT(
-                  'Manage team members and access control',
+                  'Manage access for the selected branch',
                   'टीम के सदस्यों और पहुँच नियंत्रण का प्रबंधन करें'
                 )}
               >
                 <div className="space-y-5">
-                  <div className="flex items-center justify-between p-4 bg-th-elevated rounded-lg border border-th-border">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center">
-                        <Crown size={18} className="text-amber-400" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-th-text">
-                          {uiT('Administrator', 'प्रशासक')}
-                        </p>
-                        <p className="text-xs text-th-secondary">
-                          {uiT('Full system access', 'पूर्ण सिस्टम पहुँच')}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="badge-green">{uiT('Admin', 'एडमिन')}</span>
+                  <div className="flex items-center gap-3 text-sm">
+                    <Crown className="text-th-secondary" size={18} />
+                    <strong>
+                      {currentBranch?.settings?.ownerName ||
+                        uiT('Owner name not set', 'मालिक का नाम दर्ज नहीं है')}
+                    </strong>
+                    <span className="settings-badge">{uiT('Owner', 'मालिक')}</span>
                   </div>
-
+                  {directorySearch}
                   <div>
                     <div className="flex items-center justify-between mb-3">
                       <p className="text-sm font-medium text-th-text">
-                        {uiT('Team Members', 'टीम सदस्य')}
+                        {uiT('Team members', 'टीम सदस्य')}
                       </p>
                       <motion.button
                         onClick={() => {
                           setStaffBranch(currentBranch?._id ?? '');
+                          setStaffForm({ username: '', password: '', name: '', mobile: '' });
                           setShowAddStaff(true);
                         }}
                         whileHover={{ scale: 1.02 }}
@@ -869,7 +773,11 @@ function SettingsContent() {
                         {uiT('Add Staff', 'स्टाफ जोड़ें')}
                       </motion.button>
                     </div>
-                    {branchStaff.length === 0 ? (
+                    {query && !branchStaff.length ? (
+                      <p className="text-sm text-th-secondary">
+                        {uiT('No matching staff', 'कोई स्टाफ नहीं मिला')}
+                      </p>
+                    ) : branchStaff.length === 0 ? (
                       <div className="flex flex-col items-center justify-center py-8 bg-th-elevated rounded-lg border border-dashed border-th-border">
                         <User size={28} className="text-th-muted mb-2" />
                         <p className="text-sm text-th-secondary">
@@ -884,15 +792,15 @@ function SettingsContent() {
                       </div>
                     ) : (
                       <div className="space-y-2">
-                        {branchStaff.map((u: any) => (
+                        {branchStaff.map((u) => (
                           <motion.div
-                            key={u.id}
+                            key={u._id}
                             initial={{ opacity: 0, y: 4 }}
                             animate={{ opacity: 1, y: 0 }}
                             className="flex items-center justify-between gap-3 p-3 bg-th-surface/30 rounded-lg border border-th-border transition-all"
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-9 h-9 rounded-full bg-[#1ed760] flex items-center justify-center text-th-text text-xs font-bold shrink-0">
+                              <div className="w-9 h-9 rounded-md bg-th-elevated flex items-center justify-center text-th-text text-xs font-bold shrink-0">
                                 {(u.name || u.username || 'S').charAt(0).toUpperCase()}
                               </div>
                               <div className="min-w-0">
@@ -910,7 +818,7 @@ function SettingsContent() {
                               </div>
                             </div>
                             <button
-                              onClick={() => handleDeleteUser(u.id)}
+                              onClick={() => handleDeleteUser(u._id)}
                               className="p-3 rounded-lg text-th-secondary hover:text-[#e74c3c] hover:bg-th-elevated hover:bg-[#e74c3c]/10 transition-all"
                               title="Delete user"
                             >
@@ -926,142 +834,21 @@ function SettingsContent() {
             </div>
           )}
 
-          {/* ──────────────── FRAMES ──────────────── */}
-          {activeSection === 'frames' && !isStaff && (
-            <div>
+          {!isStaff &&
+            (activeSection === 'frames' ||
+              activeSection === 'lenses' ||
+              activeSection === 'accessories') && (
               <SectionCard
-                icon={<Eye size={16} />}
-                title={uiT('Frame Options', 'फ्रेम विकल्प')}
+                icon={visibleSections.find((s) => s.id === activeSection)?.icon}
+                title={uiT('Order suggestions', 'ऑर्डर के सुझाव')}
                 subtitle={uiT(
-                  'Choose the colours available in the New Visit frame form',
-                  'नई विज़िट के फ्रेम फ़ॉर्म में उपलब्ध रंग चुनें'
+                  'New Visit saves a suggestion when you leave a field. Edits here apply to future visits at this branch.',
+                  'नई विज़िट में लिखे गए विकल्प यहाँ सहेजे जाते हैं। बदलाव इस शाखा के आगे के सुझावों पर लागू होंगे।'
                 )}
               >
-                <div className="space-y-5">
-                  <StringListEditor
-                    label={uiT('Frame Colours', 'फ्रेम रंग')}
-                    values={catalogForm.frameColors}
-                    onChange={(frameColors) => setCatalogForm((prev) => ({ ...prev, frameColors }))}
-                    placeholder={uiT('e.g. Black', 'जैसे काला')}
-                    addLabel={uiT('Add colour', 'रंग जोड़ें')}
-                  />
-                  <button
-                    type="button"
-                    className="btn-primary btn-sm"
-                    onClick={handleSaveCatalog}
-                    disabled={
-                      catalogSaving || !allBranches.some((b) => b._id === currentBranch?._id)
-                    }
-                  >
-                    {catalogSaving ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Save size={14} />
-                    )}
-                    {uiT('Save options', 'विकल्प सहेजें')}
-                  </button>
-                </div>
+                <StringListEditor key={currentBranch?._id} section={activeSection} />
               </SectionCard>
-            </div>
-          )}
-
-          {/* ──────────────── LENSES ──────────────── */}
-          {activeSection === 'lenses' && !isStaff && (
-            <div>
-              <SectionCard
-                icon={<Layers size={16} />}
-                title={uiT('Lens Options', 'लेंस विकल्प')}
-                subtitle={uiT(
-                  'Manage lens features, indexes and coatings shown in the visit form',
-                  'विज़िट फ़ॉर्म में दिखने वाले लेंस फीचर, इंडेक्स और कोटिंग प्रबंधित करें'
-                )}
-              >
-                <div className="space-y-6">
-                  <StringListEditor
-                    label={uiT('Lens Features', 'लेंस फीचर')}
-                    values={catalogForm.lensFeatures}
-                    onChange={(lensFeatures) =>
-                      setCatalogForm((prev) => ({ ...prev, lensFeatures }))
-                    }
-                    placeholder={uiT('e.g. Progressive', 'जैसे प्रोग्रेसिव')}
-                    addLabel={uiT('Add feature', 'फीचर जोड़ें')}
-                  />
-                  <StringListEditor
-                    label={uiT('Lens Indexes', 'लेंस इंडेक्स')}
-                    values={catalogForm.lensIndexes}
-                    onChange={(lensIndexes) => setCatalogForm((prev) => ({ ...prev, lensIndexes }))}
-                    placeholder={uiT('e.g. 1.61', 'जैसे 1.61')}
-                    addLabel={uiT('Add index', 'इंडेक्स जोड़ें')}
-                  />
-                  <StringListEditor
-                    label={uiT('Lens Coatings', 'लेंस कोटिंग')}
-                    values={catalogForm.lensCoatings}
-                    onChange={(lensCoatings) =>
-                      setCatalogForm((prev) => ({ ...prev, lensCoatings }))
-                    }
-                    placeholder={uiT('e.g. Anti-Glare', 'जैसे एंटी-ग्लेयर')}
-                    addLabel={uiT('Add coating', 'कोटिंग जोड़ें')}
-                  />
-                  <button
-                    type="button"
-                    className="btn-primary btn-sm"
-                    onClick={handleSaveCatalog}
-                    disabled={
-                      catalogSaving || !allBranches.some((b) => b._id === currentBranch?._id)
-                    }
-                  >
-                    {catalogSaving ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Save size={14} />
-                    )}
-                    {uiT('Save options', 'विकल्प सहेजें')}
-                  </button>
-                </div>
-              </SectionCard>
-            </div>
-          )}
-
-          {/* ──────────────── ACCESSORIES ──────────────── */}
-          {activeSection === 'accessories' && !isStaff && (
-            <div>
-              <SectionCard
-                icon={<Grid3X3 size={16} />}
-                title={uiT('Accessory Options', 'एक्सेसरी विकल्प')}
-                subtitle={uiT(
-                  'Choose the accessories available in the visit form',
-                  'विज़िट फ़ॉर्म में उपलब्ध एक्सेसरीज़ चुनें'
-                )}
-              >
-                <div className="space-y-5">
-                  <StringListEditor
-                    label={uiT('Accessory Names', 'एक्सेसरी नाम')}
-                    values={catalogForm.accessoryNames}
-                    onChange={(accessoryNames) =>
-                      setCatalogForm((prev) => ({ ...prev, accessoryNames }))
-                    }
-                    placeholder={uiT('e.g. Cleaning Cloth', 'जैसे क्लीनिंग कपड़ा')}
-                    addLabel={uiT('Add accessory', 'एक्सेसरी जोड़ें')}
-                  />
-                  <button
-                    type="button"
-                    className="btn-primary btn-sm"
-                    onClick={handleSaveCatalog}
-                    disabled={
-                      catalogSaving || !allBranches.some((b) => b._id === currentBranch?._id)
-                    }
-                  >
-                    {catalogSaving ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Save size={14} />
-                    )}
-                    {uiT('Save options', 'विकल्प सहेजें')}
-                  </button>
-                </div>
-              </SectionCard>
-            </div>
-          )}
+            )}
 
           {activeSection === 'account' && (
             <AccountPanel onSignOut={() => setShowLogoutConfirm(true)} />
@@ -1080,14 +867,17 @@ function SettingsContent() {
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.15 }}
                 className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm"
-                onClick={() => setShowAddStaff(false)}
+                onClick={() => !staffSaving && setShowAddStaff(false)}
               />
               <motion.div
                 initial={{ y: '100%' }}
                 animate={{ y: 0 }}
                 exit={{ y: '100%' }}
                 transition={{ type: 'spring', stiffness: 350, damping: 30 }}
-                className="fixed bottom-0 left-0 right-0 z-50 bg-th-surface pb-[env(safe-area-inset-bottom)] rounded-t-lg border border-th-border max-h-[90dvh] flex flex-col sm:max-w-lg sm:mx-auto sm:bottom-4 sm:rounded-lg"
+                role="dialog"
+                aria-label={uiT('Add staff', 'स्टाफ जोड़ें')}
+                aria-modal="true"
+                className="settings-dialog fixed bottom-0 left-0 right-0 z-50 bg-th-surface pb-[env(safe-area-inset-bottom)] rounded-t-lg border border-th-border max-h-[90dvh] flex flex-col sm:max-w-lg sm:mx-auto sm:bottom-4 sm:rounded-lg"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex justify-center pt-3 pb-1 shrink-0">
@@ -1105,7 +895,7 @@ function SettingsContent() {
                   <motion.button
                     whileHover={{ scale: 1.1 }}
                     whileTap={{ scale: 0.9 }}
-                    onClick={() => setShowAddStaff(false)}
+                    onClick={() => !staffSaving && setShowAddStaff(false)}
                     aria-label={uiT('Close', 'बंद करें')}
                     className="p-2 hover:bg-th-hover rounded-lg text-th-secondary"
                   >
@@ -1133,6 +923,7 @@ function SettingsContent() {
                       label={uiT('Password *', 'पासवर्ड *')}
                       icon={<Key size={15} />}
                       type="password"
+                      autoComplete="new-password"
                       value={staffForm.password}
                       onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })}
                       placeholder={uiT('Secure password', 'सुरक्षित पासवर्ड')}
@@ -1164,7 +955,7 @@ function SettingsContent() {
                     <div className="flex justify-end gap-3 pt-4 border-t border-th-border">
                       <button
                         type="button"
-                        onClick={() => setShowAddStaff(false)}
+                        onClick={() => !staffSaving && setShowAddStaff(false)}
                         className="btn-secondary"
                       >
                         {uiT('Cancel', 'रद्द करें')}
@@ -1207,6 +998,7 @@ function SettingsContent() {
                 transition={{ duration: 0.15 }}
                 className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm"
                 onClick={() => {
+                  if (branchSaving) return;
                   setShowAddBranch(false);
                   setEditingBranch(null);
                 }}
@@ -1216,7 +1008,14 @@ function SettingsContent() {
                 animate={{ y: 0 }}
                 exit={{ y: '100%' }}
                 transition={{ type: 'spring', stiffness: 350, damping: 30 }}
-                className="fixed bottom-0 left-0 right-0 z-50 bg-th-surface pb-[env(safe-area-inset-bottom)] rounded-t-lg border border-th-border max-h-[90dvh] flex flex-col sm:max-w-lg sm:mx-auto sm:bottom-4 sm:rounded-lg"
+                role="dialog"
+                aria-label={
+                  editingBranch
+                    ? uiT('Edit branch', 'शाखा संपादित करें')
+                    : uiT('Add branch', 'शाखा जोड़ें')
+                }
+                aria-modal="true"
+                className="settings-dialog fixed bottom-0 left-0 right-0 z-50 bg-th-surface pb-[env(safe-area-inset-bottom)] rounded-t-lg border border-th-border max-h-[90dvh] flex flex-col sm:max-w-lg sm:mx-auto sm:bottom-4 sm:rounded-lg"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex justify-center pt-3 pb-1 shrink-0">
@@ -1239,6 +1038,7 @@ function SettingsContent() {
                     whileHover={{ scale: 1.1 }}
                     whileTap={{ scale: 0.9 }}
                     onClick={() => {
+                      if (branchSaving) return;
                       setShowAddBranch(false);
                       setEditingBranch(null);
                     }}
@@ -1251,7 +1051,7 @@ function SettingsContent() {
                 <div className="overflow-y-auto px-6 py-4">
                   <form
                     onSubmit={editingBranch ? handleUpdateBranch : handleAddBranch}
-                    className="space-y-4"
+                    className="branch-form"
                   >
                     <Input
                       label={uiT('Branch Name *', 'शाखा का नाम *')}
@@ -1290,10 +1090,7 @@ function SettingsContent() {
                           {uiT('Branch Logo', 'शाखा लोगो')}
                         </p>
                         <p className="text-xs text-th-secondary mt-0.5">
-                          {uiT(
-                            'Appears on dashboard and bills',
-                            'डैशबोर्ड और बिल पर दिखाई देता है'
-                          )}
+                          {uiT('Appears on dashboard and bills', 'डैशबोर्ड और बिल पर दिखाई देता है')}
                         </p>
                         <button
                           type="button"
@@ -1304,6 +1101,18 @@ function SettingsContent() {
                             ? uiT('Change Logo', 'लोगो बदलें')
                             : uiT('Upload Logo', 'लोगो अपलोड करें')}
                         </button>
+                        {branchLogoPreview && (
+                          <button
+                            type="button"
+                            className="ml-3 text-xs font-medium text-red-500"
+                            onClick={() => {
+                              logoRead.current?.abort();
+                              setBranchForm((f) => ({ ...f, logo: '' }));
+                            }}
+                          >
+                            {uiT('Remove', 'हटाएँ')}
+                          </button>
+                        )}
                       </div>
                       <input
                         ref={fileInputRef}
@@ -1385,10 +1194,8 @@ function SettingsContent() {
                           }
                           placeholder="Owner contact number"
                         />
-                      </div>
-                      <div className="mt-4">
                         <Input
-                          label={uiT('Owner Email', 'मालिक का ईमल')}
+                          label={uiT('Owner Email', 'मालिक का ईमेल')}
                           icon={<Mail size={15} />}
                           type="email"
                           value={branchForm.ownerEmail}
@@ -1399,6 +1206,14 @@ function SettingsContent() {
                         />
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+                        {editingBranch && !initialOwnerUsername && (
+                          <p className="col-span-full text-sm text-th-secondary">
+                            {uiT(
+                              'Assign one primary owner to edit login details.',
+                              'लॉगिन बदलने के लिए एक मुख्य मालिक चुनें।'
+                            )}
+                          </p>
+                        )}
                         <Input
                           label={
                             editingBranch
@@ -1406,6 +1221,9 @@ function SettingsContent() {
                               : uiT('Owner Username *', 'मालिक यूज़रनेम *')
                           }
                           icon={<User size={15} />}
+                          autoComplete="off"
+                          required
+                          disabled={!!editingBranch && !initialOwnerUsername}
                           value={branchForm.ownerUsername}
                           onChange={(e) =>
                             setBranchForm({ ...branchForm, ownerUsername: e.target.value })
@@ -1420,12 +1238,16 @@ function SettingsContent() {
                           }
                           icon={<User size={15} />}
                           type="password"
+                          autoComplete="new-password"
+                          required={!editingBranch}
+                          minLength={4}
+                          disabled={!!editingBranch && !initialOwnerUsername}
                           value={branchForm.ownerPassword}
                           onChange={(e) =>
                             setBranchForm({ ...branchForm, ownerPassword: e.target.value })
                           }
                           placeholder={
-                            editingBranch ? 'Leave blank to keep current' : 'Min 4 characters'
+                            editingBranch ? 'Leave blank to keep password' : 'Min 4 characters'
                           }
                         />
                       </div>
@@ -1435,6 +1257,7 @@ function SettingsContent() {
                       <button
                         type="button"
                         onClick={() => {
+                          if (branchSaving) return;
                           setShowAddBranch(false);
                           setEditingBranch(null);
                         }}
@@ -1488,7 +1311,10 @@ function SettingsContent() {
                 animate={{ y: 0 }}
                 exit={{ y: '100%' }}
                 transition={{ type: 'spring', stiffness: 350, damping: 30 }}
-                className="fixed bottom-0 left-0 right-0 z-50 bg-th-surface pb-[env(safe-area-inset-bottom)] rounded-t-lg border border-th-border sm:max-w-sm sm:mx-auto sm:bottom-4 sm:rounded-lg"
+                role="dialog"
+                aria-label={uiT('Sign out', 'साइन आउट')}
+                aria-modal="true"
+                className="settings-dialog fixed bottom-0 left-0 right-0 z-50 bg-th-surface pb-[env(safe-area-inset-bottom)] rounded-t-lg border border-th-border sm:max-w-sm sm:mx-auto sm:bottom-4 sm:rounded-lg"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex justify-center pt-3 pb-1">

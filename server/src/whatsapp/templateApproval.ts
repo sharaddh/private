@@ -1,6 +1,7 @@
 import { AppError } from "../middleware/errorHandler";
 import { getWhatsAppConfig } from "./config";
 
+import hindi from "./remindersHi.json";
 import plans from "./portalTemplates.json";
 export const LOGIN_TEMPLATE = "kmj_portal_login";
 interface Component {
@@ -89,7 +90,9 @@ export async function verifyTemplateApproval(
     return;
   }
   const head = template.components.find((c) => c.type === "HEADER");
-  const plan = Object.values(plans).find((p) => p.name === name && language === "en");
+  const plan = Object.values(language === "hi" ? hindi : language === "en" ? plans : {}).find(
+    (p) => p.name === name
+  );
   if (
     plan &&
     (buttons?.length !== 1 ||

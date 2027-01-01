@@ -5,6 +5,9 @@ const API_URL = import.meta.env.VITE_API_URL || '';
 
 const GET_CACHE_TTL = 60 * 1000;
 const NON_CACHE_PATHS = [
+  '/api/workspace/todos',
+  '/api/workspace/catalog',
+  '/api/workspace/options',
   '/api/portal/',
   '/api/reports/',
   '/api/dashboard/stats',
@@ -263,7 +266,8 @@ async function request<T = unknown>(
   // so all cached GET snapshots are now stale and must be dropped. Otherwise
   // pages like the customer profile or dashboard keep serving the pre-write
   // snapshot from the stale-while-revalidate cache.
-  if (!isGet) {
+  // Catalog additions affect only the uncached suggestion lists.
+  if (!isGet && !(path === '/api/workspace/options' && init.method === 'POST')) {
     clearAllCache();
   }
 

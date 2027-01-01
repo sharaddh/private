@@ -30,6 +30,8 @@ export async function getById(req: BranchRequest, res: Response) {
 export async function list(req: BranchRequest, res: Response) {
   const { customerId, status, startDate, endDate, dateField, page, limit, cursor } = req.query;
   const data = await orderService.listOrders({
+    orderId: typeof req.query.orderId === "string" ? req.query.orderId : undefined,
+    deliveryView: req.query.view === "delivery",
     search: typeof req.query.search === "string" ? req.query.search : undefined,
     customerId: customerId as string,
     status: status as string,
@@ -46,6 +48,7 @@ export async function list(req: BranchRequest, res: Response) {
 export async function statusCounts(req: BranchRequest, res: Response) {
   const { customerId, startDate, endDate, dateField } = req.query;
   const data = await orderService.getOrderStatusCounts({
+    deliveryView: req.query.view === "delivery",
     search: typeof req.query.search === "string" ? req.query.search : undefined,
     customerId: customerId as string,
     startDate: startDate as string,

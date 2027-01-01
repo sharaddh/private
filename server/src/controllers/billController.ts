@@ -23,12 +23,13 @@ export async function remove(req: Request, res: Response) {
 }
 
 export async function collectPayment(req: Request, res: Response) {
-  const { amount, paymentMode, splits } = req.body;
+  const { amount, paymentMode, splits, collectionDate } = req.body;
   const data = await billService.collectBillPayment(
     req.params.id,
     Number(amount),
     paymentMode || "Cash",
-    splits
+    splits,
+    collectionDate
   );
   await invalidateEntities("customer", "payment");
   sendSuccess(res, data);
@@ -41,7 +42,12 @@ export async function getById(req: Request, res: Response) {
 
 export async function list(req: Request, res: Response) {
   const { customerId, startDate, endDate, page, limit, cursor } = req.query;
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : undefined);
   const data = await billService.listBills({
+    billId: text(req.query.billId),
+    search: text(req.query.search),
+    payment: text(req.query.payment),
+    sort: text(req.query.sort),
     customerId: customerId as string,
     startDate: startDate as string,
     endDate: endDate as string,

@@ -1,4 +1,3 @@
-import { motion, AnimatePresence } from 'framer-motion';
 import { Check } from 'lucide-react';
 
 interface Step {
@@ -8,149 +7,43 @@ interface Step {
 }
 
 interface Props {
+  compact?: boolean;
   steps: Step[];
   currentIdx: number;
   setStep: (key: string) => void;
 }
 
-export default function VisitStepper({ steps, currentIdx, setStep }: Props) {
+export default function VisitStepper({ compact, steps, currentIdx, setStep }: Props) {
   return (
-    <div className="mb-6">
-      <div className="rounded-lg bg-th-surface shadow-lg px-5 py-4">
-        <div className="flex items-start overflow-x-auto">
-          {steps.map((step, index) => {
-            const Icon = step.icon;
-
-            const completed = index < currentIdx;
-            const active = index === currentIdx;
-
-            return (
-              <div
-                key={step.key}
-                className="relative flex-1 min-w-[95px] flex flex-col items-center"
-              >
-                {/* LINE */}
-
-                {index !== steps.length - 1 && (
-                  <div className="absolute top-5 left-1/2 w-full">
-                    <div className="ml-5 mr-5 h-[2px]  bg-th-elevated overflow-hidden">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{
-                          width: completed ? '100%' : '0%',
-                        }}
-                        transition={{
-                          duration: 0.45,
-                        }}
-                        className="h-full bg-[#1ed760]"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* STEP */}
-
-                <motion.button
-                  layout
-                  whileTap={completed || active ? { scale: 0.95 } : {}}
-                  disabled={!completed && !active}
-                  onClick={() => {
-                    if (completed || active) setStep(step.key);
-                  }}
-                  className="relative z-10 flex min-w-11 flex-col items-center"
-                >
-                  <motion.div
-                    layout
-                    transition={{
-                      type: 'spring',
-                      stiffness: 300,
-                      damping: 22,
-                    }}
-                    className={`
-                    relative
-                    flex
-                    items-center
-                    justify-center
-
-                    h-10
-                    w-10
-
-                    rounded-full
-
-                    transition-all
-
-                    ${
-                      completed
-                        ? 'bg-[#1ed760] text-black'
-                        : active
-                          ? 'bg-[#1ed760] text-black ring-4 ring-[#1ed760]/20'
-                          : 'bg-th-elevated text-th-secondary'
-                    }
-                  `}
-                  >
-                    <AnimatePresence mode="wait">
-                      {completed ? (
-                        <motion.div
-                          key="check"
-                          initial={{
-                            scale: 0.3,
-                            opacity: 0,
-                          }}
-                          animate={{
-                            scale: 1,
-                            opacity: 1,
-                          }}
-                          exit={{
-                            scale: 0.3,
-                            opacity: 0,
-                          }}
-                        >
-                          <Check size={18} />
-                        </motion.div>
-                      ) : (
-                        <motion.div
-                          key="icon"
-                          initial={{
-                            scale: 0.3,
-                            opacity: 0,
-                          }}
-                          animate={{
-                            scale: 1,
-                            opacity: 1,
-                          }}
-                          exit={{
-                            scale: 0.3,
-                            opacity: 0,
-                          }}
-                        >
-                          <Icon size={18} />
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </motion.div>
-
-                  <motion.span
-                    layout
-                    className={`
-                    mt-2
-                    text-xs
-                    font-medium
-                    whitespace-nowrap
-                    transition-colors
-
-                    ${
-                      completed ? 'text-th-accent' : active ? 'text-th-accent' : 'text-th-secondary'
-                    }
-                  `}
-                  >
-                    {step.label}
-                  </motion.span>
-                </motion.button>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
+    <nav
+      className={
+        compact
+          ? 'flex items-center gap-1'
+          : 'mb-4 flex gap-1 rounded-lg p-1 border border-th-border bg-th-surface'
+      }
+    >
+      {steps.map(({ key, icon: Icon, label }, i) => (
+        <button
+          type="button"
+          key={key}
+          disabled={i > currentIdx}
+          aria-current={i === currentIdx ? 'step' : undefined}
+          onClick={() => setStep(key)}
+          className={
+            (compact
+              ? 'flex items-center justify-center gap-2 rounded-md h-11 w-9 sm:w-auto sm:px-4 text-sm font-semibold '
+              : 'min-w-0 flex flex-1 items-center justify-center gap-1.5 rounded-md min-h-11 py-2 flex-col sm:flex-row text-[11px] sm:text-sm font-semibold ') +
+            (i === currentIdx
+              ? 'bg-th-elevated text-th-text'
+              : i < currentIdx
+                ? 'text-emerald-700 dark:text-emerald-300 hover:bg-th-elevated'
+                : 'text-th-secondary')
+          }
+        >
+          {i < currentIdx ? <Check size={16} /> : <Icon size={16} />}{' '}
+          <span className={compact ? 'sr-only sm:not-sr-only' : undefined}>{label}</span>
+        </button>
+      ))}
+    </nav>
   );
 }

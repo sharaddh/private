@@ -163,6 +163,8 @@ export interface MessageLogEntry {
     entityType: string;
     entityId: string;
     lastErrorClass?: string | null;
+    availableAt?: string;
+    attempts?: number;
   } | null;
 }
 
@@ -464,7 +466,7 @@ export class CommunicationsService extends ApiService {
     limit?: number;
     sort?: 'createdAt' | 'status';
     order?: 'asc' | 'desc';
-  }): Promise<ApiResponse<MessageLogEntry[]> & { pages?: number }> {
+  }): Promise<ApiResponse<MessageLogEntry[]> & { pages?: number; total?: number }> {
     return api.get<MessageLogEntry[]>(`${this.basePath}/logs${buildQueryString(params ?? {})}`);
   }
 

@@ -68,6 +68,32 @@ describe("auth.service", () => {
     });
   });
 
+  it("accepts a unique username ignoring case and outer spaces, preserving the password", async () => {
+    vi.mocked(User.findFirst).mockResolvedValueOnce(null);
+    vi.mocked(User.findMany).mockResolvedValueOnce([ownerUser] as never);
+    const result = await loginUser({ username: " ADMIN ", password: " MyPassword " });
+    expect(result.user.id).toBe(ownerUser.id);
+    expect(User.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { username: { equals: "ADMIN", mode: "insensitive" } },
+        take: 2,
+      })
+    );
+    expect(bcrypt.compare).toHaveBeenCalledWith(" MyPassword ", "hashed");
+  });
+
+  it("requires exact case for ambiguous usernames", async () => {
+    vi.mocked(User.findFirst).mockResolvedValueOnce(null);
+    vi.mocked(User.findMany).mockResolvedValueOnce([
+      ownerUser,
+      { ...ownerUser, username: "Admin" },
+    ] as never);
+    await expect(warehouseLogin({ username: "ADMIN", password: "secret" })).rejects.toThrow(
+      "Invalid credentials"
+    );
+    expect(bcrypt.compare).not.toHaveBeenCalled();
+  });
+
   it("loginUser rejects staff accounts", async () => {
     vi.mocked(User.findFirst).mockResolvedValue({ ...ownerUser, role: "staff" } as never);
     await expect(loginUser({ username: "staff", password: "x" })).rejects.toThrow(

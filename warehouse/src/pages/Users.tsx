@@ -1,3 +1,4 @@
+import DateFilter from '../../../shared/DateFilter';
 import { useState, useEffect, useCallback, useMemo, Fragment } from 'react';
 import api from '../api';
 import {
@@ -214,17 +215,7 @@ export default function Users() {
           </div>
         </div>
 
-        {/* Date filter */}
-        <div className="card p-3 flex flex-wrap items-end gap-3">
-          <div className="space-y-1.5">
-            <div className="h-3 w-8 rounded bg-th-hover animate-pulse" />
-            <div className="h-10 w-40 rounded-lg bg-th-hover animate-pulse" />
-          </div>
-          <div className="space-y-1.5">
-            <div className="h-3 w-8 rounded bg-th-hover animate-pulse" />
-            <div className="h-10 w-40 rounded-lg bg-th-hover animate-pulse" />
-          </div>
-        </div>
+        <div className="h-10 w-36 rounded-lg bg-th-hover animate-pulse" />
 
         {/* Stats */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
@@ -312,47 +303,27 @@ export default function Users() {
         </div>
       </div>
 
-      {/* Date filter */}
-      <div className="card p-3 flex flex-wrap items-end gap-3">
-        <div>
-          <label className="block text-badge text-th-muted uppercase tracking-wider mb-1.5">
-            From
-          </label>
-          <input
-            type="date"
-            aria-label="Start date"
-            className="input-field"
-            value={dateFrom}
-            max={dateTo || undefined}
-            onChange={(e) => setDateFrom(e.target.value)}
-          />
-        </div>
-        <div>
-          <label className="block text-badge text-th-muted uppercase tracking-wider mb-1.5">
-            To
-          </label>
-          <input
-            type="date"
-            aria-label="End date"
-            className="input-field"
-            value={dateTo}
-            min={dateFrom || undefined}
-            onChange={(e) => setDateTo(e.target.value)}
-          />
-        </div>
-        {(dateFrom || dateTo) && (
-          <button
-            onClick={() => {
-              setDateFrom('');
-              setDateTo('');
-            }}
-            className="px-3.5 py-2 rounded-pill bg-th-elevated text-th-secondary hover:text-negative text-small-bold border border-th-border"
-          >
-            Clear
-          </button>
-        )}
-      </div>
-
+      <DateFilter
+        label={
+          dateFrom || dateTo
+            ? dateFrom === dateTo
+              ? dateFrom
+              : (dateFrom || '…') + ' – ' + (dateTo || '…')
+            : 'All dates'
+        }
+        today={new Date().toLocaleDateString('sv-SE')}
+        startDate={dateFrom}
+        endDate={dateTo}
+        allowOpenRange
+        onChange={(from, to) => {
+          setDateFrom(from);
+          setDateTo(to);
+        }}
+        onAll={() => {
+          setDateFrom('');
+          setDateTo('');
+        }}
+      />
       {/* Summary stats */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
         <StatCard

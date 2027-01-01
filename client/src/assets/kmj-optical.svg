@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="266" viewBox="140 283 560 266" role="img" aria-label="KMJ Optical">
+  <title>KMJ Optical</title>
+  <defs>
+    <linearGradient id="gold" x1=".1" y1="0" x2=".28" y2="1">
+      <stop stop-color="#fff0bf"/><stop offset=".35" stop-color="#d7ab62"/>
+      <stop offset=".67" stop-color="#ffe5a0"/><stop offset="1" stop-color="#c59b54"/>
+    </linearGradient>
+    <radialGradient id="eye">
+      <stop stop-color="#00121d"/><stop offset=".59" stop-color="#06142e"/>
+      <stop offset=".71" stop-color="#127dbc"/><stop offset=".84" stop-color="#69e9ff"/>
+      <stop offset=".94" stop-color="#0e99c6"/><stop offset="1" stop-color="#06132a"/>
+    </radialGradient>
+    <radialGradient id="halo">
+      <stop offset=".36" stop-color="#fff"/><stop offset=".68" stop-color="#fff3c5"/>
+      <stop offset=".93" stop-color="#f1b13f"/><stop offset="1" stop-color="#fff4bf"/>
+    </radialGradient>
+  </defs>
+  <!-- Optical sight and iris -->
+  <g fill="url(#gold)" stroke="#f7dc93" stroke-width=".9" stroke-linejoin="round">
+    <path d="M155 321Q195 313 239 312L236 322Q184 325 182 378H168L164 350L155 347Z"/>
+    <path d="M254 312Q307 314 350 329V355L341 359L337 372L322 369Q311 326 254 322Z"/>
+    <path d="M171 387L183 392Q194 431 247 441V451Q185 445 171 387Z"/>
+    <path d="M256 450L259 441Q309 434 323 385L336 382Q321 440 256 450Z"/>
+    <path d="M253 327Q297 328 304 369L338 378H296Q292 340 253 335Z"/>
+    <path d="M165 382H206Q211 415 246 424V432Q207 429 200 391Z"/>
+  </g>
+  <g fill="#f7d597" stroke="#ffdc97" stroke-width="1.1" stroke-linejoin="round">
+    <path d="M248 296V335Q211 338 205 378H197Q201 335 239 328Z"/>
+    <path d="M253 462V425Q289 422 297 382H305Q302 422 262 433Z"/>
+  </g>
+  <circle cx="251" cy="380" r="41" fill="#15394b"/>
+  <circle cx="251" cy="380" r="37" fill="url(#halo)" stroke="#a46726" stroke-width="1.5"/>
+  <circle cx="251" cy="380" r="28" fill="none" stroke="#fff" stroke-width="15" stroke-dasharray="1 2.26" opacity=".58"/>
+  <circle cx="251" cy="380" r="19" fill="url(#eye)"/>
+  <circle cx="251" cy="380" r="14" fill="none" stroke="#c7faff" stroke-width="6" stroke-dasharray=".45 1.45" opacity=".6"/>
+  <circle cx="251" cy="380" r="7.2" fill="#020812"/>
+  <circle cx="256" cy="375" r="2.7" fill="white"/>
+  <!-- KMJ -->
+  <g stroke-linejoin="round" stroke-width="1.15">
+    <path fill="url(#gold)" stroke="#efd199" d="M349 320H391Q380 322 380 329V409Q380 417 391 418H349Q359 416 359 409V329Q359 322 349 320ZM385 372L416 330Q421 323 412 321H446Q434 323 429 329L402 361C436 407 460 443 489 440C454 465 421 413 385 372Z"/>
+    <path fill="url(#gold)" stroke="#f7dc93" d="M444 312C471 299 493 314 504 342L526 390L568 318L583 399Q589 445 622 444Q573 455 563 408L555 362L522 421L486 353L480 408Q479 417 488 418H457Q469 417 470 408L479 340Q468 307 444 312Z"/>
+    <path fill="url(#gold)" stroke="#efd199" d="M643 320H686Q675 322 675 331V402C675 436 659 454 626 441Q654 442 654 406V331Q654 322 643 320Z"/>
+  </g>
+  <!-- Optical -->
+  <g fill="url(#gold)" stroke="#efd199" stroke-width="1" stroke-linejoin="round" fill-rule="evenodd">
+    <path d="M244 462C218 471 214 498 233 517C250 535 287 535 300 514C321 478 289 449 261 462Q246 470 252 487Q253 465 269 464C300 461 298 525 268 526C237 528 231 489 244 462Z"/>
+    <path d="M314 460H347C381 460 377 507 339 499Q358 496 355 477Q353 462 336 464V521Q336 527 345 529H314Q322 527 322 521V468Q322 462 314 460Z"/>
+    <path d="M377 458Q381 460 386 460H431Q436 460 439 458L439 476Q436 465 429 465H415V520Q415 527 424 529H392Q400 527 400 520V465H387Q379 465 377 476Z"/>
+    <path d="M444 460H475Q467 462 467 468V521Q467 527 475 529H444Q452 527 452 521V468Q452 462 444 460Z"/>
+    <path d="M545 465V482Q539 462 521 463C489 464 489 527 521 526Q542 526 548 501L547 518Q538 530 519 530C469 530 469 459 519 459Q532 459 545 465Z"/>
+    <path d="M550 529Q557 527 560 520L588 458L616 520Q619 527 626 529H595Q603 527 600 520L595 509H570L566 520Q563 527 572 529ZM572 505H593L582 480Z"/>
+    <path d="M626 460H657Q649 462 649 468V524H665Q677 524 683 509L680 529H626Q634 527 634 520V468Q634 462 626 460Z"/>
+  </g>
+</svg>

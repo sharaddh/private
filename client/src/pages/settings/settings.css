@@ -1,0 +1,238 @@
+.kmj-settings {
+  container: settings / inline-size;
+  overflow-wrap: anywhere;
+}
+.settings-layout {
+  display: grid;
+  grid-template-columns: 205px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.settings-nav,
+.settings-profile,
+.settings-records article,
+.settings-search {
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+.settings-nav {
+  padding: 8px;
+  position: sticky;
+  top: 12px;
+}
+.settings-nav h2 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 12px 10px 6px;
+}
+.settings-nav button,
+.settings-actions button,
+.settings-search,
+.settings-profile,
+.settings-records article {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.settings-nav button,
+.settings-actions button {
+  min-height: 42px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-weight: 500;
+}
+.settings-nav button {
+  width: 100%;
+}
+.settings-nav button:hover,
+.settings-actions button:hover {
+  background: var(--bg-hover);
+}
+.settings-nav button[aria-current] {
+  background: var(--text-base);
+  color: var(--bg-surface);
+  font-weight: 600;
+}
+.settings-profile {
+  padding: 18px;
+  gap: 14px;
+}
+.settings-badge {
+  background: var(--bg-elevated);
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 5px;
+  padding: 3px 8px;
+}
+.settings-records article {
+  padding: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.settings-records article + article {
+  margin-top: 8px;
+}
+.settings-records article:nth-child(even) {
+  background: var(--bg-record-alt);
+}
+.settings-actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.settings-actions button {
+  background: var(--bg-elevated);
+  gap: 6px;
+}
+.settings-actions button[title='Deactivate branch'] {
+  color: var(--text-secondary);
+}
+.settings-search {
+  padding: 0 12px;
+  color: var(--text-secondary);
+  background: var(--bg-base);
+}
+.settings-search input {
+  background: transparent;
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  color: var(--text-base);
+  outline: none;
+}
+.settings-search:focus-within {
+  border-color: var(--focus-ring);
+}
+.settings-search button {
+  padding: 10px 0 10px 8px;
+}
+.settings-facts {
+  display: grid;
+  gap: 0;
+}
+.settings-facts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.settings-facts dt {
+  color: var(--text-secondary);
+}
+.settings-facts dd {
+  font-weight: 600;
+  text-align: right;
+}
+:is(.kmj-settings, .settings-dialog) :is(.btn, .btn-primary, .btn-secondary, .btn-ghost) {
+  min-height: 42px;
+  font-size: 14px;
+  border-radius: 7px;
+  padding: 8px 13px;
+  gap: 7px;
+  letter-spacing: normal;
+  text-transform: none;
+  box-shadow: none;
+}
+.settings-dialog .branch-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.settings-dialog .branch-form > div,
+.settings-dialog input,
+.settings-dialog select {
+  min-width: 0;
+}
+.settings-dialog .branch-form > div:last-child {
+  position: sticky;
+  bottom: -16px;
+  z-index: 2;
+  background: var(--bg-surface);
+  padding-block: 12px;
+}
+@media (min-width: 850px) {
+  .settings-dialog:has(.branch-form) {
+    max-width: 820px;
+  }
+  .settings-dialog .branch-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+  }
+  .branch-form > div:nth-child(5),
+  .branch-form > div:nth-child(6),
+  .branch-form > div:last-child {
+    grid-column: 1/-1;
+  }
+  .branch-form > div:nth-child(6) > .grid:first-of-type {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container settings (max-width:805px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-nav {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    background: none;
+    border: 0;
+    padding: 0;
+  }
+  .settings-nav > div {
+    display: contents;
+  }
+  .settings-nav h2 {
+    display: none;
+  }
+  .settings-nav button {
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    padding: 5px;
+    justify-content: center;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .settings-nav button svg {
+    flex-shrink: 0;
+  }
+}
+@container settings (max-width:540px) {
+  .settings-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .settings-nav button {
+    justify-content: flex-start;
+    padding: 6px 9px;
+    min-height: 40px;
+  }
+  .settings-profile {
+    padding: 12px;
+    gap: 10px;
+  }
+  .settings-actions button {
+    padding-inline: 8px;
+  }
+}
+
+.kmj-settings .btn-primary {
+  white-space: nowrap;
+}
+.settings-dialog .branch-form input:disabled {
+  opacity: 0.7;
+}
+.settings-dialog :is(input, textarea, select) {
+  font-size: 16px;
+}
+@media (min-width: 850px) {
+  .settings-dialog :is(input, textarea, select) {
+    font-size: 14px;
+  }
+}

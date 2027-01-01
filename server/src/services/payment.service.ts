@@ -182,7 +182,10 @@ export async function listPayments(
     { page: filters.page, limit: filters.limit, cursor: filters.cursor },
     {
       where,
-      include: { customer: { select: { name: true, mobile: true, customerId: true } } },
+      include: {
+        customer: { select: { name: true, mobile: true, customerId: true } },
+        bill: { select: { billNumber: true } },
+      },
       orderBy: [{ paymentDate: "desc" }, { id: "desc" }],
     }
   ) as Promise<PaginatedResult<PaymentResult>>;

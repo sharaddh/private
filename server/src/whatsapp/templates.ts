@@ -1,3 +1,5 @@
+import hindi from "./remindersHi.json";
+import { isCareEvent } from "./types";
 import plans from "./portalTemplates.json";
 import { verifyTemplateApproval } from "./templateApproval";
 import { prisma } from "../db/prisma";
@@ -50,17 +52,19 @@ export async function ensureWhatsAppDefaults(_branchId?: string) {
   });
 
   await prisma.whatsAppTemplate.createMany({
-    data: WHATSAPP_EVENTS.map((event) => ({
-      branchId,
-      eventKey: event.key,
-      metaTemplateName: event.defaultTemplateName,
-      languageCode: "en",
-      category: event.category,
-      localStatus: "unconfigured",
-      headerType: event.headerType,
-      bodyParamCount: event.parameters.length,
-      parameterMap: event.parameters.map((param) => ({ key: param.key, source: param.key })),
-    })),
+    data: WHATSAPP_EVENTS.flatMap((event) =>
+      (isCareEvent(event.key) ? ["en", "hi"] : ["en"]).map((languageCode) => ({
+        branchId,
+        eventKey: event.key,
+        metaTemplateName: event.defaultTemplateName,
+        languageCode,
+        category: event.category,
+        localStatus: "unconfigured",
+        headerType: event.headerType,
+        bodyParamCount: event.parameters.length,
+        parameterMap: event.parameters.map((param) => ({ key: param.key, source: param.key })),
+      }))
+    ),
     skipDuplicates: true,
   });
 
@@ -71,7 +75,9 @@ export async function ensureWhatsAppDefaults(_branchId?: string) {
   const byEvent = new Map(templates.map((template) => [template.eventKey, template]));
 
   await prisma.whatsAppTrigger.createMany({
-    data: WHATSAPP_EVENTS.filter((event) => !event.campaignOnly).map((event) => {
+    data: WHATSAPP_EVENTS.filter(
+      (event) => !event.campaignOnly && event.key !== "PRESCRIPTION_DOCUMENT"
+    ).map((event) => {
       const template = byEvent.get(event.key);
       return {
         branchId,
@@ -112,11 +118,18 @@ export async function listTemplates(_branchId?: string) {
   });
   return templates.map((template) => {
     const ev = getEventDefinition(template.eventKey);
-    if (!ev || template.languageCode !== "en") return template;
+    if (!ev) return template;
+    const plan =
+      template.languageCode === "en"
+        ? plans[ev.key]
+        : template.languageCode === "hi" && isCareEvent(ev.key)
+          ? hindi[ev.key]
+          : null;
+    if (!plan) return template;
     return {
       ...template,
       proposal: {
-        ...plans[ev.key],
+        ...plan,
         description: ev.description,
         fields: ev.parameters.map((p) => p.key),
       },
@@ -152,6 +165,14 @@ function validatePlan(
   language: string,
   params: WhatsAppTemplateParameterMapping[]
 ) {
+  if (
+    isCareEvent(eventKey) &&
+    (plans[eventKey].name !== name ||
+      !["en", "hi"].includes(language) ||
+      params.length !== 1 ||
+      params[0].source !== "customer_name")
+  )
+    throw new AppError(400, "Use the matching KMJ reminder template and customer name.");
   if (eventKey === "ORDER_CREATED" && name === "kmj_order_confirmation")
     throw new AppError(400, "Use a draft template for order creation.");
   const entry = Object.entries(plans).find(([, p]) => p.name === name);

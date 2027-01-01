@@ -14,7 +14,7 @@ import {
   resolveTemplateParameters,
 } from "./templates";
 import { WhatsAppProviderError, toSafeErrorMessage } from "./provider";
-import { getEventDefinition } from "./types";
+import { isCareEvent, getEventDefinition } from "./types";
 
 export function backoffDelayMs(attempts: number): number {
   const base = Math.min(3600, Math.pow(2, Math.max(0, attempts)) * 30) * 1000;
@@ -154,13 +154,17 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
       return;
     }
   }
-  const trigger = isReminder
-    ? null
-    : await prisma.whatsAppTrigger.findUnique({
-        where: { branchId_eventKey: { branchId: configBranchId, eventKey: item.eventType } },
-        include: { template: true },
-      });
-  if (!isReminder && (!trigger || !trigger.enabled)) {
+  // A confirmed owner request is independent of automatic checkout notifications.
+  const manualDocument = event.headerType === "document" && payload.manualDocument === true;
+  const manualBalance = item.eventType === "PAYMENT_BALANCE_DUE" && payload.manualBalance === true;
+  const trigger =
+    isReminder || manualDocument || manualBalance
+      ? null
+      : await prisma.whatsAppTrigger.findUnique({
+          where: { branchId_eventKey: { branchId: configBranchId, eventKey: item.eventType } },
+          include: { template: true },
+        });
+  if (!isReminder && !manualDocument && !manualBalance && (!trigger || !trigger.enabled)) {
     await completeOutbox(item.id, "Skipped: trigger disabled", "trigger_disabled");
     return;
   }
@@ -175,7 +179,8 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
     await completeOutbox(item.id, "Skipped: event predates current automation", "trigger_changed");
     return;
   }
-  const gate = await getSendGate(item.branchId, false);
+  const care = isCareEvent(item.eventType);
+  const gate = await getSendGate(item.branchId, care);
   if (!gate.allowed) {
     await completeOutbox(item.id, `Skipped: ${gate.reason}`, "sending_disabled");
     return;
@@ -214,6 +219,25 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
     return;
   }
 
+  if (
+    (care || manualDocument || manualBalance) &&
+    (payload.phone !== eligibility.phoneE164 ||
+      payload.language !== template.languageCode ||
+      (manualBalance &&
+        (payload.templateId !== template.id ||
+          template.metaTemplateName !== "kmj_payment_reminder")) ||
+      (manualDocument &&
+        (payload.templateId !== template.id || template.headerType !== "document")) ||
+      template.updatedAt > item.createdAt ||
+      getWhatsAppConfig().provider !== "meta")
+  ) {
+    await completeOutbox(
+      item.id,
+      "Skipped: recipient or template changed",
+      manualDocument ? "document_changed" : "reminder_changed"
+    );
+    return;
+  }
   let context;
   let parameters: string[];
   try {

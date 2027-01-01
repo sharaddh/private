@@ -460,9 +460,7 @@ export default function InventoryPage() {
         return;
       }
       setImportRows(objects);
-      toast.success(
-        `${objects.length} ${uiT('rows ready to import', 'पंक्तियां आयात के लिए तैयार')}`
-      );
+      toast.success(`${objects.length} ${uiT('rows ready to import', 'पंक्तियां आयात के लिए तैयार')}`);
     } catch {
       toast.error(uiT('Could not read the file', 'फ़ाइल पढ़ी नहीं जा सकी'));
     } finally {
@@ -1182,10 +1180,7 @@ export default function InventoryPage() {
                           type="button"
                           onClick={() => handleAddStockToExisting(skuMatch)}
                           className="btn-secondary px-3 py-1.5 text-xs"
-                          aria-label={uiT(
-                            'Add stock to existing item',
-                            'मौजूदा आइटम में स्टॉक जोड़ें'
-                          )}
+                          aria-label={uiT('Add stock to existing item', 'मौजूदा आइटम में स्टॉक जोड़ें')}
                         >
                           {uiT('Add stock to existing', 'मौजूदा में स्टॉक जोड़ें')}
                         </button>

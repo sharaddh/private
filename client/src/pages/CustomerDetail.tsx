@@ -1,153 +1,134 @@
-import { PortalLink } from '../components/PortalAdmin';
+import SendDocument from '../components/SendDocument';
+import { displayLensType, displayBillItem } from '../utils/visit';
+import ProductLines from '../components/ProductLines';
+import VisitDialog, { type VisitPanel } from '../components/VisitDialog';
+import {
+  eyeForSave,
+  billSummary,
+  byVisitId,
+  recordId as getVisitId,
+  visitRecords,
+  visitLabel,
+} from '../utils/customerProfile';
+import CustomerBanner from '../components/CustomerBanner';
+import './customer-profile.css';
 import ListError from '../components/ListError';
 import { readScopedRows } from '../services/pages';
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api';
 import PageSkeleton from '../components/PageSkeleton';
-import ShineCard from '../components/ShineCard';
+import OrderPrescription from '../components/OrderPrescription';
+import { icons, colors, reference as ref } from '../utils/orderStages';
+import { useAuth } from '../context/AuthContext';
+
 import { useTranslate } from '../context/TranslateContext';
 import { useToast } from '../context/ToastContext';
 import {
   ArrowLeft,
-  Mail,
   Phone,
   MapPin,
   Calendar,
   Receipt,
   Eye,
-  ClipboardList,
+  Package,
   ShoppingCart,
   Edit3,
   Plus,
   Save,
   X,
   User,
+  ChevronLeft,
+  Repeat,
   ChevronRight,
-  Clock,
-  MapPinned,
-  IdCard,
-  Wallet,
+  Glasses,
+  Layers,
+  Search,
+  Download,
   TrendingUp,
   Stethoscope,
 } from 'lucide-react';
-import { compactRx } from '../utils/rx';
-import { toDateKey } from '../utils/date';
-import PowerSelect, { type PowerKind } from '../components/smart/PowerSelect';
+
+import { todayStr, toDateKey } from '../utils/date';
+import PrescriptionEditor from '../components/PrescriptionEditor';
+import PrescriptionDetails from '../components/PrescriptionDetails';
+import DiscountSummary from '../components/DiscountSummary';
 import SmartSuggestInput from '../components/smart/SmartSuggestInput';
 import { useCustomerFieldSuggestions } from '../hooks/useCustomerSuggestions';
 
-const RX_FIELD_KIND: Record<'sph' | 'cyl' | 'axis' | 'va', PowerKind> = {
-  sph: 'sph',
-  cyl: 'cyl',
-  axis: 'axis',
-  va: 'va',
+const sections = {
+  visits: { icon: Calendar, tone: 'bg-sky-500/10 text-sky-700 dark:text-sky-300' },
+  prescriptions: { icon: Eye, tone: 'bg-violet-500/10 text-violet-700 dark:text-violet-300' },
+  orders: { icon: Package, tone: 'bg-amber-500/10 text-amber-800 dark:text-amber-300' },
+  bills: { icon: Receipt, tone: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
 };
-
-function getVisitId(value: unknown): string | null {
-  if (!value) return null;
-  if (typeof value === 'string') return value;
-  if (typeof value === 'object') {
-    const obj = value as Record<string, any>;
-    if (obj._id) return getVisitId(obj._id);
-    if (obj.toString && obj.toString !== Object.prototype.toString) return obj.toString();
-  }
-  return null;
+function SectionTitle({
+  kind,
+  children,
+  nested = false,
+}: {
+  kind: keyof typeof sections;
+  children: React.ReactNode;
+  nested?: boolean;
+}) {
+  const { icon: Icon, tone } = sections[kind];
+  const Tag = nested ? 'h3' : 'h2';
+  return (
+    <Tag className="flex items-center gap-2.5 min-w-0 font-bold text-base tracking-tight text-th-text">
+      <span className={'grid place-items-center shrink-0 w-8 h-8 rounded-lg ' + tone}>
+        <Icon size={18} aria-hidden="true" />
+      </span>
+      {children}
+    </Tag>
+  );
 }
 
-function hasPrescriptionData(prescription: any): boolean {
-  if (!prescription || typeof prescription !== 'object') return false;
-  const stack = [prescription];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (typeof current === 'number') return !Number.isNaN(current);
-    if (typeof current === 'string') {
-      const trimmed = current.trim();
-      if (trimmed && !Number.isNaN(Number(trimmed))) return true;
-      continue;
-    }
-    if (Array.isArray(current)) {
-      stack.push(...current);
-      continue;
-    }
-    if (current && typeof current === 'object') stack.push(...Object.values(current));
-  }
-  return false;
-}
-
-function findLinkedPrescription(prescriptions: any[], visit: any) {
-  const visitId = getVisitId(visit?._id);
-  const exactMatch = prescriptions.find((p: any) => getVisitId(p.visitId) === visitId);
-  if (exactMatch) return exactMatch;
-  const dataPrescriptions = prescriptions.filter((p: any) => hasPrescriptionData(p));
-  if (dataPrescriptions.length === 0) return null;
-  const visitDate = visit?.visitDate ? toDateKey(visit.visitDate) : null;
-  const dateMatch = visitDate
-    ? dataPrescriptions.find((p: any) => {
-        const createdDate = p.createdAt ? toDateKey(p.createdAt) : null;
-        return createdDate === visitDate;
-      })
-    : null;
-  if (dateMatch) return dateMatch;
-  return dataPrescriptions[0];
-}
+const dateFormat = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+const date = (value?: string) =>
+  value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : '—';
+const money = (n: number) =>
+  Number.isFinite(n) ? '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '—';
+const action =
+  'inline-flex items-center justify-center gap-2 rounded-lg px-3 min-h-11 text-sm font-semibold border border-th-border hover:bg-th-hover';
+const primary =
+  'inline-flex items-center justify-center gap-1.5 rounded-lg px-3 min-h-11 bg-[#1ed760] text-black text-sm font-semibold hover:brightness-105';
+const link =
+  'inline-flex items-center gap-1 text-sm font-medium min-h-10 text-emerald-700 dark:text-emerald-300 hover:underline';
 
 const inputCls =
   'w-full bg-th-hover text-th-text placeholder-th-secondary px-3 py-2.5 rounded-md text-base outline-none focus:ring-1 focus:ring-[#1ed760] transition-shadow';
 const labelCls = 'text-sm font-bold uppercase tracking-wider text-th-secondary mb-1 block';
 
-function EyeRow({ label, data }: { label: string; data: any }) {
-  const sph =
-    data.sph != null
-      ? data.sph > 0
-        ? `+${Number(data.sph).toFixed(2)}`
-        : Number(data.sph).toFixed(2)
-      : '—';
-  const cyl =
-    data.cyl != null
-      ? data.cyl > 0
-        ? `+${Number(data.cyl).toFixed(2)}`
-        : Number(data.cyl).toFixed(2)
-      : '—';
-  const axis = data.axis != null ? `× ${data.axis}` : '—';
-  return (
-    <div className="text-base text-th-secondary mb-1.5 last:mb-0">
-      <span className="font-bold text-th-text bg-th-border px-1.5 py-0.5 rounded text-sm mr-1.5">
-        {label}
-      </span>
-      <span className="text-th-secondary">SPH</span>{' '}
-      <span className="font-semibold text-th-text">{sph}</span>
-      <span className="text-[#535353] mx-1">|</span>
-      <span className="text-th-secondary">CYL</span>{' '}
-      <span className="font-semibold text-th-text">{cyl}</span>
-      <span className="text-[#535353] mx-1">|</span>
-      <span className="text-th-secondary">AXIS</span>{' '}
-      <span className="font-semibold text-th-text">{axis}</span>
-      {data.va && (
-        <>
-          <span className="text-[#535353] mx-1">|</span>
-          <span className="text-th-secondary">VA</span>{' '}
-          <span className="font-semibold text-th-text">{data.va}</span>
-        </>
-      )}
-    </div>
-  );
+export default function CustomerDetail() {
+  const { id } = useParams();
+  const { currentBranchId } = useAuth();
+  return <CustomerProfile key={currentBranchId + ':' + id} />;
 }
 
-export default function CustomerDetail() {
+function CustomerProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { uiT } = useTranslate();
   const toast = useToast();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [customer, setCustomer] = useState<any>(null);
   const [visits, setVisits] = useState<any[]>([]);
   const [prescriptions, setPrescriptions] = useState<any[]>([]);
   const [bills, setBills] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [tab, setTab] = useState<'overview' | 'visits' | 'prescriptions' | 'bills' | 'orders'>(
-    'overview'
+    () => {
+      const key = searchParams.get('tab');
+      return key === 'visits' || key === 'orders' || key === 'bills' || key === 'prescriptions'
+        ? key
+        : 'overview';
+    }
   );
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState<any>({});
@@ -157,9 +138,7 @@ export default function CustomerDetail() {
   const [editingVisit, setEditingVisit] = useState(false);
   const [editVisitForm, setEditVisitForm] = useState<any>({});
   const [savingVisit, setSavingVisit] = useState(false);
-  const [editingBillAdvance, setEditingBillAdvance] = useState(false);
-  const [editBillAdvanceAmount, setEditBillAdvanceAmount] = useState(0);
-  const [savingBillAdvance, setSavingBillAdvance] = useState(false);
+
   const [editingRx, setEditingRx] = useState(false);
   const [editRxForm, setEditRxForm] = useState<any>({});
   const [savingRx, setSavingRx] = useState(false);
@@ -178,21 +157,28 @@ export default function CustomerDetail() {
     editing
   );
 
-  const linkedPrescription = useMemo(() => {
-    if (!selectedVisit) return null;
-    return prescriptions.find((p: any) => p.visitId === selectedVisit._id) || null;
-  }, [selectedVisit, prescriptions]);
-
-  const linkedOrder = useMemo(() => {
-    if (!selectedVisit) return null;
-    return orders.find((o: any) => o.visitId === selectedVisit._id) || null;
-  }, [selectedVisit, orders]);
-
-  const linkedBill = useMemo(() => {
-    if (!selectedVisit) return null;
-    return bills.find((b: any) => b.visitId === selectedVisit._id) || null;
-  }, [selectedVisit, bills]);
-
+  const tabBar = React.useRef<HTMLElement>(null);
+  const [focusId, setFocusId] = useState('');
+  const [search, setSearch] = useState('');
+  const [limit, setLimit] = useState(25);
+  const index = React.useMemo(
+    () => ({ rx: byVisitId(prescriptions), orders: byVisitId(orders), bills: byVisitId(bills) }),
+    [prescriptions, orders, bills]
+  );
+  const selectedIndex = visits.findIndex((v) => v._id === selectedVisit?._id);
+  const selectedId = selectedVisit?._id;
+  const visitOrders = index.orders.get(selectedId) || [];
+  const visitBills = index.bills.get(selectedId) || [];
+  const visitRx = index.rx.get(selectedId) || [];
+  const linkedPrescription = visitRx.find((r) => r._id === focusId) || visitRx[0];
+  const { order: linkedOrder, bill: linkedBill } = visitRecords(visitOrders, visitBills, focusId);
+  const priorVisit =
+    selectedIndex >= 0 ? visits.slice(selectedIndex + 1).find((v) => index.rx.has(v._id)) : null;
+  const priorRx = priorVisit && index.rx.get(priorVisit._id)?.[0];
+  const purpose = (v: any) =>
+    v.visitType === 'new' && index.rx.has(v._id) && !index.orders.has(v._id)
+      ? uiT('Prescription only', 'केवल पर्चा')
+      : visitLabel(v.visitType, uiT);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -201,6 +187,8 @@ export default function CustomerDetail() {
     const { signal } = controller;
     setFailed(false);
     setCustomer(null);
+    setSelectedVisit(null);
+    setFocusId('');
     Promise.all([
       api.get<any>('/api/customers/' + encodeURIComponent(id)),
       ...['visits', 'prescriptions', 'bills', 'orders'].map((resource) =>
@@ -225,14 +213,30 @@ export default function CustomerDetail() {
 
   useEffect(() => {
     const visitId = searchParams.get('visitId');
-    if (visitId && visits.length > 0) {
-      setTab('visits');
-      setTimeout(() => {
-        const el = document.getElementById(`visit-${visitId}`);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 300);
+    if (!visitId || !customer) return;
+    const match = visits.find((v) => v._id === visitId);
+    if (match) openVisitDetail(match, searchParams.get('orderId') || '');
+    else toast.error(uiT('Visit unavailable', 'विज़िट नहीं मिली'));
+    setSearchParams({ tab: 'visits' }, { replace: true });
+    setTab('visits');
+  }, [customer, visits, searchParams, setSearchParams, toast, uiT]);
+  useEffect(() => {
+    function escape(e: KeyboardEvent) {
+      if (
+        !selectedVisit &&
+        e.key === 'Escape' &&
+        !saving &&
+        !savingRx &&
+        !savingVisit &&
+        !savingOrder &&
+        !savingBill
+      ) {
+        setEditing(false);
+      }
     }
-  }, [searchParams, visits]);
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [selectedVisit, saving, savingRx, savingVisit, savingOrder, savingBill]);
 
   if (failed) return <ListError retry={() => setAttempt((n) => n + 1)} />;
   if (!customer) return <PageSkeleton page="customerdetail" />;
@@ -245,7 +249,7 @@ export default function CustomerDetail() {
       alternateMobile: customer.alternateMobile || '',
       address: customer.address || '',
       city: customer.city || '',
-      age: customer.age || '',
+      age: customer.age ?? '',
       gender: customer.gender || '',
       tags: customer.tags?.join(', ') || '',
     });
@@ -253,17 +257,26 @@ export default function CustomerDetail() {
   }
 
   async function handleEditSave() {
+    if (!editForm.name?.trim() || !editForm.mobile?.trim())
+      return toast.error(uiT('Enter a name and phone number', 'नाम और फ़ोन दर्ज करें'));
+    if (
+      editForm.age !== '' &&
+      (!Number.isInteger(Number(editForm.age)) ||
+        Number(editForm.age) < 0 ||
+        Number(editForm.age) > 150)
+    )
+      return toast.error(uiT('Check age', 'आयु जाँचें'));
     setSaving(true);
     try {
       const payload = {
-        name: editForm.name,
-        email: editForm.email || undefined,
-        mobile: editForm.mobile || undefined,
-        alternateMobile: editForm.alternateMobile || undefined,
-        address: editForm.address || undefined,
-        city: editForm.city || undefined,
-        age: editForm.age ? Number(editForm.age) : undefined,
-        gender: editForm.gender || undefined,
+        name: editForm.name.trim(),
+        email: editForm.email?.trim() || '',
+        mobile: editForm.mobile?.trim() || '',
+        alternateMobile: editForm.alternateMobile?.trim() || '',
+        address: editForm.address?.trim() || '',
+        city: editForm.city?.trim() || '',
+        age: editForm.age !== '' ? Number(editForm.age) : null,
+        gender: editForm.gender?.trim() || '',
         tags:
           typeof editForm.tags === 'string'
             ? editForm.tags
@@ -292,10 +305,20 @@ export default function CustomerDetail() {
   async function handleVisitSave() {
     setSavingVisit(true);
     try {
-      const res = await api.put<any>(`/api/visits/${selectedVisit._id}`, editVisitForm);
+      const payload = { ...editVisitForm };
+      if (payload.visitType === 'direct_sell') delete payload.visitType;
+      const res = await api.put<any>(`/api/visits/${selectedVisit._id}`, payload);
       if (res.success) {
         setSelectedVisit(res.data);
-        setVisits((prev: any[]) => prev.map((v: any) => (v._id === res.data._id ? res.data : v)));
+        setVisits((prev: any[]) =>
+          prev
+            .map((v: any) => (v._id === res.data._id ? res.data : v))
+            .sort(
+              (a, b) =>
+                Date.parse(b.visitDate) - Date.parse(a.visitDate) ||
+                Date.parse(b.createdAt) - Date.parse(a.createdAt)
+            )
+        );
         setEditingVisit(false);
         toast.success(uiT('Visit updated', 'विज़िट अपडेट हो गई'));
       } else {
@@ -308,38 +331,8 @@ export default function CustomerDetail() {
     }
   }
 
-  async function handleBillAdvanceSave() {
-    setSavingBillAdvance(true);
-    try {
-      const res: any = await api.put(`/api/bills/${linkedBill._id}`, {
-        advancePaid: Number(editBillAdvanceAmount),
-      });
-      if (res.success) {
-        setBills((prev: any[]) => prev.map((b: any) => (b._id === res.data._id ? res.data : b)));
-        setEditingBillAdvance(false);
-        const custRes: any = await api.get(`/api/customers/${id}`);
-        if (custRes.success) setCustomer(custRes.data);
-        const paymentsRes: any = await api.get(`/api/payments?billId=${linkedBill._id}`);
-        const paymentsList =
-          (paymentsRes.data as any)?.data ||
-          ((Array.isArray(paymentsRes.data) ? paymentsRes.data : []) as any[]);
-        if (paymentsRes.success && paymentsList.length > 0) {
-          await api.put(`/api/payments/${paymentsList[0]._id}`, {
-            amount: Number(editBillAdvanceAmount),
-          });
-        }
-        toast.success(uiT('Payment updated', 'भुगतान अपडेट हो गया'));
-      } else {
-        toast.error(res.message || uiT('Failed to save', 'सहेजने में विफल'));
-      }
-    } catch (e: any) {
-      toast.error(e.message || uiT('Something went wrong', 'कुछ गड़बड़ हो गई'));
-    } finally {
-      setSavingBillAdvance(false);
-    }
-  }
-
-  function openVisitDetail(v: any) {
+  function openVisitDetail(v: any, recordId = '') {
+    setFocusId(recordId);
     setSelectedVisit(v);
     setEditVisitForm({
       visitDate: v.visitDate ? toDateKey(v.visitDate) : '',
@@ -348,7 +341,7 @@ export default function CustomerDetail() {
       remarks: v.remarks || '',
     });
     setEditingVisit(false);
-    setEditingBillAdvance(false);
+
     setEditingRx(false);
     setEditingOrder(false);
     setEditingBill(false);
@@ -357,46 +350,10 @@ export default function CustomerDetail() {
   function openRxEdit() {
     const p = linkedPrescription;
     setEditRxForm({
-      rightEye: {
-        dv: {
-          sph: p?.rightEye?.dv?.sph ?? '',
-          cyl: p?.rightEye?.dv?.cyl ?? '',
-          axis: p?.rightEye?.dv?.axis ?? '',
-          va: p?.rightEye?.dv?.va || '',
-        },
-        nv: {
-          sph: p?.rightEye?.nv?.sph ?? '',
-          cyl: p?.rightEye?.nv?.cyl ?? '',
-          axis: p?.rightEye?.nv?.axis ?? '',
-          va: p?.rightEye?.nv?.va || '',
-        },
-        pc: {
-          sph: p?.rightEye?.pc?.sph ?? '',
-          cyl: p?.rightEye?.pc?.cyl ?? '',
-          axis: p?.rightEye?.pc?.axis ?? '',
-          va: p?.rightEye?.pc?.va || '',
-        },
-      },
-      leftEye: {
-        dv: {
-          sph: p?.leftEye?.dv?.sph ?? '',
-          cyl: p?.leftEye?.dv?.cyl ?? '',
-          axis: p?.leftEye?.dv?.axis ?? '',
-          va: p?.leftEye?.dv?.va || '',
-        },
-        nv: {
-          sph: p?.leftEye?.nv?.sph ?? '',
-          cyl: p?.leftEye?.nv?.cyl ?? '',
-          axis: p?.leftEye?.nv?.axis ?? '',
-          va: p?.leftEye?.nv?.va || '',
-        },
-        pc: {
-          sph: p?.leftEye?.pc?.sph ?? '',
-          cyl: p?.leftEye?.pc?.cyl ?? '',
-          axis: p?.leftEye?.pc?.axis ?? '',
-          va: p?.leftEye?.pc?.va || '',
-        },
-      },
+      rightEye: p?.rightEye || {},
+      leftEye: p?.leftEye || {},
+      pdRight: p?.pdRight || '',
+      pdLeft: p?.pdLeft || '',
       pd: p?.pd || '',
       problems: p?.problems || '',
       notes: p?.notes || '',
@@ -404,43 +361,21 @@ export default function CustomerDetail() {
     setEditingRx(true);
   }
 
-  function cleanEyeEdit(eye: any) {
-    const out: any = {};
-    for (const sub of ['dv', 'nv', 'pc'] as const) {
-      const s = eye[sub];
-      if (!s) continue;
-      const has = ['sph', 'cyl', 'axis', 'va'].some(
-        (k) => s[k] !== '' && s[k] != null && s[k] !== ''
-      );
-      if (has) {
-        out[sub] = {};
-        for (const k of ['sph', 'cyl', 'axis', 'va'] as const) {
-          if (s[k] !== '' && s[k] != null && s[k] !== '') {
-            out[sub][k] = k === 'va' ? s[k] : Number(s[k]);
-          }
-        }
-      }
-    }
-    return Object.keys(out).length ? out : undefined;
-  }
-
   async function handleRxSave() {
+    if (editRxForm.pd && !(Number(editRxForm.pd) > 0))
+      return toast.error(uiT('Check total PD.', 'कुल PD जाँचें।'));
+    if ((editRxForm.pdRight || editRxForm.pdLeft) && !editRxForm.pd)
+      return toast.error(uiT('Enter both PD values', 'दोनों PD भरें'));
     setSavingRx(true);
     try {
       const payload: any = {
-        rightEye: {
-          dv: cleanEyeEdit(editRxForm.rightEye?.dv),
-          nv: cleanEyeEdit(editRxForm.rightEye?.nv),
-          pc: cleanEyeEdit(editRxForm.rightEye?.pc),
-        },
-        leftEye: {
-          dv: cleanEyeEdit(editRxForm.leftEye?.dv),
-          nv: cleanEyeEdit(editRxForm.leftEye?.nv),
-          pc: cleanEyeEdit(editRxForm.leftEye?.pc),
-        },
-        pd: editRxForm.pd || undefined,
+        rightEye: eyeForSave(editRxForm.rightEye),
+        leftEye: eyeForSave(editRxForm.leftEye),
+        pdRight: editRxForm.pdRight || '',
+        pdLeft: editRxForm.pdLeft || '',
+        pd: editRxForm.pd || '',
         problems: editRxForm.problems || '',
-        notes: editRxForm.notes || undefined,
+        notes: editRxForm.notes || '',
       };
       const res = await api.put<any>(`/api/prescriptions/${linkedPrescription._id}`, payload);
       if (res.success) {
@@ -478,7 +413,7 @@ export default function CustomerDetail() {
       accessories: o?.accessories?.join(', ') || '',
       quantity: o?.quantity ?? 1,
       deliveryDate: o?.deliveryDate ? toDateKey(o.deliveryDate) : '',
-      status: o?.status || 'Draft',
+
       labAssigned: o?.labAssigned || '',
       labExpectedDate: o?.labExpectedDate ? toDateKey(o.labExpectedDate) : '',
       labRemarks: o?.labRemarks || '',
@@ -490,18 +425,18 @@ export default function CustomerDetail() {
     setSavingOrder(true);
     try {
       const payload: any = {
-        frame: editOrderForm.frame || undefined,
-        frameBrand: editOrderForm.frameBrand || undefined,
-        frameModel: editOrderForm.frameModel || undefined,
-        frameColor: editOrderForm.frameColor || undefined,
-        frameSize: editOrderForm.frameSize || undefined,
+        frame: editOrderForm.frame || '',
+        frameBrand: editOrderForm.frameBrand || '',
+        frameModel: editOrderForm.frameModel || '',
+        frameColor: editOrderForm.frameColor || '',
+        frameSize: editOrderForm.frameSize || '',
         framePrice: editOrderForm.framePrice !== '' ? Number(editOrderForm.framePrice) : undefined,
-        lens: editOrderForm.lens || undefined,
-        lensBrand: editOrderForm.lensBrand || undefined,
-        lensType: editOrderForm.lensType || undefined,
-        lensIndex: editOrderForm.lensIndex || undefined,
+        lens: editOrderForm.lens || '',
+        lensBrand: editOrderForm.lensBrand || '',
+        lensType: editOrderForm.lensType || '',
+        lensIndex: editOrderForm.lensIndex || '',
         lensPrice: editOrderForm.lensPrice !== '' ? Number(editOrderForm.lensPrice) : undefined,
-        coating: editOrderForm.coating || undefined,
+        coating: editOrderForm.coating || '',
         coatingPrice:
           editOrderForm.coatingPrice !== '' ? Number(editOrderForm.coatingPrice) : undefined,
         accessories: editOrderForm.accessories
@@ -509,17 +444,19 @@ export default function CustomerDetail() {
               .split(',')
               .map((s: string) => s.trim())
               .filter(Boolean)
-          : undefined,
+          : [],
         quantity: Number(editOrderForm.quantity) || 1,
-        deliveryDate: editOrderForm.deliveryDate || undefined,
-        status: editOrderForm.status || undefined,
-        labAssigned: editOrderForm.labAssigned || undefined,
-        labExpectedDate: editOrderForm.labExpectedDate || undefined,
-        labRemarks: editOrderForm.labRemarks || undefined,
+        deliveryDate: editOrderForm.deliveryDate || '',
+
+        labAssigned: editOrderForm.labAssigned || '',
+        labExpectedDate: editOrderForm.labExpectedDate || '',
+        labRemarks: editOrderForm.labRemarks || '',
       };
       const res = await api.put<any>(`/api/orders/${linkedOrder._id}`, payload);
       if (res.success) {
-        setOrders((prev: any[]) => prev.map((o: any) => (o._id === res.data._id ? res.data : o)));
+        setOrders((prev: any[]) =>
+          prev.map((o: any) => (o._id === res.data._id ? { ...o, ...res.data } : o))
+        );
         setEditingOrder(false);
         toast.success(uiT('Order updated', 'ऑर्डर अपडेट हो गया'));
       } else {
@@ -542,7 +479,6 @@ export default function CustomerDetail() {
       })) || [{ description: '', quantity: '', unitPrice: '' }],
       discount: String(b?.discount ?? ''),
       tax: String(b?.tax ?? ''),
-      advancePaid: String(b?.advancePaid ?? ''),
     });
     setEditingBill(true);
   }
@@ -574,19 +510,40 @@ export default function CustomerDetail() {
     try {
       const items = (editBillForm.items || []).map((it: any) => ({
         description: it.description || 'Item',
-        quantity: Number(it.quantity) || 1,
+        quantity: Number(it.quantity),
         unitPrice: Number(it.unitPrice) || 0,
       }));
-      const payload: any = { items };
-      if (editBillForm.discount !== '' && editBillForm.discount != null)
-        payload.discount = Number(editBillForm.discount);
-      if (editBillForm.tax !== '' && editBillForm.tax != null)
-        payload.tax = Number(editBillForm.tax);
-      if (editBillForm.advancePaid !== '' && editBillForm.advancePaid != null)
-        payload.advancePaid = Number(editBillForm.advancePaid);
+      if (
+        !items.length ||
+        items.some(
+          (it: { quantity: number; unitPrice: number }) =>
+            !(Number.isInteger(it.quantity) && it.quantity > 0) || it.unitPrice < 0
+        )
+      )
+        return toast.error(uiT('Check bill items', 'आइटम जाँचें'));
+      const payload = {
+        items,
+        discount: Number(editBillForm.discount || 0),
+        tax: Number(editBillForm.tax || 0),
+      };
+      const amount =
+        items.reduce(
+          (total: number, item: { quantity: number; unitPrice: number }) =>
+            total + item.quantity * item.unitPrice,
+          0
+        ) -
+        payload.discount +
+        payload.tax;
+      if (amount + 0.001 < linkedBill.advancePaid)
+        return toast.error(
+          uiT('Total cannot be below the amount already paid', 'कुल राशि भुगतान से कम नहीं हो सकती')
+        );
+
       const res = await api.put<any>(`/api/bills/${linkedBill._id}`, payload);
       if (res.success) {
-        setBills((prev: any[]) => prev.map((b: any) => (b._id === res.data._id ? res.data : b)));
+        setBills((prev: any[]) =>
+          prev.map((b: any) => (b._id === res.data._id ? { ...b, ...res.data } : b))
+        );
         setEditingBill(false);
         const custRes: any = await api.get(`/api/customers/${id}`);
         if (custRes.success) setCustomer(custRes.data);
@@ -601,1114 +558,1126 @@ export default function CustomerDetail() {
     }
   }
 
+  const panels: VisitPanel[] = [];
+  const title = (kind: keyof typeof sections, text: string) => (
+    <SectionTitle nested kind={kind}>
+      {text}
+    </SectionTitle>
+  );
+  const visitTitle = title('visits', uiT('Visit details', 'विज़िट विवरण'));
+  const rxTitle = title('prescriptions', uiT('Prescription', 'प्रिस्क्रिप्शन'));
+  const orderTitle = title('orders', uiT('Order', 'ऑर्डर'));
+  const billTitle = title('bills', uiT('Bill', 'बिल'));
+  if (linkedPrescription)
+    panels.push({
+      key: 'prescriptions',
+      title: rxTitle,
+      label: uiT('Rx', 'पर्चा'),
+      edit: openRxEdit,
+      content: (
+        <>
+          <div className="flex items-center justify-between gap-2 text-xs text-th-secondary">
+            <span>{date(selectedVisit?.visitDate || linkedPrescription.createdAt)}</span>
+            {linkedPrescription.pd && (
+              <strong className="text-th-text">
+                PD {linkedPrescription.pd}{' '}
+                {linkedPrescription.pdRight &&
+                  ' · OD ' + linkedPrescription.pdRight + ' / OS ' + linkedPrescription.pdLeft}
+              </strong>
+            )}
+          </div>
+          <OrderPrescription rx={linkedPrescription} embedded />
+          <SendDocument kind="rx" id={linkedPrescription._id} />
+          {priorRx && (
+            <details className="text-xs text-th-secondary border-y border-th-border py-2">
+              <summary className="cursor-pointer font-medium">
+                {uiT('Compare previous Rx', 'पिछला पर्चा देखें')} · {date(priorVisit.visitDate)}
+              </summary>
+              <div className="pt-2 space-y-1 text-th-text">
+                <OrderPrescription rx={priorRx} embedded />
+                {priorRx.pd && <p>PD {priorRx.pd} mm</p>}
+              </div>
+            </details>
+          )}
+          {linkedPrescription.problems && (
+            <p>
+              <span className="text-th-secondary">{uiT('Problems', 'समस्या')} · </span>
+              {linkedPrescription.problems}
+            </p>
+          )}
+          {linkedPrescription.notes && (
+            <p>
+              <span className="text-th-secondary">{uiT('Notes', 'नोट्स')} · </span>
+              {linkedPrescription.notes}
+            </p>
+          )}
+        </>
+      ),
+    });
+  if (linkedOrder) {
+    const o = linkedOrder;
+    const shipping = o.deliveries?.[0];
+    const status = o.status as keyof typeof icons;
+    const Status = icons[status] || Package;
+    panels.push({
+      key: 'orders',
+      title: orderTitle,
+      label: uiT('Order', 'ऑर्डर'),
+      edit: openOrderEdit,
+      content: (
+        <>
+          <div className="flex items-center gap-2 justify-between text-xs">
+            <Link className="customer-record-link" to={orderUrl(o)}>
+              {ref(o)}
+            </Link>
+            <span
+              className={
+                'flex gap-1.5 items-center px-2 py-1 rounded-md font-semibold ' + colors[status]
+              }
+            >
+              <Status size={15} />
+              {status}
+            </span>
+          </div>
+          {[
+            {
+              icon: Glasses,
+              label: uiT('Frame', 'फ्रेम'),
+              text: [o.frameBrand, o.frameModel, o.frameColor, o.frameSize, o.frame]
+                .filter(Boolean)
+                .join(' · '),
+              qty: o.quantity,
+              price: o.framePrice,
+              expiry: '',
+            },
+            ...(o.extraFrames || []).map((f: any) => ({
+              icon: Glasses,
+              label: uiT('Frame', 'फ्रेम'),
+              text: [f.brand, f.model, f.color, f.sku].filter(Boolean).join(' · '),
+              qty: f.qty,
+              price: f.price,
+              expiry: '',
+            })),
+            ...(o.lensDetails?.length ? o.lensDetails : [{}]).map((l: any, i: number) => ({
+              icon: Layers,
+              label: uiT('Lens', 'लेंस'),
+              qty: l.qty,
+              price: i ? l.price : o.lensPrice,
+              expiry: l.expiry,
+              text: [
+                i ? l.brand : o.lensBrand,
+                i
+                  ? [
+                      l.design,
+                      l.eye === 'Right'
+                        ? uiT('Right OD · half pair', 'दायाँ OD · आधा जोड़ा')
+                        : l.eye === 'Left'
+                          ? uiT('Left OS · half pair', 'बायाँ OS · आधा जोड़ा')
+                          : '',
+                      ...(l.features || []),
+                      l.layers,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : displayLensType(o.lensType),
+                i ? l.index : o.lensIndex,
+                i ? l.coating : o.coating,
+                i ? l.sku : o.lens,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            })),
+            ...(o.accessories || []).map((a: string, i: number) => {
+              const data = o.accessoryDetails?.[i]?.name === a ? o.accessoryDetails[i] : undefined;
+              return {
+                icon: ShoppingCart,
+                label: uiT('Accessory', 'एक्सेसरी'),
+                text: a,
+                qty: data?.qty,
+                price: data?.price,
+                expiry: '',
+              };
+            }),
+          ].map(({ icon: Icon, label, text, price, qty, expiry }, i) =>
+            text || price > 0 ? (
+              <div className="flex items-start gap-2" key={i}>
+                <Icon size={17} className="shrink-0 mt-0.5 text-th-secondary" />
+                <div className="flex-1">
+                  <div className="text-xs text-th-secondary">
+                    {label}
+                    {qty > 1 && ' × ' + qty}
+                  </div>
+                  <strong className="font-semibold">{text || '—'}</strong>
+                  {expiry && (
+                    <div
+                      className={
+                        'text-xs mt-1 ' +
+                        (expiry < todayStr() ? 'text-red-500' : 'text-th-secondary')
+                      }
+                    >
+                      {expiry < todayStr() ? uiT('Expired', 'समाप्त') : uiT('Expires', 'समाप्ति')} ·{' '}
+                      {date(expiry)}
+                    </div>
+                  )}
+                </div>
+                {price > 0 && <span>{money(price * (qty || 1))}</span>}
+              </div>
+            ) : null
+          )}
+          <dl className="space-y-1.5 empty:hidden border-t border-th-border pt-3">
+            {[
+              [uiT('Coating cost', 'कोटिंग लागत'), o.coatingPrice > 0 && money(o.coatingPrice)],
+              [uiT('Lab', 'लैब'), o.labAssigned],
+              [uiT('Lab due', 'लैब तिथि'), o.labExpectedDate && date(o.labExpectedDate)],
+              [
+                uiT('Delivery due', 'डिलीवरी तिथि'),
+                (o.deliveryDate || shipping?.expectedDeliveryDate) &&
+                  date(o.deliveryDate || shipping?.expectedDeliveryDate),
+              ],
+              [uiT('Delivery address', 'डिलीवरी पता'), shipping?.address],
+              [uiT('Delivery status', 'डिलीवरी स्थिति'), shipping?.status],
+              [
+                uiT('Delivered', 'डिलीवर हुआ'),
+                (o.actualDeliveryDate || shipping?.actualDeliveryDate) &&
+                  date(o.actualDeliveryDate || shipping?.actualDeliveryDate),
+              ],
+              [uiT('Lab remarks', 'लैब टिप्पणी'), o.labRemarks],
+            ].map(([label, value]) =>
+              value ? (
+                <div className="flex justify-between gap-3" key={label}>
+                  <dt className="text-th-secondary shrink-0">{label}</dt>
+                  <dd className="text-right font-medium">{value}</dd>
+                </div>
+              ) : null
+            )}
+          </dl>
+          <div className="mt-auto flex flex-wrap justify-between items-center gap-x-3">
+            {status === 'Ready' ? (
+              <button className={primary} onClick={() => navigate('/pickup?orderId=' + o._id)}>
+                {uiT('Open pickup', 'पिकअप खोलें')}
+              </button>
+            ) : (
+              status !== 'Cancelled' && (
+                <button
+                  className={link}
+                  onClick={() => navigate('/customers/' + id + '/create-visit?repeat=' + o._id)}
+                >
+                  <Repeat size={15} />
+                  {uiT('Repeat order', 'फिर ऑर्डर करें')}
+                </button>
+              )
+            )}
+            <button className={link} onClick={() => navigate(orderUrl(o))}>
+              {uiT('View order', 'ऑर्डर देखें')}
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        </>
+      ),
+    });
+  }
+  if (linkedBill) {
+    const bill = linkedBill,
+      cancelled = bill.status === 'Cancelled';
+    panels.push({
+      key: 'bills',
+      title: billTitle,
+      label: uiT('Bill', 'बिल'),
+      edit: cancelled ? undefined : openBillEdit,
+      content: (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <Link className="customer-record-link" to={billUrl(bill)}>
+              {bill.billNumber}
+            </Link>
+            {cancelled ? (
+              uiT('Cancelled', 'रद्द')
+            ) : (
+              <div className="flex items-center gap-2">
+                <SendDocument kind="bill" id={bill._id} />
+                <button
+                  onClick={() => download(bill)}
+                  className="inline-flex gap-1 items-center hover:underline font-medium"
+                >
+                  <Download size={15} />
+                  PDF
+                </button>
+              </div>
+            )}
+          </div>
+          <ul className="divide-y divide-th-border [&_strong]:whitespace-nowrap">
+            {bill.items?.map((it: any, i: number) => (
+              <li key={i} className="flex justify-between items-start gap-2 py-1.5">
+                <div>
+                  {displayBillItem(it.description)}
+                  {it.quantity != null && it.unitPrice != null && (
+                    <div className="text-xs text-th-secondary">
+                      {it.quantity} × {money(it.unitPrice)}
+                    </div>
+                  )}
+                </div>
+                <strong>{money(it.total ?? it.quantity * it.unitPrice)}</strong>
+              </li>
+            ))}
+          </ul>
+          <DiscountSummary entries={bill.discountDetails} />
+          <dl className="border-t border-th-border pt-3 space-y-1.5 tabular-nums">
+            {[
+              [uiT('Subtotal', 'उप-योग'), bill.subtotal],
+              [uiT('Total discounts', 'कुल छूट'), -bill.discount],
+              [uiT('GST', 'जीएसटी'), bill.tax],
+            ].map(([label, value]) =>
+              value ? (
+                <div className="flex justify-between text-th-secondary" key={label}>
+                  <dt>{label}</dt>
+                  <dd>{money(value)}</dd>
+                </div>
+              ) : null
+            )}
+            <div className="flex justify-between font-bold">
+              <dt>{uiT('Total', 'कुल')}</dt>
+              <dd>{money(bill.totalAmount)}</dd>
+            </div>
+            <div className="flex justify-between">
+              <dt>{uiT('Paid', 'भुगतान')}</dt>
+              <dd>{money(bill.advancePaid || 0)}</dd>
+            </div>
+          </dl>
+          {!!bill.payments?.length && (
+            <details className="text-xs">
+              <summary className="cursor-pointer font-medium">
+                {uiT('Payment history', 'भुगतान इतिहास')} ({bill.payments.length})
+              </summary>
+              {bill.payments.map((p: any) => (
+                <div className="flex justify-between gap-2 pt-2" key={p._id}>
+                  <span className="text-th-secondary">
+                    {date(p.paymentDate)} · {p.paymentMode}
+                  </span>
+                  <strong>{money(p.amount)}</strong>
+                </div>
+              ))}
+            </details>
+          )}
+          {!cancelled && (
+            <div className="flex items-center flex-wrap gap-2 justify-between mt-auto bg-th-elevated p-3 rounded-lg">
+              <div>
+                <div className="text-xs text-th-secondary">{uiT('Balance due', 'बकाया')}</div>
+                <strong className="text-lg tabular-nums">{money(bill.pendingAmount || 0)}</strong>
+              </div>
+              {bill.pendingAmount > 0 && (
+                <button className={primary} onClick={() => collect(bill)}>
+                  {uiT('Collect', 'भुगतान लें')}
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      ),
+    });
+  }
+  const editor = !selectedVisit
+    ? null
+    : editingVisit
+      ? {
+          title: visitTitle,
+          save: handleVisitSave,
+          cancel: () => setEditingVisit(false),
+          fields: (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="visit-date" className={labelCls}>
+                    {uiT('Visit Date', 'विज़िट तिथि')}
+                  </label>
+                  <input
+                    id="visit-date"
+                    type="date"
+                    required
+                    className={inputCls}
+                    value={editVisitForm.visitDate || ''}
+                    onChange={(e) =>
+                      setEditVisitForm({ ...editVisitForm, visitDate: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label htmlFor="visit-type" className={labelCls}>
+                    {uiT('Visit Type', 'विज़िट प्रकार')}
+                  </label>
+                  <select
+                    id="visit-type"
+                    className={inputCls}
+                    value={editVisitForm.visitType || 'new'}
+                    onChange={(e) =>
+                      setEditVisitForm({ ...editVisitForm, visitType: e.target.value })
+                    }
+                  >
+                    <option value="new">{uiT('New glasses', 'नया चश्मा')}</option>
+                    {selectedVisit?.visitType === 'direct_sell' && (
+                      <option value="direct_sell">{visitLabel('direct_sell', uiT)}</option>
+                    )}
+                    <option value="frame_change">{uiT('Frame Change', 'फ्रेम बदलाव')}</option>
+                    <option value="new_lens">{uiT('New Lens', 'नया लेंस')}</option>
+                    <option value="contact_lens">{uiT('Contact Lens', 'कॉन्टैक्ट लेंस')}</option>
+                    <option value="service">{uiT('Service', 'सेवा')}</option>
+                    <option value="other">{uiT('Other', 'अन्य')}</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="visit-doctor" className={labelCls}>
+                  {uiT('Doctor Name', 'डॉक्टर का नाम')}
+                </label>
+                <input
+                  id="visit-doctor"
+                  className={inputCls}
+                  value={editVisitForm.doctorName || ''}
+                  onChange={(e) =>
+                    setEditVisitForm({ ...editVisitForm, doctorName: e.target.value })
+                  }
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="visit-remarks" className={labelCls}>
+                  {uiT('Remarks', 'टिप्पणी')}
+                </label>
+                <textarea
+                  id="visit-remarks"
+                  className={inputCls}
+                  rows={2}
+                  value={editVisitForm.remarks || ''}
+                  onChange={(e) => setEditVisitForm({ ...editVisitForm, remarks: e.target.value })}
+                />
+              </div>
+            </div>
+          ),
+        }
+      : editingRx
+        ? {
+            title: rxTitle,
+            save: handleRxSave,
+            cancel: () => setEditingRx(false),
+            fields: (
+              <div className="space-y-3">
+                <PrescriptionEditor
+                  rx={editRxForm}
+                  onChange={(side, eye) => setEditRxForm({ ...editRxForm, [side]: eye })}
+                />
+                <PrescriptionDetails
+                  value={editRxForm}
+                  onChange={(patch) => setEditRxForm({ ...editRxForm, ...patch })}
+                />
+              </div>
+            ),
+          }
+        : editingOrder
+          ? {
+              title: orderTitle,
+              save: handleOrderSave,
+              cancel: () => setEditingOrder(false),
+              fields: (
+                <div className="grid gap-3 md:grid-cols-3">
+                  {[
+                    {
+                      label: uiT('Frame', 'फ्रेम'),
+                      fields: [
+                        ['frame', 'Frame', 'फ्रेम'],
+                        ['frameBrand', 'Brand', 'ब्रांड'],
+                        ['frameModel', 'Model', 'मॉडल'],
+                        ['frameColor', 'Color', 'रंग'],
+                        ['frameSize', 'Size', 'आकार'],
+                        ['framePrice', 'Price ₹', 'मूल्य ₹', 'number'],
+                        ['quantity', 'Quantity', 'मात्रा', 'number'],
+                      ],
+                    },
+                    {
+                      label: uiT('Lens', 'लेंस'),
+                      fields: [
+                        ['lens', 'Lens', 'लेंस'],
+                        ['lensBrand', 'Brand', 'ब्रांड'],
+                        ['lensType', 'Type', 'प्रकार'],
+                        ['lensIndex', 'Index', 'इंडेक्स'],
+                        ['lensPrice', 'Price ₹', 'मूल्य ₹', 'number'],
+                        ['coating', 'Coating', 'कोटिंग'],
+                        ['coatingPrice', 'Coating ₹', 'कोटिंग ₹', 'number'],
+                      ],
+                    },
+                    {
+                      label: uiT('Lab & delivery', 'लैब और डिलीवरी'),
+                      fields: [
+                        ['labAssigned', 'Lab', 'लैब'],
+                        ['labExpectedDate', 'Lab due', 'लैब तिथि', 'date'],
+                        ['deliveryDate', 'Delivery', 'डिलीवरी', 'date'],
+                        ['accessories', 'Accessories', 'सहायक'],
+                        ['labRemarks', 'Lab remarks', 'लैब टिप्पणी'],
+                      ],
+                    },
+                  ].map((group) => (
+                    <fieldset key={group.label} className="bg-th-elevated min-w-0 rounded-lg p-3">
+                      <h4 className="font-bold mb-2 text-sm">{group.label}</h4>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+                        {group.fields.map(([key, en, hi, type]) => (
+                          <label
+                            key={key}
+                            className={
+                              'min-w-0 ' +
+                              (key === 'labRemarks' ||
+                              key === 'accessories' ||
+                              type === 'date' ||
+                              key === 'labAssigned'
+                                ? 'col-span-2'
+                                : '')
+                            }
+                          >
+                            <span className="text-xs text-th-secondary block mb-1">
+                              {uiT(en, hi)}
+                            </span>
+                            <input
+                              className="w-full min-w-0 h-9 rounded-md bg-th-surface border border-th-border px-2 text-sm focus:border-[#1ed760] outline-none"
+                              type={type || 'text'}
+                              min={type === 'number' ? (key === 'quantity' ? 1 : 0) : undefined}
+                              step={type === 'number' && key !== 'quantity' ? '0.01' : undefined}
+                              required={type === 'number'}
+                              value={editOrderForm[key] ?? ''}
+                              onChange={(e) =>
+                                setEditOrderForm({ ...editOrderForm, [key]: e.target.value })
+                              }
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  ))}
+                </div>
+              ),
+            }
+          : editingBill
+            ? {
+                title: billTitle,
+                save: handleBillSave,
+                cancel: () => setEditingBill(false),
+                fields: (
+                  <div className="space-y-3">
+                    <div className="space-y-2">
+                      {(editBillForm.items || []).map((it: any, idx: number) => (
+                        <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                          <input
+                            className={`${inputCls} min-w-0 basis-full sm:flex-1`}
+                            placeholder={uiT('Item name', 'आइटम का नाम')}
+                            aria-label={uiT('Item', 'आइटम')}
+                            required
+                            value={displayBillItem(it.description)}
+                            onChange={(e) => updateBillItem(idx, 'description', e.target.value)}
+                          />
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            className={`${inputCls} min-w-0 w-14 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                            placeholder="Qty"
+                            aria-label={uiT('Quantity', 'मात्रा')}
+                            required
+                            min="1"
+                            value={it.quantity}
+                            onChange={(e) => updateBillItem(idx, 'quantity', e.target.value)}
+                          />
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            className={`${inputCls} min-w-0 w-20 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                            placeholder={uiT('Price', 'मूल्य')}
+                            aria-label={uiT('Price', 'मूल्य')}
+                            required
+                            min="0"
+                            step="0.01"
+                            value={it.unitPrice}
+                            onChange={(e) => updateBillItem(idx, 'unitPrice', e.target.value)}
+                          />
+                          <span className="text-base font-semibold text-th-text w-20 text-right">
+                            {money((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0))}
+                          </span>
+                          {editBillForm.items.length > 1 && (
+                            <button
+                              type="button"
+                              aria-label={uiT('Remove item', 'हटाएं')}
+                              onClick={() => removeBillItem(idx)}
+                              className="p-1 hover:bg-red-500/10 rounded text-red-400 transition-colors"
+                            >
+                              <X size={12} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addBillItem}
+                      className="flex items-center gap-1 text-sm font-semibold px-4 py-2 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
+                    >
+                      <Plus size={11} /> {uiT('Add Item', 'आइटम जोड़ें')}
+                    </button>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label htmlFor="visit-discount" className={labelCls}>
+                          {uiT('Discount', 'छूट')}
+                        </label>
+                        <input
+                          id="visit-discount"
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="0.01"
+                          className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                          value={editBillForm.discount ?? ''}
+                          onChange={(e) =>
+                            setEditBillForm((f: any) => ({ ...f, discount: e.target.value }))
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="visit-gst" className={labelCls}>
+                          {uiT('GST', 'जीएसटी')}
+                        </label>
+                        <input
+                          id="visit-gst"
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="0.01"
+                          className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                          value={editBillForm.tax ?? ''}
+                          onChange={(e) =>
+                            setEditBillForm((f: any) => ({ ...f, tax: e.target.value }))
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ),
+              }
+            : null;
   const tabs = [
     { key: 'overview', label: uiT('Overview', 'अवलोकन'), icon: User },
-    { key: 'visits', label: `${uiT('Visits', 'विज़िट')} (${visits.length})`, icon: ClipboardList },
+    {
+      key: 'visits',
+      label: `${uiT('Visits', 'विज़िट')} (${visits.length})`,
+      icon: sections.visits.icon,
+    },
     {
       key: 'prescriptions',
       label: `${uiT('Rx', 'प्रिस्क्रिप्शन')} (${prescriptions.length})`,
-      icon: Eye,
+      icon: sections.prescriptions.icon,
     },
-    { key: 'bills', label: `${uiT('Bills', 'बिल')} (${bills.length})`, icon: Receipt },
-    { key: 'orders', label: `${uiT('Orders', 'ऑर्डर')} (${orders.length})`, icon: ShoppingCart },
+    { key: 'bills', label: `${uiT('Bills', 'बिल')} (${bills.length})`, icon: sections.bills.icon },
+    {
+      key: 'orders',
+      label: `${uiT('Orders', 'ऑर्डर')} (${orders.length})`,
+      icon: sections.orders.icon,
+    },
   ] as const;
 
-  const latestRx = prescriptions[0] || null;
+  const { due, billed, priority } = billSummary(bills);
+  const unpaid = priority.filter((b) => b.status !== 'Cancelled' && b.pendingAmount > 0);
+  const active = orders.filter((o) => !['Delivered', 'Cancelled'].includes(o.status));
+  const overview = tab === 'overview';
+  const query = search.trim().toLowerCase();
+  const byVisit = new Map(visits.map((v) => [v._id, v]));
+  const matching = (values: unknown[]) =>
+    !query || values.filter(Boolean).join(' ').toLowerCase().includes(query);
+  const create = () => navigate('/customers/' + id + '/create-visit');
+  const collect = (bill: any) => navigate('/collect?billId=' + encodeURIComponent(bill._id));
+  const visitLink = (item: any) => {
+    const visit = byVisit.get(getVisitId(item.visitId));
+    return (
+      visit && (
+        <button className={link} onClick={() => openVisitDetail(visit, item._id)}>
+          {uiT('View visit', 'विज़िट देखें')} <ChevronRight size={15} />
+        </button>
+      )
+    );
+  };
+  function orderUrl(order: { _id: string }) {
+    return '/orders?' + new URLSearchParams({ search: ref(order), orderId: order._id });
+  }
+  function billUrl(bill: { _id: string }) {
+    return '/bills?' + new URLSearchParams({ customerId: id!, billId: bill._id });
+  }
+  function showTab(key: typeof tab) {
+    const bar = tabBar.current;
+    if (bar && bar.getBoundingClientRect().top < 64) {
+      bar.scrollIntoView({
+        block: 'start',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? 'instant'
+          : 'smooth',
+      });
+    }
+    setSearch('');
+    setTab(key);
+    setLimit(25);
+    setSearchParams(key === 'overview' ? {} : { tab: key }, { replace: true });
+  }
+  async function download(bill: any) {
+    try {
+      const [{ downloadBillPdf }, { settingsService }] = await Promise.all([
+        import('../utils/pdf'),
+        import('../services'),
+      ]);
+      const res = await settingsService.get();
+      if (!res.success) throw new Error();
+      downloadBillPdf(bill, customer, res.data || {});
+    } catch {
+      toast.error(uiT('Could not download bill', 'बिल डाउनलोड नहीं हुआ'));
+    }
+  }
+  const visitRows = visits.filter((v) =>
+    matching([
+      date(v.visitDate),
+      toDateKey(v.visitDate),
+      purpose(v),
+      ...(index.orders.get(v._id) || []).flatMap((o) => [
+        o.status,
+        ref(o),
+        o.frame,
+        o.frameBrand,
+        o.frameModel,
+        o.lens,
+        o.lensType,
+        o.lensBrand,
+        o.accessories?.join(' '),
+      ]),
+      ...(index.bills.get(v._id) || []).flatMap((b) => [
+        b.billNumber,
+        ...(b.items || []).map((i: any) => i.description),
+      ]),
+      ...(index.rx.get(v._id) || []).flatMap((r) => ['Rx', r.notes, r.problems]),
+      v.doctorName,
+      v.remarks,
+    ])
+  );
+  const rxDate = (p: any) => byVisit.get(getVisitId(p.visitId))?.visitDate || p.createdAt;
+  const rxRows = prescriptions
+    .filter((p) => {
+      const visit = byVisit.get(getVisitId(p.visitId));
+      return matching([
+        date(rxDate(p)),
+        rxDate(p)?.slice(0, 10),
+        visit?.doctorName,
+        visit && purpose(visit),
+        p.notes,
+        p.problems,
+        p.pd,
+      ]);
+    })
+    .sort((a, b) => Date.parse(rxDate(b)) - Date.parse(rxDate(a)));
+  const orderRows = (overview ? active : orders).filter((o) =>
+    matching([
+      ref(o),
+      o.status,
+      o.frame,
+      o.frameBrand,
+      o.frameModel,
+      o.lensBrand,
+      o.lensType,
+      o.labAssigned,
+      date(o.createdAt),
+    ])
+  );
+  const billRows = (overview ? unpaid : bills).filter((b) =>
+    matching([
+      b.billNumber,
+      b.status,
+      date(b.createdAt),
+      b.items?.map((i: any) => i.description).join(' '),
+      b.totalAmount,
+    ])
+  );
+  function section(
+    key: Exclude<typeof tab, 'overview'>,
+    heading: string,
+    rows: any[],
+    preview: number,
+    render: (item: any) => React.ReactNode
+  ) {
+    if (!overview && key !== tab) return null;
+
+    return (
+      <section className={'customer-section customer-' + key}>
+        <header className="customer-section-title">
+          <SectionTitle kind={key}>{heading}</SectionTitle>
+          {overview &&
+          (rows.length > 0 ||
+            (key === 'orders' && orders.length > 0) ||
+            (key === 'bills' && bills.length > 0)) ? (
+            <button
+              aria-label={uiT('See all', 'सभी देखें') + ' · ' + heading}
+              className="ml-auto min-h-10 inline-flex items-center justify-end gap-1 text-xs font-medium text-th-secondary hover:text-th-text shrink-0"
+              onClick={() => showTab(key)}
+            >
+              {uiT('See all', 'सभी देखें')} <ChevronRight size={14} />
+            </button>
+          ) : (
+            <span className="ml-auto text-sm tabular-nums text-th-secondary">{rows.length}</span>
+          )}
+        </header>
+        {!rows.length ? (
+          <div className="p-4 text-sm text-th-secondary">
+            {query
+              ? uiT('No matches', 'कोई परिणाम नहीं')
+              : overview && key === 'orders'
+                ? uiT('No open orders', 'कोई खुला ऑर्डर नहीं')
+                : overview && key === 'bills'
+                  ? uiT('No balance due', 'कोई बकाया नहीं')
+                  : uiT('No records yet', 'अभी कोई रिकॉर्ड नहीं')}
+          </div>
+        ) : (
+          <div className="customer-entries">
+            {rows.slice(0, overview ? preview : limit).map((item) => (
+              <div key={item._id} className="px-4 py-3 text-sm">
+                {render(item)}
+              </div>
+            ))}
+          </div>
+        )}
+        {!overview && rows.length > limit && (
+          <button
+            className={link + ' w-full justify-center'}
+            onClick={() => setLimit((n) => n + 25)}
+          >
+            {uiT('Show more', 'और देखें')}
+          </button>
+        )}
+      </section>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-th-base text-th-text px-8 py-6 max-w-[1400px] mx-auto">
-      <button
-        onClick={() => navigate('/customers')}
-        className="inline-flex items-center gap-2 text-base text-th-secondary hover:text-th-text transition-colors mb-4"
-      >
-        <ArrowLeft size={16} /> {uiT('Back to Customers', 'ग्राहकों पर वापस जाएं')}
-      </button>
-
-      {/* ── Profile Header ── */}
-      <div className="bg-th-surface rounded-xl mb-5 p-6">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <div className="w-14 h-14 bg-[#1ed760] rounded-full flex items-center justify-center text-black font-bold text-2xl flex-shrink-0">
-              {customer.name?.charAt(0)?.toUpperCase() || '?'}
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-th-text">{customer.name}</h1>
-              <p className="text-th-secondary text-base flex items-center gap-1.5 mt-0.5">
-                <IdCard size={12} /> {customer.customerId || '—'}
-              </p>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2.5">
-                {customer.mobile && (
-                  <span className="flex items-center gap-1 text-base text-th-secondary">
-                    <Phone size={12} /> {customer.mobile}
-                  </span>
-                )}
-                {customer.email && (
-                  <span className="flex items-center gap-1 text-base text-th-secondary">
-                    <Mail size={12} /> {customer.email}
-                  </span>
-                )}
-                {customer.city && (
-                  <span className="flex items-center gap-1 text-base text-th-secondary">
-                    <MapPinned size={12} /> {customer.city}
-                  </span>
-                )}
-                {customer.age && (
-                  <span className="text-base text-th-secondary">
-                    <User size={12} className="inline mr-0.5" />
-                    {customer.age}
-                    {customer.gender ? `, ${customer.gender}` : ''}
-                  </span>
-                )}
-                <span className="text-base text-th-secondary">
-                  <Calendar size={12} className="inline mr-0.5" />
-                  {customer.createdAt
-                    ? new Date(customer.createdAt).toLocaleDateString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      })
-                    : '—'}
-                </span>
-              </div>
-              {customer.address && (
-                <p className="text-base text-th-secondary mt-1.5 flex items-center gap-1">
-                  <MapPin size={11} />
-                  {customer.address}
-                </p>
-              )}
-              {customer.alternateMobile && (
-                <p className="text-base text-th-secondary mt-0.5 flex items-center gap-1">
-                  <Phone size={11} />
-                  {uiT('Alt', 'वैकल्पिक')}: {customer.alternateMobile}
-                </p>
-              )}
-              {customer.tags?.length > 0 && (
-                <div className="flex gap-1.5 mt-2.5">
-                  {customer.tags.map((tag: string) => (
-                    <span
-                      key={tag}
-                      className="px-2 py-0.5 bg-[#1ed760]/10 text-[#1ed760] text-sm font-bold uppercase tracking-wider rounded-md"
-                    >
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+    <div className="customer-profile max-w-[1280px] mx-auto pb-12 text-th-text [overflow-wrap:anywhere]">
+      <div className="flex justify-between items-center gap-2 py-3">
+        <button
+          className="text-th-secondary hover:text-th-text flex items-center gap-2 min-h-11 text-sm"
+          onClick={() => navigate('/customers')}
+        >
+          <ArrowLeft size={17} />
+          {uiT('Customers', 'ग्राहक')}
+        </button>
+        <div className="flex gap-2">
           <button
+            className={action}
             onClick={openEdit}
-            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-th-elevated text-th-text hover:bg-th-hover active:scale-95 transition-all duration-150 shrink-0"
+            aria-label={uiT('Edit profile', 'प्रोफ़ाइल संपादित करें')}
           >
-            <Edit3 size={13} /> {uiT('Edit', 'संपादित')}
+            <Edit3 size={16} />
+            <span className="hidden sm:inline">{uiT('Edit profile', 'प्रोफ़ाइल संपादित करें')}</span>
+          </button>
+          <button className={primary} onClick={create}>
+            <Plus size={18} />
+            {uiT('New visit', 'नई विज़िट')}
           </button>
         </div>
-        <PortalLink id={customer._id} key={customer._id} />
       </div>
-
-      {/* ── Quick Stats ── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-        <div className="bg-th-surface rounded-lg flex items-center gap-3 p-4">
-          <div className="w-10 h-10 bg-[#1ed760]/10 rounded-full flex items-center justify-center text-[#1ed760] shrink-0">
-            <ClipboardList size={18} />
+      <CustomerBanner
+        customer={customer}
+        due={due}
+        onSelect={showTab}
+        stats={[
+          [uiT('Last visit', 'पिछली विज़िट'), date(visits[0]?.visitDate), 'visits'],
+          [uiT('Active orders', 'सक्रिय ऑर्डर'), active.length, 'orders'],
+          [uiT('Total billed', 'कुल बिल'), money(billed), 'bills'],
+          [uiT('Balance due', 'बकाया'), money(due), 'bills'],
+        ]}
+      />
+      <nav
+        ref={tabBar}
+        aria-label={uiT('Customer history', 'ग्राहक इतिहास')}
+        className="customer-tabs"
+      >
+        <span
+          aria-hidden="true"
+          className="customer-tab-marker"
+          style={{ transform: 'translateX(' + tabs.findIndex((t) => t.key === tab) * 100 + '%)' }}
+        />
+        {tabs.map(({ key, label, icon: Icon }) => (
+          <button key={key} aria-pressed={tab === key} onClick={() => showTab(key)}>
+            <Icon size={17} aria-hidden="true" />
+            {key === 'prescriptions' ? 'Rx' : label.split(' (')[0]}
+          </button>
+        ))}
+      </nav>
+      <div key={tab} className="customer-panel">
+        {!overview && (
+          <div className="flex gap-2 items-center rounded-lg border border-th-border bg-th-surface px-3 mb-4 focus-within:border-[#1ed760]">
+            <Search size={17} />
+            <input
+              type="search"
+              aria-label={uiT('Search history', 'इतिहास खोजें')}
+              placeholder={uiT('Search', 'खोजें') + ' ' + tabs.find((t) => t.key === tab)?.label}
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setLimit(25);
+              }}
+              className="w-full h-11 bg-transparent text-sm outline-none"
+            />
           </div>
-          <div className="min-w-0">
-            <p className="text-xl font-bold text-th-text">{customer.totalVisits || 0}</p>
-            <p className="text-base text-th-secondary font-bold uppercase tracking-wider">
-              {uiT('Visits', 'विज़िट')}
-            </p>
-          </div>
-        </div>
-        <div className="bg-th-surface rounded-lg flex items-center gap-3 p-4">
-          <div className="w-10 h-10 bg-[#1ed760]/10 rounded-full flex items-center justify-center text-[#1ed760] shrink-0">
-            <TrendingUp size={18} />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xl font-bold text-[#1ed760]">
-              ₹{(customer.totalSpent || 0).toLocaleString()}
-            </p>
-            <p className="text-base text-th-secondary font-bold uppercase tracking-wider">
-              {uiT('Spent', 'खर्च')}
-            </p>
-          </div>
-        </div>
-        <div className="bg-th-surface rounded-lg flex items-center gap-3 p-4">
-          <div className="w-10 h-10 bg-[#e8a427]/10 rounded-full flex items-center justify-center text-[#e8a427] shrink-0">
-            <Wallet size={18} />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xl font-bold text-[#e8a427]">
-              ₹{(customer.pendingAmount || 0).toLocaleString()}
-            </p>
-            <p className="text-base text-th-secondary font-bold uppercase tracking-wider">
-              {uiT('Pending', 'बाकी')}
-            </p>
-          </div>
-        </div>
-        <div
-          onClick={() => navigate(`/customers/${id}/create-visit`)}
-          className="bg-[#1ed760] rounded-lg flex items-center gap-3 p-4 cursor-pointer active:scale-[0.99] transition-transform duration-150"
-        >
-          <div className="w-10 h-10 bg-black/15 rounded-full flex items-center justify-center text-black shrink-0">
-            <Plus size={18} />
-          </div>
-          <div className="min-w-0">
-            <p className="text-base font-bold text-black">{uiT('New Visit', 'नई विज़िट')}</p>
-            <p className="text-base text-black/50">
-              {uiT('with prescription', 'प्रिस्क्रिप्शन के साथ')}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Tabs ── */}
-      <div className="flex gap-1 bg-th-surface rounded-lg p-1 mb-5 overflow-x-auto">
-        {tabs.map((t) => {
-          const Icon = t.icon;
-          const isActive = tab === t.key;
-          return (
-            <button
-              key={t.key}
-              onClick={() => setTab(t.key)}
-              className={`flex items-center gap-1.5 px-4 py-2.5 text-base font-bold uppercase tracking-wider rounded-md transition-all duration-150 whitespace-nowrap flex-1 justify-center ${
-                isActive
-                  ? 'bg-white text-black'
-                  : 'text-th-secondary hover:text-th-text hover:bg-th-elevated'
-              }`}
-            >
-              <Icon size={15} />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* ── Tab Content ── */}
-      <div>
-        {/* ── Overview ── */}
-        {tab === 'overview' && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {/* Left column: Rx + Visits */}
-            <div className="md:col-span-2 space-y-5">
-              {/* Latest Prescription */}
-              <div className="bg-th-surface rounded-lg p-5">
-                <div className="flex items-center gap-2 mb-3">
-                  <Eye size={14} className="text-purple-400" />
-                  <p className="text-base font-bold uppercase tracking-wider text-th-text">
-                    {uiT('Latest Prescription', 'नवीनतम प्रिस्क्रिप्शन')}
-                  </p>
-                  {latestRx && (
-                    <span className="text-base text-th-secondary">
-                      {new Date(latestRx.createdAt).toLocaleDateString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
-                    </span>
-                  )}
-                </div>
-                {latestRx ? (
-                  <>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="bg-th-elevated rounded-md p-3">
-                        <p className="text-base font-bold uppercase tracking-wider text-[#6ea8fe] mb-1.5 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#6ea8fe]" />{' '}
-                          {uiT('Right Eye', 'दाहिनी आंख')}
-                        </p>
-                        {latestRx.rightEye?.dv && <EyeRow label="DV" data={latestRx.rightEye.dv} />}
-                        {latestRx.rightEye?.nv && <EyeRow label="NV" data={latestRx.rightEye.nv} />}
-                        {latestRx.rightEye?.pc && <EyeRow label="PC" data={latestRx.rightEye.pc} />}
-                        {!latestRx.rightEye?.dv &&
-                          !latestRx.rightEye?.nv &&
-                          !latestRx.rightEye?.pc && (
-                            <p className="text-base text-th-secondary italic">
-                              {uiT('No data', 'कोई डेटा नहीं')}
-                            </p>
-                          )}
-                      </div>
-                      <div className="bg-th-elevated rounded-md p-3">
-                        <p className="text-base font-bold uppercase tracking-wider text-[#e8a427] mb-1.5 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#e8a427]" />{' '}
-                          {uiT('Left Eye', 'बाईं आंख')}
-                        </p>
-                        {latestRx.leftEye?.dv && <EyeRow label="DV" data={latestRx.leftEye.dv} />}
-                        {latestRx.leftEye?.nv && <EyeRow label="NV" data={latestRx.leftEye.nv} />}
-                        {latestRx.leftEye?.pc && <EyeRow label="PC" data={latestRx.leftEye.pc} />}
-                        {!latestRx.leftEye?.dv &&
-                          !latestRx.leftEye?.nv &&
-                          !latestRx.leftEye?.pc && (
-                            <p className="text-base text-th-secondary italic">
-                              {uiT('No data', 'कोई डेटा नहीं')}
-                            </p>
-                          )}
-                      </div>
-                    </div>
-                    {(latestRx.pd || latestRx.notes) && (
-                      <div className="flex gap-4 mt-2.5 pt-2.5 border-t border-th-border text-base text-th-secondary">
-                        {latestRx.pd && (
-                          <span>
-                            <span className="font-medium">PD:</span> {latestRx.pd}
+        )}
+        <div className={overview ? 'customer-overview' : 'customer-history'}>
+          <div className="space-y-5 min-w-0">
+            {section(
+              'prescriptions',
+              overview
+                ? uiT('Latest prescription', 'नवीनतम प्रिस्क्रिप्शन')
+                : uiT('Prescriptions', 'प्रिस्क्रिप्शन'),
+              rxRows,
+              1,
+              (p) => {
+                const visit = byVisit.get(getVisitId(p.visitId));
+                const doctor = visit?.doctorName?.trim();
+                return (
+                  <div className="customer-rx">
+                    <div className="flex flex-wrap gap-x-3 justify-between items-center">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                        <strong className="text-[15px]">{date(rxDate(p))}</strong>
+                        {visit && (
+                          <span className="text-th-secondary text-[13px]">{purpose(visit)}</span>
+                        )}
+                        {doctor && (
+                          <span className="inline-flex min-w-0 items-center gap-1.5 text-[13px] font-medium">
+                            <Stethoscope
+                              size={15}
+                              aria-hidden="true"
+                              className="shrink-0 text-th-secondary"
+                            />
+                            <span className="[overflow-wrap:anywhere]">
+                              <span className="sr-only">{uiT('Doctor', 'डॉक्टर')} </span>
+                              {doctor}
+                            </span>
                           </span>
                         )}
-                        {latestRx.notes && (
-                          <span className="truncate">
-                            <span className="font-medium">{uiT('Notes:', 'नोट्स:')}</span>{' '}
-                            {latestRx.notes}
+                      </div>
+                      <div className="flex gap-3 items-center">
+                        <SendDocument kind="rx" id={p._id} />
+                        {visitLink(p)}
+                      </div>
+                    </div>
+                    <OrderPrescription rx={p} embedded />
+                    {(p.pd || p.pdRight || p.pdLeft || p.nearPD) && (
+                      <div className="customer-pd">
+                        {p.pd && (
+                          <span>
+                            PD <strong>{p.pd} mm</strong>
+                          </span>
+                        )}
+                        {p.pdRight && (
+                          <span>
+                            {uiT('Right', 'दायाँ')} <strong>{p.pdRight}</strong>
+                          </span>
+                        )}
+                        {p.pdLeft && (
+                          <span>
+                            {uiT('Left', 'बायाँ')} <strong>{p.pdLeft}</strong>
+                          </span>
+                        )}
+                        {p.nearPD && (
+                          <span>
+                            {uiT('Near PD', 'पास का PD')} <strong>{p.nearPD}</strong>
                           </span>
                         )}
                       </div>
                     )}
-                  </>
-                ) : (
-                  <p className="text-base text-th-secondary py-3 text-center">
-                    {uiT('No prescriptions yet', 'अभी तक कोई प्रिस्क्रिप्शन नहीं')}
-                  </p>
-                )}
-              </div>
-
-              {/* Recent Visits */}
-              <div className="bg-th-surface rounded-lg p-5 border-l-4 border-l-[#1ed760]">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Calendar size={14} className="text-[#1ed760]" />
-                    <p className="text-base font-bold uppercase tracking-wider text-th-text">
-                      {uiT('Recent Visits', 'हालिया विज़िट')}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setTab('visits')}
-                    className="text-base text-[#1ed760] font-bold uppercase tracking-wider hover:underline"
-                  >
-                    {uiT('View All', 'सभी देखें')}
-                  </button>
-                </div>
-                {visits.length > 0 ? (
-                  <div className="space-y-2">
-                    {visits.slice(0, 4).map((v: any) => {
-                      const rx = findLinkedPrescription(prescriptions, v);
-                      const ord = orders.find(
-                        (o: any) => getVisitId(o.visitId) === getVisitId(v._id)
-                      );
-                      const bill = bills.find(
-                        (b: any) => getVisitId(b.visitId) === getVisitId(v._id)
-                      );
-                      const rxBrief = rx ? compactRx(rx.rightEye?.dv, rx.rightEye?.nv) : null;
-                      const lxBrief = rx ? compactRx(rx.leftEye?.dv, rx.leftEye?.nv) : null;
-                      return (
-                        <div
-                          key={v._id}
-                          onClick={() => {
-                            setTab('visits');
-                            openVisitDetail(v);
-                          }}
-                          className="flex items-center gap-3 p-2.5 rounded-md bg-th-elevated hover:bg-th-hover cursor-pointer transition-colors"
-                        >
-                          <div className="w-2 h-2 rounded-full bg-[#1ed760] shrink-0" />
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-base font-semibold text-th-text">
-                                {new Date(v.visitDate).toLocaleDateString('en-IN', {
-                                  day: 'numeric',
-                                  month: 'short',
-                                  year: 'numeric',
-                                })}
-                              </span>
-                              {v.visitType && (
-                                <span className="px-1 py-0.5 bg-th-hover text-th-secondary text-base font-bold uppercase rounded">
-                                  {v.visitType}
-                                </span>
-                              )}
-                              {v.doctorName && (
-                                <span className="text-base text-th-secondary">
-                                  Dr. {v.doctorName}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {rx ? (
-                              <span className="text-base font-medium truncate max-w-[160px]">
-                                <span className="text-purple-400">R:</span>{' '}
-                                <span
-                                  className={
-                                    rxBrief && rxBrief !== 'Plain'
-                                      ? 'text-th-text'
-                                      : 'italic text-th-secondary'
-                                  }
-                                >
-                                  {rxBrief || 'Plain'}
-                                </span>
-                                <span className="text-[#535353] mx-0.5">·</span>
-                                <span className="text-purple-400">L:</span>{' '}
-                                <span
-                                  className={
-                                    lxBrief && lxBrief !== 'Plain'
-                                      ? 'text-th-text'
-                                      : 'italic text-th-secondary'
-                                  }
-                                >
-                                  {lxBrief || 'Plain'}
-                                </span>
-                              </span>
-                            ) : (
-                              <span className="text-base text-th-secondary italic">No Rx</span>
-                            )}
-                            {ord && (
-                              <span
-                                className={`text-base font-bold uppercase px-1 py-0.5 rounded ${ord.status === 'Delivered' ? 'bg-[#1ed760]/10 text-[#1ed760]' : ord.status === 'Cancelled' ? 'bg-red-500/10 text-red-400' : 'bg-[#e8a427]/10 text-[#e8a427]'}`}
-                              >
-                                {ord.status}
-                              </span>
-                            )}
-                            {bill && (
-                              <span className="text-base text-th-secondary">
-                                ₹{(bill.totalAmount || 0).toLocaleString()}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-base text-th-secondary py-3 text-center">
-                    {uiT('No visits yet', 'अभी तक कोई विज़िट नहीं')}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Right column: Bills + Orders summary */}
-            <div className="space-y-5">
-              {/* Bills summary */}
-              <div className="bg-th-surface rounded-lg p-5 border-l-4 border-l-[#6ea8fe]">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Receipt size={14} className="text-[#6ea8fe]" />
-                    <p className="text-base font-bold uppercase tracking-wider text-th-text">
-                      {uiT('Bills', 'बिल')}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setTab('bills')}
-                    className="text-base text-[#1ed760] font-bold uppercase tracking-wider hover:underline"
-                  >
-                    {uiT('View All', 'सभी देखें')}
-                  </button>
-                </div>
-                {bills.length > 0 ? (
-                  <div className="space-y-2">
-                    {bills.slice(0, 4).map((b: any) => {
-                      const linkedVisit = visits.find(
-                        (v: any) => getVisitId(v._id) === getVisitId(b.visitId)
-                      );
-                      return (
-                        <div
-                          key={b._id}
-                          onClick={() => {
-                            if (linkedVisit) {
-                              setTab('visits');
-                              openVisitDetail(linkedVisit);
-                            }
-                          }}
-                          className={`flex items-center justify-between p-2.5 rounded-md bg-th-elevated transition-colors ${
-                            linkedVisit ? 'cursor-pointer hover:bg-th-hover' : ''
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <p className="text-base font-semibold text-th-text">
-                              {b.billNumber || '—'}
-                            </p>
-                            <p className="text-base text-th-secondary">
-                              {new Date(b.createdAt).toLocaleDateString('en-IN', {
-                                day: 'numeric',
-                                month: 'short',
-                              })}
-                              {b.items?.length
-                                ? ` · ${b.items.length} item${b.items.length > 1 ? 's' : ''}`
-                                : ''}
-                            </p>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <p className="text-base font-bold text-th-text">
-                              ₹{(b.totalAmount || 0).toLocaleString()}
-                            </p>
-                            {(b.pendingAmount || 0) > 0 ? (
-                              <p className="text-base font-bold text-[#e8a427]">
-                                ₹{b.pendingAmount} {uiT('due', 'बकाया')}
-                              </p>
-                            ) : (
-                              <p className="text-base font-bold text-[#1ed760]">
-                                {uiT('Paid', 'भुगतान')}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-base text-th-secondary py-3 text-center">
-                    {uiT('No bills yet', 'अभी तक कोई बिल नहीं')}
-                  </p>
-                )}
-              </div>
-
-              {/* Orders summary */}
-              <div className="bg-th-surface rounded-lg p-5 border-l-4 border-l-[#e8a427]">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <ShoppingCart size={14} className="text-[#e8a427]" />
-                    <p className="text-base font-bold uppercase tracking-wider text-th-text">
-                      {uiT('Orders', 'ऑर्डर')}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setTab('orders')}
-                    className="text-base text-[#1ed760] font-bold uppercase tracking-wider hover:underline"
-                  >
-                    {uiT('View All', 'सभी देखें')}
-                  </button>
-                </div>
-                {orders.length > 0 ? (
-                  <div className="space-y-2">
-                    {orders.slice(0, 4).map((o: any) => {
-                      const linkedVisit = visits.find(
-                        (v: any) => getVisitId(v._id) === getVisitId(o.visitId)
-                      );
-                      const oDate = o.deliveryDate
-                        ? new Date(o.deliveryDate).toLocaleDateString('en-IN', {
-                            day: 'numeric',
-                            month: 'short',
-                          })
-                        : o.createdAt
-                          ? `${uiT('Placed', 'बनाया')} ${new Date(o.createdAt).toLocaleDateString(
-                              'en-IN',
-                              {
-                                day: 'numeric',
-                                month: 'short',
-                              }
-                            )}`
-                          : '';
-                      return (
-                        <div
-                          key={o._id}
-                          onClick={() => {
-                            if (linkedVisit) {
-                              setTab('visits');
-                              openVisitDetail(linkedVisit);
-                            }
-                          }}
-                          className={`flex items-center gap-2 p-2.5 rounded-md bg-th-elevated transition-colors ${
-                            linkedVisit ? 'cursor-pointer hover:bg-th-hover' : ''
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="text-base font-semibold text-th-text truncate">
-                              {[o.frameBrand, o.frame, o.lensBrand, o.coating]
-                                .filter(Boolean)
-                                .join(' / ') || 'Order'}
-                            </p>
-                            <p className="text-base text-th-secondary">
-                              {oDate || '—'}
-                              {o.quantity && o.quantity > 1 ? ` · Qty ${o.quantity}` : ''}
-                              {o.billInfo?.totalAmount != null
-                                ? ` · ₹${o.billInfo.totalAmount.toLocaleString()}`
-                                : ''}
-                            </p>
-                          </div>
-                          <span
-                            className={`text-sm font-bold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${
-                              o.status === 'Delivered'
-                                ? 'bg-[#1ed760]/10 text-[#1ed760]'
-                                : o.status === 'Cancelled'
-                                  ? 'bg-red-500/10 text-red-400'
-                                  : o.status === 'Ready'
-                                    ? 'bg-[#6ea8fe]/10 text-[#6ea8fe]'
-                                    : 'bg-[#e8a427]/10 text-[#e8a427]'
-                            }`}
-                          >
-                            {o.status || 'Draft'}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-base text-th-secondary py-3 text-center">
-                    {uiT('No orders yet', 'अभी तक कोई ऑर्डर नहीं')}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── Visits ── */}
-        {tab === 'visits' && (
-          <div className="bg-th-surface rounded-lg p-4">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-th-text flex items-center gap-2">
-                <ClipboardList size={14} className="text-[#1ed760]" />{' '}
-                {uiT('All Visits', 'सभी विज़िट')} ({visits.length})
-              </h3>
-              <button
-                onClick={() => navigate(`/customers/${id}/create-visit`)}
-                className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform"
-              >
-                <Plus size={12} /> {uiT('Add', 'जोड़ें')}
-              </button>
-            </div>
-            {visits.length === 0 ? (
-              <div className="py-10 text-center">
-                <p className="text-base text-th-secondary">
-                  {uiT('No visits yet', 'अभी तक कोई विज़िट नहीं')}
-                </p>
-                <button
-                  onClick={() => navigate(`/customers/${id}/create-visit`)}
-                  className="mt-3 flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-2 rounded-lg bg-[#1ed760] text-black mx-auto"
-                >
-                  <Plus size={12} /> {uiT('Create First Visit', 'पहली विज़िट बनाएं')}
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {visits.map((v: any) => {
-                  const linkedRx = findLinkedPrescription(prescriptions, v);
-                  const visitOrder = orders.find(
-                    (o: any) => getVisitId(o.visitId) === getVisitId(v._id)
-                  );
-                  const visitBill = bills.find(
-                    (b: any) => getVisitId(b.visitId) === getVisitId(v._id)
-                  );
-                  const rxBrief = linkedRx
-                    ? compactRx(linkedRx.rightEye?.dv, linkedRx.rightEye?.nv)
-                    : null;
-                  const lxBrief = linkedRx
-                    ? compactRx(linkedRx.leftEye?.dv, linkedRx.leftEye?.nv)
-                    : null;
-                  return (
-                    <ShineCard
-                      key={v._id}
-                      id={`visit-${v._id}`}
-                      onClick={() => openVisitDetail(v)}
-                      className="flex items-center justify-between p-3 rounded-lg bg-th-elevated hover:bg-th-hover active:scale-[0.99] cursor-pointer group"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 bg-th-hover rounded-full flex items-center justify-center text-th-secondary shrink-0">
-                          <Calendar size={14} />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <p className="text-base font-semibold text-th-text">
-                              {new Date(v.visitDate).toLocaleDateString('en-IN', {
-                                day: 'numeric',
-                                month: 'short',
-                                year: 'numeric',
-                              })}
-                            </p>
-                            {v.visitType && (
-                              <span className="px-1.5 py-0.5 bg-th-hover text-th-secondary text-base font-bold uppercase tracking-wider rounded">
-                                {v.visitType}
-                              </span>
-                            )}
-                            {visitOrder && (
-                              <span
-                                className={`px-1.5 py-0.5 text-sm font-bold uppercase tracking-wider rounded ${
-                                  visitOrder.status === 'Delivered'
-                                    ? 'bg-[#1ed760]/10 text-[#1ed760]'
-                                    : visitOrder.status === 'Ready'
-                                      ? 'bg-[#6ea8fe]/10 text-[#6ea8fe]'
-                                      : visitOrder.status === 'Cancelled'
-                                        ? 'bg-red-500/10 text-red-400'
-                                        : 'bg-[#e8a427]/10 text-[#e8a427]'
-                                }`}
-                              >
-                                {visitOrder.status || 'Draft'}
-                              </span>
-                            )}
-                            {visitBill && (
-                              <span
-                                className={`px-1.5 py-0.5 text-base font-bold tracking-wider rounded ${
-                                  (visitBill.pendingAmount || 0) > 0
-                                    ? 'bg-[#e8a427]/10 text-[#e8a427]'
-                                    : 'bg-[#1ed760]/10 text-[#1ed760]'
-                                }`}
-                              >
-                                ₹{(visitBill.totalAmount || 0).toLocaleString()}
-                                {(visitBill.pendingAmount || 0) > 0 && (
-                                  <span> · ₹{visitBill.pendingAmount} due</span>
-                                )}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-3 text-base text-th-secondary mt-0.5 flex-wrap">
-                            {v.doctorName && (
-                              <span className="flex items-center gap-0.5">
-                                <Stethoscope size={10} /> Dr. {v.doctorName}
-                              </span>
-                            )}
-                            {linkedRx ? (
-                              <span className="flex items-center gap-1.5">
-                                <Eye size={10} className="text-purple-400" />
-                                <span>
-                                  R:{' '}
-                                  <span
-                                    className={`font-medium ${rxBrief && rxBrief !== 'Plain' ? 'text-th-text' : 'italic text-th-secondary'}`}
-                                  >
-                                    {rxBrief || 'Plain'}
-                                  </span>
-                                </span>
-                                <span className="text-[#535353]">·</span>
-                                <span>
-                                  L:{' '}
-                                  <span
-                                    className={`font-medium ${lxBrief && lxBrief !== 'Plain' ? 'text-th-text' : 'italic text-th-secondary'}`}
-                                  >
-                                    {lxBrief || 'Plain'}
-                                  </span>
-                                </span>
-                              </span>
-                            ) : (
-                              <span className="flex items-center gap-1 italic">
-                                <Eye size={10} className="text-th-secondary/50" /> No Rx
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      <ChevronRight
-                        size={14}
-                        className="text-[#535353] group-hover:text-th-secondary transition-colors shrink-0"
-                      />
-                    </ShineCard>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── Prescriptions ── */}
-        {tab === 'prescriptions' && (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-th-text flex items-center gap-2">
-                <Eye size={14} className="text-purple-400" />{' '}
-                {uiT('Prescriptions', 'प्रिस्क्रिप्शन')} ({prescriptions.length})
-              </h3>
-              <button
-                onClick={() => navigate(`/customers/${id}/create-visit`)}
-                className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform"
-              >
-                <Plus size={12} /> {uiT('Add', 'जोड़ें')}
-              </button>
-            </div>
-            {prescriptions.length === 0 ? (
-              <div className="bg-th-surface rounded-lg py-10 text-center">
-                <p className="text-base text-th-secondary">
-                  {uiT('No prescriptions yet', 'अभी तक कोई प्रिस्क्रिप्शन नहीं')}
-                </p>
-                <button
-                  onClick={() => navigate(`/customers/${id}/create-visit`)}
-                  className="mt-3 flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-2 rounded-lg bg-[#1ed760] text-black mx-auto"
-                >
-                  <Plus size={12} /> {uiT('Create First Rx', 'पहला प्रिस्क्रिप्शन बनाएं')}
-                </button>
-              </div>
-            ) : (
-              prescriptions.map((p: any) => (
-                <div key={p._id} className="bg-th-surface rounded-lg p-4">
-                  <div className="flex items-center gap-2 mb-3">
-                    <p className="text-base font-semibold text-th-text">
-                      {new Date(p.createdAt).toLocaleDateString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
-                    </p>
-                    <span className="text-base text-th-secondary font-mono">{p._id.slice(-6)}</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="bg-th-elevated rounded-md p-3">
-                      <p className="text-base font-bold uppercase tracking-wider text-[#6ea8fe] mb-2 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#6ea8fe]" />{' '}
-                        {uiT('Right Eye', 'दाहिनी आंख')}
+                    {p.problems && (
+                      <p>
+                        <strong>{uiT('Problems', 'समस्या')}</strong> · {p.problems}
                       </p>
-                      {p.rightEye?.dv && <EyeRow label="DV" data={p.rightEye.dv} />}
-                      {p.rightEye?.nv && <EyeRow label="NV" data={p.rightEye.nv} />}
-                      {p.rightEye?.pc && <EyeRow label="PC" data={p.rightEye.pc} />}
-                      {!p.rightEye?.dv && !p.rightEye?.nv && !p.rightEye?.pc && (
-                        <p className="text-base text-th-secondary italic">
-                          {uiT('Plain', 'प्लेन')}
-                        </p>
-                      )}
-                    </div>
-                    <div className="bg-th-elevated rounded-md p-3">
-                      <p className="text-base font-bold uppercase tracking-wider text-[#e8a427] mb-2 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#e8a427]" />{' '}
-                        {uiT('Left Eye', 'बाईं आंख')}
+                    )}
+                    {p.notes && (
+                      <p>
+                        <strong>{uiT('Notes', 'नोट्स')}</strong> · {p.notes}
                       </p>
-                      {p.leftEye?.dv && <EyeRow label="DV" data={p.leftEye.dv} />}
-                      {p.leftEye?.nv && <EyeRow label="NV" data={p.leftEye.nv} />}
-                      {p.leftEye?.pc && <EyeRow label="PC" data={p.leftEye.pc} />}
-                      {!p.leftEye?.dv && !p.leftEye?.nv && !p.leftEye?.pc && (
-                        <p className="text-base text-th-secondary italic">
-                          {uiT('Plain', 'प्लेन')}
-                        </p>
-                      )}
-                    </div>
+                    )}
                   </div>
-                  {(p.pd || p.notes) && (
-                    <div className="flex gap-4 mt-3 pt-3 border-t border-th-border">
-                      {p.pd && (
-                        <p className="text-base text-th-secondary">
-                          <span className="font-medium">PD:</span> {p.pd}
-                        </p>
-                      )}
-                      {p.notes && (
-                        <p className="text-base text-th-secondary">
-                          <span className="font-medium">{uiT('Notes:', 'नोट्स:')}</span> {p.notes}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))
+                );
+              }
             )}
-          </div>
-        )}
-
-        {/* ── Bills ── */}
-        {tab === 'bills' && (
-          <div className="bg-th-surface rounded-lg p-4">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-th-text flex items-center gap-2">
-                <Receipt size={14} className="text-[#1ed760]" /> {uiT('Bills', 'बिल')} (
-                {bills.length})
-              </h3>
-              {bills.length > 0 && (
-                <div className="flex items-center gap-3 text-base">
-                  <span className="text-th-secondary">{uiT('Total:', 'कुल:')}</span>
-                  <span className="font-bold text-th-text">
-                    ₹
-                    {bills
-                      .reduce((s: number, b: any) => s + (b.totalAmount || 0), 0)
-                      .toLocaleString()}
-                  </span>
-                  {bills.reduce((s: number, b: any) => s + (b.pendingAmount || 0), 0) > 0 && (
-                    <span className="font-bold text-[#e8a427]">
-                      ₹
-                      {bills
-                        .reduce((s: number, b: any) => s + (b.pendingAmount || 0), 0)
-                        .toLocaleString()}{' '}
-                      {uiT('due', 'बकाया')}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-            {bills.length === 0 ? (
-              <div className="py-10 text-center">
-                <p className="text-base text-th-secondary">
-                  {uiT('No bills yet', 'अभी तक कोई बिल नहीं')}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {bills.map((b: any) => {
-                  const itemCount = b.items?.length || 0;
-                  const itemSummary =
-                    b.items
-                      ?.slice(0, 3)
-                      .map((it: any) => it.description)
-                      .filter(Boolean)
-                      .join(', ') || '';
-                  const hasDiscount = (b.discount || 0) > 0;
-                  const hasTax = (b.tax || 0) > 0;
-                  const linkedVisit = visits.find(
-                    (v: any) => getVisitId(v._id) === getVisitId(b.visitId)
-                  );
-                  return (
-                    <ShineCard
-                      key={b._id}
-                      className="bg-th-elevated rounded-lg p-4 hover:bg-th-hover active:scale-[0.99] cursor-pointer"
-                      onClick={() => {
-                        if (linkedVisit) {
-                          setTab('visits');
-                          openVisitDetail(linkedVisit);
-                        }
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <p className="text-base font-bold text-th-text">
-                              {b.billNumber || '—'}
-                            </p>
-                            <span
-                              className={`px-1.5 py-0.5 text-sm font-bold uppercase tracking-wider rounded ${
-                                (b.pendingAmount || 0) > 0
-                                  ? 'bg-[#e8a427]/10 text-[#e8a427]'
-                                  : 'bg-[#1ed760]/10 text-[#1ed760]'
-                              }`}
-                            >
-                              {(b.pendingAmount || 0) > 0
-                                ? uiT('Pending', 'बकाया')
-                                : uiT('Paid', 'भुगतान')}
-                            </span>
-                            {b.status === 'Cancelled' && (
-                              <span className="px-1.5 py-0.5 text-base font-bold uppercase tracking-wider rounded bg-red-500/10 text-red-400">
-                                {uiT('Cancelled', 'रद्द')}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-base text-th-secondary mt-0.5">
-                            {new Date(b.createdAt).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                            {itemCount > 0 && (
-                              <span>
-                                {' '}
-                                · {itemCount}{' '}
-                                {itemCount === 1 ? uiT('item', 'आइटम') : uiT('items', 'आइटम')}
-                              </span>
-                            )}
-                            {linkedVisit && (
-                              <span>
-                                {' '}
-                                · {uiT('Visit', 'विज़िट')}{' '}
-                                {new Date(linkedVisit.visitDate).toLocaleDateString('en-IN', {
-                                  day: 'numeric',
-                                  month: 'short',
-                                })}
-                              </span>
-                            )}
-                          </p>
-                          {itemSummary && (
-                            <p className="text-base text-th-secondary mt-1 truncate max-w-[400px]">
-                              {itemSummary}
-                              {itemCount > 3 && ` +${itemCount - 3} more`}
-                            </p>
-                          )}
-                          <div className="flex items-center gap-3 mt-2 text-base">
-                            {hasDiscount && (
-                              <span className="text-red-400">
-                                {uiT('Discount', 'छूट')}: -₹{b.discount}
-                              </span>
-                            )}
-                            {hasTax && (
-                              <span className="text-[#1ed760]">
-                                {uiT('GST', 'जीएसटी')}: +₹{b.tax}
-                              </span>
-                            )}
-                            {b.advancePaid > 0 && (
-                              <span className="text-[#1ed760]">
-                                {uiT('Paid', 'भुगतान')}: ₹{b.advancePaid.toLocaleString()}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <p className="text-base font-bold text-th-text">
-                            ₹{(b.totalAmount || 0).toLocaleString()}
-                          </p>
-                          {(b.pendingAmount || 0) > 0 && (
-                            <p className="text-base font-bold text-[#e8a427] mt-0.5">
-                              ₹{b.pendingAmount.toLocaleString()} {uiT('due', 'बकाया')}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </ShineCard>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── Orders ── */}
-        {tab === 'orders' && (
-          <div className="bg-th-surface rounded-lg p-4">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-th-text flex items-center gap-2">
-                <ShoppingCart size={14} className="text-[#e8a427]" /> {uiT('Orders', 'ऑर्डर')} (
-                {orders.length})
-              </h3>
-              {orders.length > 0 && (
-                <div className="flex items-center gap-3 text-base">
-                  {['Delivered', 'Ready', 'In Lab', 'Ordered', 'Draft', 'Cancelled'].map((st) => {
-                    const count = orders.filter((o: any) => (o.status || 'Draft') === st).length;
-                    if (!count) return null;
-                    return (
-                      <span
-                        key={st}
-                        className={`px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${
-                          st === 'Delivered'
-                            ? 'bg-[#1ed760]/10 text-[#1ed760]'
-                            : st === 'Cancelled'
-                              ? 'bg-red-500/10 text-red-400'
-                              : st === 'Ready'
-                                ? 'bg-[#6ea8fe]/10 text-[#6ea8fe]'
-                                : 'bg-[#e8a427]/10 text-[#e8a427]'
-                        }`}
-                      >
-                        {count} {st}
+            {section(
+              'visits',
+              overview ? uiT('Recent visits', 'हाल की विज़िट') : uiT('Visits', 'विज़िट'),
+              visitRows,
+              4,
+              (v) => {
+                const linked = index.orders.get(v._id) || [],
+                  invoices = index.bills.get(v._id) || [];
+                const { order: o, bill: b } = visitRecords(linked, invoices);
+                const rx = index.rx.get(v._id)?.[0];
+                const due = invoices.reduce(
+                  (n, b) => (b.status === 'Cancelled' ? n : n + (b.pendingAmount || 0)),
+                  0
+                );
+                return (
+                  <div className="customer-visit">
+                    <span className="customer-visit-date">{date(v.visitDate)}</span>
+                    <span className="customer-visit-main">
+                      <span className="flex flex-wrap gap-2 items-center">
+                        <button
+                          className="customer-visit-open"
+                          aria-label={purpose(v) + ' · ' + date(v.visitDate)}
+                          onClick={() => openVisitDetail(v)}
+                        >
+                          <strong>{purpose(v)}</strong>
+                        </button>
+                        {rx && (
+                          <span className={'customer-chip ' + sections.prescriptions.tone}>Rx</span>
+                        )}
                       </span>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-            {orders.length === 0 ? (
-              <div className="py-10 text-center">
-                <p className="text-base text-th-secondary">
-                  {uiT('No orders yet', 'अभी तक कोई ऑर्डर नहीं')}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {orders.map((o: any) => {
-                  const linkedVisit = visits.find(
-                    (v: any) => getVisitId(v._id) === getVisitId(o.visitId)
-                  );
-                  return (
-                    <ShineCard
-                      key={o._id}
-                      className="bg-th-elevated rounded-lg p-4 hover:bg-th-hover active:scale-[0.99] cursor-pointer"
-                      onClick={() => {
-                        if (linkedVisit) {
-                          setTab('visits');
-                          openVisitDetail(linkedVisit);
-                        }
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span
-                              className={`px-1.5 py-0.5 text-sm font-bold uppercase tracking-wider rounded ${
-                                o.status === 'Delivered'
-                                  ? 'bg-[#1ed760]/10 text-[#1ed760]'
-                                  : o.status === 'Cancelled'
-                                    ? 'bg-red-500/10 text-red-400'
-                                    : o.status === 'Ready'
-                                      ? 'bg-[#6ea8fe]/10 text-[#6ea8fe]'
-                                      : o.status === 'In Lab'
-                                        ? 'bg-purple-500/10 text-purple-400'
-                                        : o.status === 'Ordered'
-                                          ? 'bg-blue-500/10 text-blue-400'
-                                          : 'bg-[#e8a427]/10 text-[#e8a427]'
-                              }`}
+                      <ProductLines
+                        order={o}
+                        items={b?.items}
+                        quantity={o?.quantity > 1 ? o.quantity : undefined}
+                      />
+                      {(linked.length > 0 || invoices.length > 0) && (
+                        <span className="flex flex-wrap gap-x-4 gap-y-1">
+                          {linked.map((order) => (
+                            <Link
+                              key={order._id}
+                              className="customer-record-link"
+                              to={orderUrl(order)}
                             >
-                              {o.status || 'Draft'}
-                            </span>
-                            {linkedVisit && (
-                              <span className="text-base text-th-secondary">
-                                {uiT('Visit', 'विज़िट')}{' '}
-                                {new Date(linkedVisit.visitDate).toLocaleDateString('en-IN', {
-                                  day: 'numeric',
-                                  month: 'short',
-                                })}
-                              </span>
-                            )}
-                          </div>
-                          {/* Frame & Lens details */}
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-1 mt-2 text-base">
-                            {(o.frameBrand || o.frame) && (
-                              <>
-                                <span className="text-th-secondary font-bold uppercase tracking-wider">
-                                  {uiT('Frame', 'फ्रेम')}
-                                </span>
-                                <span className="text-th-text font-medium">
-                                  {[o.frameBrand, o.frameModel, o.frameColor, o.frameSize]
-                                    .filter(Boolean)
-                                    .join(' / ') || o.frame}
-                                  {o.framePrice ? (
-                                    <span className="text-th-secondary"> ₹{o.framePrice}</span>
-                                  ) : (
-                                    ''
-                                  )}
-                                </span>
-                              </>
-                            )}
-                            {(o.lensBrand || o.lens) && (
-                              <>
-                                <span className="text-th-secondary font-bold uppercase tracking-wider">
-                                  {uiT('Lens', 'लेंस')}
-                                </span>
-                                <span className="text-th-text font-medium">
-                                  {[o.lensBrand, o.lensType, o.lensIndex]
-                                    .filter(Boolean)
-                                    .join(' / ') || o.lens}
-                                  {o.lensPrice ? (
-                                    <span className="text-th-secondary"> ₹{o.lensPrice}</span>
-                                  ) : (
-                                    ''
-                                  )}
-                                </span>
-                              </>
-                            )}
-                            {o.coating && (
-                              <>
-                                <span className="text-th-secondary font-bold uppercase tracking-wider">
-                                  {uiT('Coating', 'कोटिंग')}
-                                </span>
-                                <span className="text-th-text font-medium">
-                                  {o.coating}
-                                  {o.coatingPrice ? (
-                                    <span className="text-th-secondary"> ₹{o.coatingPrice}</span>
-                                  ) : (
-                                    ''
-                                  )}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                          {/* Bottom row: delivery, lab, accessories */}
-                          <div className="flex items-center gap-3 mt-2 text-base text-th-secondary flex-wrap">
-                            {o.quantity > 1 && (
-                              <span className="flex items-center gap-0.5">
-                                <Wallet size={10} /> {uiT('Qty', 'मात्रा')}: {o.quantity}
-                              </span>
-                            )}
-                            {o.deliveryDate && (
-                              <span className="flex items-center gap-0.5">
-                                <Clock size={10} /> {uiT('Due', 'डिलीवरी')}:{' '}
-                                {new Date(o.deliveryDate).toLocaleDateString('en-IN', {
-                                  day: 'numeric',
-                                  month: 'short',
-                                })}
-                              </span>
-                            )}
-                            {o.labAssigned && (
-                              <span className="flex items-center gap-0.5">
-                                <MapPinned size={10} /> {o.labAssigned}
-                                {o.labExpectedDate
-                                  ? ` (by ${new Date(o.labExpectedDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })})`
-                                  : ''}
-                              </span>
-                            )}
-                            {o.accessories?.length > 0 && (
-                              <span className="text-th-secondary italic">
-                                {o.accessories.join(', ')}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </ShineCard>
-                  );
-                })}
-              </div>
+                              {ref(order)}
+                            </Link>
+                          ))}
+                          {invoices.map((bill) => (
+                            <Link
+                              key={bill._id}
+                              className="customer-record-link"
+                              to={billUrl(bill)}
+                            >
+                              {bill.billNumber || uiT('View bill', 'बिल देखें')}
+                            </Link>
+                          ))}
+                        </span>
+                      )}
+                    </span>
+                    <span className="customer-visit-amount">
+                      {' '}
+                      {o && (
+                        <span
+                          className={'customer-chip ' + colors[o.status as keyof typeof colors]}
+                        >
+                          {o.status}
+                        </span>
+                      )}
+                      {invoices.length > 0 &&
+                        (due > 0 ? (
+                          <strong className="text-[rgb(var(--warning-text))]">
+                            {money(due)} {uiT('due', 'बाकी')}
+                          </strong>
+                        ) : invoices.every((b) => b.status === 'Cancelled') ? (
+                          uiT('Cancelled', 'रद्द')
+                        ) : (
+                          uiT('Paid', 'भुगतान हुआ')
+                        ))}
+                    </span>
+                    <ChevronRight size={17} className="text-th-secondary" />
+                  </div>
+                );
+              }
             )}
           </div>
-        )}
+          <div className="space-y-5 min-w-0">
+            {section(
+              'orders',
+              overview ? uiT('Active orders', 'सक्रिय ऑर्डर') : uiT('Orders', 'ऑर्डर'),
+              orderRows,
+              3,
+              (o) => {
+                const Icon = icons[o.status as keyof typeof icons] || ShoppingCart;
+                return (
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap gap-2 items-center justify-between">
+                      <Link className="customer-record-link" to={orderUrl(o)}>
+                        {ref(o)}
+                      </Link>
+                      <strong
+                        className={
+                          'inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs ' +
+                          colors[o.status as keyof typeof colors]
+                        }
+                      >
+                        <Icon size={15} />
+                        {o.status}
+                      </strong>
+                    </div>
+                    <ProductLines order={o} quantity={o.quantity || 1} />
+                    <p className="text-th-secondary text-xs">
+                      {[
+                        date(o.createdAt),
+                        o.labAssigned,
+                        o.deliveryDate && uiT('Delivery', 'डिलीवरी') + ' ' + date(o.deliveryDate),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      {visitLink(o)}
+                      <button className={link + ' ml-auto'} onClick={() => navigate(orderUrl(o))}>
+                        {uiT('View order', 'ऑर्डर देखें')}
+                        <ChevronRight size={15} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+            )}
+            {section(
+              'bills',
+              overview ? uiT('Unpaid bills', 'बकाया बिल') : uiT('Bills', 'बिल'),
+              billRows,
+              3,
+              (b) => (
+                <div>
+                  <div className="flex justify-between gap-2 flex-wrap">
+                    <Link className="customer-record-link" to={billUrl(b)}>
+                      {b.billNumber}
+                    </Link>
+                    <strong>{money(b.totalAmount)}</strong>
+                  </div>
+                  <div className="flex justify-between text-xs text-th-secondary my-1 gap-2 flex-wrap">
+                    <span>{date(b.createdAt)}</span>
+                    {b.status === 'Cancelled' ? (
+                      uiT('Cancelled', 'रद्द')
+                    ) : b.pendingAmount > 0 ? (
+                      <span className="text-amber-700 dark:text-amber-300">
+                        {money(b.pendingAmount)} {uiT('due', 'बकाया')}
+                      </span>
+                    ) : (
+                      uiT('Paid', 'भुगतान हुआ')
+                    )}
+                  </div>
+                  <ProductLines items={b.items} />
+                  <div className="flex items-center gap-3 flex-wrap mt-1">
+                    {visitLink(b)}
+                    {b.status !== 'Cancelled' && (
+                      <>
+                        <div className="ml-auto inline-flex shrink-0 items-center gap-2">
+                          <SendDocument kind="bill" id={b._id} />
+                          <button className={link} onClick={() => download(b)}>
+                            <Download size={15} />
+                            PDF
+                          </button>
+                        </div>
+                        {b.pendingAmount > 0 && (
+                          <button className={primary} onClick={() => collect(b)}>
+                            {uiT('Collect', 'भुगतान लें')}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              )
+            )}
+          </div>
+        </div>
       </div>
-
       {/* ── Edit Profile Modal ── */}
       {editing &&
         createPortal(
@@ -1717,11 +1686,14 @@ export default function CustomerDetail() {
             onClick={() => setEditing(false)}
           >
             <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={uiT('Edit profile', 'प्रोफ़ाइल संपादित करें')}
               className="bg-th-surface rounded-lg w-full max-w-2xl max-h-[90vh] flex flex-col shadow-xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between px-6 py-4 border-b border-th-border">
-                <h3 className="text-base font-bold text-th-text flex items-center gap-2">
+              <div className="flex flex-wrap gap-2 items-center justify-between px-3 sm:px-6 py-4 border-b border-th-border">
+                <h3 className="text-base font-bold text-th-text flex flex-wrap items-center gap-2">
                   <Edit3 size={15} className="text-[#1ed760]" />
                   {uiT('Edit Profile', 'प्रोफ़ाइल संपादित करें')}
                 </h3>
@@ -1732,9 +1704,9 @@ export default function CustomerDetail() {
                   <X size={18} />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto scrollbar-none p-6 space-y-4">
+              <div className="flex-1 overflow-y-auto scrollbar-none p-3 sm:p-6 space-y-4">
                 <div className="bg-th-elevated rounded-lg p-4">
-                  <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                  <h4 className="text-base font-bold text-th-text flex flex-wrap items-center gap-2 mb-3 pb-3 border-b border-th-border">
                     <User size={14} className="text-[#1ed760]" />{' '}
                     {uiT('Personal Info', 'व्यक्तिगत जानकारी')}
                   </h4>
@@ -1754,7 +1726,7 @@ export default function CustomerDetail() {
                         type="number"
                         inputMode="numeric"
                         className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                        value={editForm.age || ''}
+                        value={editForm.age ?? ''}
                         onChange={(e) => setEditForm({ ...editForm, age: e.target.value })}
                       />
                     </div>
@@ -1775,7 +1747,7 @@ export default function CustomerDetail() {
                 </div>
 
                 <div className="bg-th-elevated rounded-lg p-4">
-                  <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                  <h4 className="text-base font-bold text-th-text flex flex-wrap items-center gap-2 mb-3 pb-3 border-b border-th-border">
                     <Phone size={14} className="text-[#1ed760]" /> {uiT('Contact', 'संपर्क')}
                   </h4>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -1810,7 +1782,7 @@ export default function CustomerDetail() {
                 </div>
 
                 <div className="bg-th-elevated rounded-lg p-4">
-                  <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                  <h4 className="text-base font-bold text-th-text flex flex-wrap items-center gap-2 mb-3 pb-3 border-b border-th-border">
                     <MapPin size={14} className="text-[#1ed760]" /> {uiT('Address', 'पता')}
                   </h4>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -1837,7 +1809,7 @@ export default function CustomerDetail() {
                 </div>
 
                 <div className="bg-th-elevated rounded-lg p-4">
-                  <h4 className="text-base font-bold uppercase tracking-wider text-th-text flex items-center gap-2 mb-3">
+                  <h4 className="text-base font-bold text-th-text flex flex-wrap items-center gap-2 mb-3 pb-3 border-b border-th-border">
                     <TrendingUp size={14} className="text-[#1ed760]" /> {uiT('Tags', 'टैग')}
                   </h4>
                   <input
@@ -1848,17 +1820,17 @@ export default function CustomerDetail() {
                   />
                 </div>
               </div>
-              <div className="flex justify-end gap-2 px-6 py-4 border-t border-th-border">
+              <div className="flex justify-end gap-2 px-3 sm:px-6 py-4 border-t border-th-border">
                 <button
                   onClick={() => setEditing(false)}
-                  className="text-base font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text transition-colors"
+                  className="text-sm font-semibold px-5 py-2 rounded-lg bg-th-elevated text-th-secondary hover:bg-th-hover hover:text-th-text transition-colors"
                 >
                   {uiT('Cancel', 'रद्द करें')}
                 </button>
                 <button
                   onClick={handleEditSave}
                   disabled={saving}
-                  className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-5 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
+                  className="flex items-center gap-1.5 text-sm font-semibold px-5 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
                 >
                   <Save size={13} /> {saving ? 'Saving...' : uiT('Save', 'सहेजें')}
                 </button>
@@ -1868,1030 +1840,132 @@ export default function CustomerDetail() {
           document.body
         )}
 
-      {/* ── Visit Detail Modal ── */}
-      {selectedVisit &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[60] flex items-center justify-center p-4"
-            onClick={() => setSelectedVisit(null)}
-          >
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" />
-            <div
-              className="relative w-full max-w-3xl bg-th-surface rounded-xl max-h-[90vh] overflow-y-auto shadow-xl scrollbar-none"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="sticky top-0 z-10 bg-th-surface border-b border-th-border px-6 py-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold text-th-text flex items-center gap-2">
-                    <Calendar size={16} className="text-[#1ed760]" />
-                    {new Date(selectedVisit.visitDate).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'long',
-                      year: 'numeric',
-                    })}
-                    {selectedVisit.visitType && (
-                      <span className="px-1.5 py-0.5 bg-th-hover text-th-secondary text-base font-bold uppercase tracking-wider rounded">
-                        {selectedVisit.visitType}
-                      </span>
-                    )}
-                  </h2>
-                  <div className="flex items-center gap-2">
-                    {!editingVisit && (
-                      <button
-                        onClick={() => setEditingVisit(true)}
-                        className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-2 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 transition-colors"
-                      >
-                        <Edit3 size={12} /> {uiT('Edit', 'संपादित')}
-                      </button>
-                    )}
-                    <button
-                      onClick={() => setSelectedVisit(null)}
-                      className="p-1.5 hover:bg-th-elevated rounded-lg transition-colors"
-                    >
-                      <X size={16} className="text-th-secondary" />
-                    </button>
-                  </div>
-                </div>
-                {/* Linked data indicators */}
-                <div className="flex items-center gap-3 mt-2">
-                  {linkedPrescription && (
-                    <span className="flex items-center gap-1 text-base font-bold uppercase tracking-wider text-purple-400">
-                      <Eye size={10} /> {uiT('Rx', 'प्रिस्क्रिप्शन')}
-                    </span>
+      {selectedVisit && (
+        <VisitDialog
+          key={selectedId}
+          initialSection={
+            focusId && linkedPrescription?._id === focusId
+              ? 'prescriptions'
+              : focusId && linkedBill?._id === focusId
+                ? 'bills'
+                : focusId && linkedOrder?._id === focusId
+                  ? 'orders'
+                  : undefined
+          }
+          heading={
+            <>
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold tracking-tight">{customer.name}</h2>
+                <span className="text-xs text-th-secondary">
+                  {[
+                    customer.customerId,
+                    customer.age && customer.age + ' ' + uiT('yrs', 'वर्ष'),
+                    customer.city,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}{' '}
+                  {customer.mobile && (
+                    <>
+                      {' '}
+                      ·{' '}
+                      <a href={'tel:' + customer.mobile} className="hover:underline">
+                        {customer.mobile}
+                      </a>
+                    </>
                   )}
-                  {linkedOrder && (
-                    <span
-                      className={`flex items-center gap-1 text-base font-bold uppercase tracking-wider ${
-                        linkedOrder.status === 'Delivered' ? 'text-[#1ed760]' : 'text-[#e8a427]'
-                      }`}
-                    >
-                      <ShoppingCart size={10} /> {uiT('Order', 'ऑर्डर')} ·{' '}
-                      {linkedOrder.status || 'Draft'}
-                    </span>
-                  )}
-                  {linkedBill && (
-                    <span
-                      className={`flex items-center gap-1 text-base font-bold uppercase tracking-wider ${
-                        (linkedBill.pendingAmount || 0) > 0 ? 'text-[#e8a427]' : 'text-[#1ed760]'
-                      }`}
-                    >
-                      <Receipt size={10} /> ₹{(linkedBill.totalAmount || 0).toLocaleString()}
-                      {(linkedBill.pendingAmount || 0) > 0 && (
-                        <span> · ₹{linkedBill.pendingAmount} due</span>
-                      )}
-                    </span>
-                  )}
-                  {!linkedPrescription && !linkedOrder && !linkedBill && (
-                    <span className="text-base text-th-secondary italic">
-                      {uiT('No linked data', 'कोई लिंक डेटा नहीं')}
-                    </span>
-                  )}
-                </div>
+                </span>
               </div>
-
-              <div className="p-6 space-y-4">
-                {/* Visit Info */}
-                <div className="bg-th-elevated rounded-lg p-4">
-                  {editingVisit ? (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className={labelCls}>{uiT('Visit Date', 'विज़िट तिथि')}</label>
-                          <input
-                            type="date"
-                            className={inputCls}
-                            value={editVisitForm.visitDate || ''}
-                            onChange={(e) =>
-                              setEditVisitForm({ ...editVisitForm, visitDate: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Visit Type', 'विज़िट प्रकार')}</label>
-                          <select
-                            className={inputCls}
-                            value={editVisitForm.visitType || 'new'}
-                            onChange={(e) =>
-                              setEditVisitForm({ ...editVisitForm, visitType: e.target.value })
-                            }
-                          >
-                            <option value="new">{uiT('New', 'नई')}</option>
-                            <option value="frame_change">
-                              {uiT('Frame Change', 'फ्रेम बदलाव')}
-                            </option>
-                            <option value="new_lens">{uiT('New Lens', 'नया लेंस')}</option>
-                            <option value="contact_lens">
-                              {uiT('Contact Lens', 'कॉन्टैक्ट लेंस')}
-                            </option>
-                            <option value="service">{uiT('Service', 'सेवा')}</option>
-                            <option value="other">{uiT('Other', 'अन्य')}</option>
-                          </select>
-                        </div>
-                      </div>
-                      <div>
-                        <label className={labelCls}>{uiT('Doctor Name', 'डॉक्टर का नाम')}</label>
-                        <input
-                          className={inputCls}
-                          value={editVisitForm.doctorName || ''}
-                          onChange={(e) =>
-                            setEditVisitForm({ ...editVisitForm, doctorName: e.target.value })
-                          }
-                        />
-                      </div>
-                      <div>
-                        <label className={labelCls}>{uiT('Remarks', 'टिप्पणी')}</label>
-                        <textarea
-                          className={inputCls}
-                          rows={2}
-                          value={editVisitForm.remarks || ''}
-                          onChange={(e) =>
-                            setEditVisitForm({ ...editVisitForm, remarks: e.target.value })
-                          }
-                        />
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={handleVisitSave}
-                          disabled={savingVisit}
-                          className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
-                        >
-                          <Save size={12} /> {savingVisit ? 'Saving...' : uiT('Save', 'सहेजें')}
-                        </button>
-                        <button
-                          onClick={() => setEditingVisit(false)}
-                          className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                        >
-                          <X size={12} /> {uiT('Cancel', 'रद्द करें')}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <div className="flex items-center gap-3 text-base text-th-secondary">
-                          {selectedVisit.visitType && selectedVisit.visitType !== 'new' && (
-                            <span className="px-1.5 py-0.5 bg-th-hover text-th-secondary text-base font-bold uppercase tracking-wider rounded">
-                              {selectedVisit.visitType.replace('_', ' ')}
-                            </span>
-                          )}
-                          {selectedVisit.doctorName && (
-                            <span className="flex items-center gap-1">
-                              <Stethoscope size={12} /> Dr. {selectedVisit.doctorName}
-                            </span>
-                          )}
-                          <span className="flex items-center gap-1">
-                            <Clock size={12} />{' '}
-                            {new Date(selectedVisit.createdAt).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                          </span>
-                        </div>
-                        {selectedVisit.remarks && (
-                          <p className="text-base text-th-secondary mt-2 bg-th-hover rounded-md p-3">
-                            {selectedVisit.remarks}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Prescription */}
-                {linkedPrescription && (
-                  <div className="bg-th-elevated rounded-lg p-4">
-                    <div className="flex items-center gap-2 mb-3">
-                      <Eye size={14} className="text-purple-400" />
-                      <p className="text-base font-bold uppercase tracking-wider text-th-text">
-                        {uiT('Prescription', 'प्रिस्क्रिप्शन')}
-                      </p>
-                      {!editingRx && (
-                        <div className="flex items-center gap-1.5 ml-auto">
-                          <span className="text-base text-th-secondary">
-                            {new Date(linkedPrescription.createdAt).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                          </span>
-                          <button
-                            onClick={openRxEdit}
-                            className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                          >
-                            <Edit3 size={11} /> {uiT('Edit', 'संपादित')}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    {editingRx ? (
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {(['rightEye', 'leftEye'] as const).map((eye) => (
-                            <div key={eye} className="bg-th-hover rounded-md p-3">
-                              <p
-                                className={`text-base font-bold uppercase tracking-wider mb-2 ${eye === 'rightEye' ? 'text-[#6ea8fe]' : 'text-[#e8a427]'}`}
-                              >
-                                {eye === 'rightEye'
-                                  ? uiT('Right Eye', 'दाहिनी आंख')
-                                  : uiT('Left Eye', 'बाईं आंख')}
-                              </p>
-                              {(['dv', 'nv', 'pc'] as const).map((sub) => (
-                                <div key={sub} className="flex items-center gap-1.5 mb-1.5">
-                                  <span className="text-base font-bold uppercase tracking-wider text-th-secondary w-7">
-                                    {sub.toUpperCase()}
-                                  </span>
-                                  {(['sph', 'cyl', 'axis', 'va'] as const).map((k) => (
-                                    <PowerSelect
-                                      key={k}
-                                      kind={RX_FIELD_KIND[k]}
-                                      placeholder={k.toUpperCase()}
-                                      ariaLabel={`${eye} ${sub} ${k}`}
-                                      className="w-16 bg-th-elevated text-th-text px-1.5 py-1 rounded text-base text-center outline-none focus:ring-1 focus:ring-[#1ed760]"
-                                      value={String(editRxForm[eye]?.[sub]?.[k] ?? '')}
-                                      onChange={(value) =>
-                                        setEditRxForm({
-                                          ...editRxForm,
-                                          [eye]: {
-                                            ...editRxForm[eye],
-                                            [sub]: { ...editRxForm[eye]?.[sub], [k]: value },
-                                          },
-                                        })
-                                      }
-                                    />
-                                  ))}
-                                </div>
-                              ))}
-                            </div>
-                          ))}
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-3">
-                          <div>
-                            <label className={labelCls}>PD</label>
-                            <PowerSelect
-                              kind="pd"
-                              className={inputCls}
-                              value={editRxForm.pd || ''}
-                              onChange={(value) => setEditRxForm({ ...editRxForm, pd: value })}
-                              ariaLabel="Pupillary distance"
-                            />
-                          </div>
-                          <label>
-                            <span className={labelCls}>{uiT('Problems', 'समस्याएँ')}</span>
-                            <input
-                              className={inputCls}
-                              value={editRxForm.problems || ''}
-                              onChange={(e) =>
-                                setEditRxForm({ ...editRxForm, problems: e.target.value })
-                              }
-                            />
-                          </label>
-                          <div>
-                            <label className={labelCls}>{uiT('Notes', 'नोट्स')}</label>
-                            <input
-                              className={inputCls}
-                              value={editRxForm.notes || ''}
-                              onChange={(e) =>
-                                setEditRxForm({ ...editRxForm, notes: e.target.value })
-                              }
-                            />
-                          </div>
-                        </div>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={handleRxSave}
-                            disabled={savingRx}
-                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
-                          >
-                            <Save size={12} /> {savingRx ? 'Saving...' : uiT('Save', 'सहेजें')}
-                          </button>
-                          <button
-                            onClick={() => setEditingRx(false)}
-                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                          >
-                            <X size={12} /> {uiT('Cancel', 'रद्द करें')}
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="bg-th-hover rounded-md p-3">
-                            <p className="text-base font-bold uppercase tracking-wider text-[#6ea8fe] mb-2 flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#6ea8fe]" />{' '}
-                              {uiT('Right Eye', 'दाहिनी आंख')}
-                            </p>
-                            {linkedPrescription.rightEye?.dv && (
-                              <EyeRow label="DV" data={linkedPrescription.rightEye.dv} />
-                            )}
-                            {linkedPrescription.rightEye?.nv && (
-                              <EyeRow label="NV" data={linkedPrescription.rightEye.nv} />
-                            )}
-                            {linkedPrescription.rightEye?.pc && (
-                              <EyeRow label="PC" data={linkedPrescription.rightEye.pc} />
-                            )}
-                            {!linkedPrescription.rightEye?.dv &&
-                              !linkedPrescription.rightEye?.nv &&
-                              !linkedPrescription.rightEye?.pc && (
-                                <p className="text-base text-th-secondary italic">
-                                  {uiT('Plain', 'प्लेन')}
-                                </p>
-                              )}
-                          </div>
-                          <div className="bg-th-hover rounded-md p-3">
-                            <p className="text-base font-bold uppercase tracking-wider text-[#e8a427] mb-2 flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#e8a427]" />{' '}
-                              {uiT('Left Eye', 'बाईं आंख')}
-                            </p>
-                            {linkedPrescription.leftEye?.dv && (
-                              <EyeRow label="DV" data={linkedPrescription.leftEye.dv} />
-                            )}
-                            {linkedPrescription.leftEye?.nv && (
-                              <EyeRow label="NV" data={linkedPrescription.leftEye.nv} />
-                            )}
-                            {linkedPrescription.leftEye?.pc && (
-                              <EyeRow label="PC" data={linkedPrescription.leftEye.pc} />
-                            )}
-                            {!linkedPrescription.leftEye?.dv &&
-                              !linkedPrescription.leftEye?.nv &&
-                              !linkedPrescription.leftEye?.pc && (
-                                <p className="text-base text-th-secondary italic">
-                                  {uiT('Plain', 'प्लेन')}
-                                </p>
-                              )}
-                          </div>
-                        </div>
-                        {(linkedPrescription.pd ||
-                          linkedPrescription.problems ||
-                          linkedPrescription.notes) && (
-                          <div className="flex flex-wrap gap-4 mt-3 pt-3 border-t border-th-border text-base break-words">
-                            {linkedPrescription.pd && (
-                              <p className="text-th-secondary">
-                                <span className="font-medium">PD:</span> {linkedPrescription.pd}
-                              </p>
-                            )}
-                            {linkedPrescription.problems && (
-                              <p className="min-w-0 text-th-secondary">
-                                <span className="font-medium">{uiT('Problems', 'समस्याएँ')}</span>{' '}
-                                {linkedPrescription.problems}
-                              </p>
-                            )}
-                            {linkedPrescription.notes && (
-                              <p className="text-th-secondary">
-                                <span className="font-medium">{uiT('Notes:', 'नोट्स:')}</span>{' '}
-                                {linkedPrescription.notes}
-                              </p>
-                            )}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {/* Order */}
-                {linkedOrder && (
-                  <div className="bg-th-elevated rounded-lg p-4">
-                    <div className="flex items-center gap-2 mb-3">
-                      <ShoppingCart size={14} className="text-[#e8a427]" />
-                      <p className="text-base font-bold uppercase tracking-wider text-th-text">
-                        {uiT('Order', 'ऑर्डर')}
-                      </p>
-                      <span
-                        className={`text-sm font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ml-auto ${
-                          linkedOrder.status === 'Delivered'
-                            ? 'bg-[#1ed760]/10 text-[#1ed760]'
-                            : linkedOrder.status === 'Ready'
-                              ? 'bg-[#6ea8fe]/10 text-[#6ea8fe]'
-                              : linkedOrder.status === 'Cancelled'
-                                ? 'bg-red-500/10 text-red-400'
-                                : 'bg-[#e8a427]/10 text-[#e8a427]'
-                        }`}
-                      >
-                        {linkedOrder.status || 'Draft'}
-                      </span>
-                      {!editingOrder && (
-                        <button
-                          onClick={openOrderEdit}
-                          className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                        >
-                          <Edit3 size={11} /> {uiT('Edit', 'संपादित')}
-                        </button>
-                      )}
-                    </div>
-                    {editingOrder ? (
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className={labelCls}>{uiT('Frame', 'फ्रेम')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.frame || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, frame: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Frame Brand', 'फ्रेम ब्रांड')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.frameBrand || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, frameBrand: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Frame Model', 'फ्रेम मॉडल')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.frameModel || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, frameModel: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Frame Color', 'फ्रेम रंग')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.frameColor || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, frameColor: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Frame Size', 'फ्रेम आकार')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.frameSize || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, frameSize: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Frame Price', 'फ्रेम मूल्य')}</label>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                              value={editOrderForm.framePrice ?? ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, framePrice: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Lens', 'लेंस')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.lens || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, lens: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Lens Brand', 'लेंस ब्रांड')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.lensBrand || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, lensBrand: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Lens Type', 'लेंस प्रकार')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.lensType || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, lensType: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Lens Index', 'लेंस इंडेक्स')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.lensIndex || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, lensIndex: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Lens Price', 'लेंस मूल्य')}</label>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                              value={editOrderForm.lensPrice ?? ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, lensPrice: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Coating', 'कोटिंग')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.coating || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, coating: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>
-                              {uiT('Coating Price', 'कोटिंग मूल्य')}
-                            </label>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                              value={editOrderForm.coatingPrice ?? ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, coatingPrice: e.target.value })
-                              }
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <label className={labelCls}>{uiT('Accessories', 'सहायक')}</label>
-                          <input
-                            className={inputCls}
-                            placeholder="comma separated"
-                            value={editOrderForm.accessories || ''}
-                            onChange={(e) =>
-                              setEditOrderForm({ ...editOrderForm, accessories: e.target.value })
-                            }
-                          />
-                        </div>
-                        <div className="grid grid-cols-3 gap-3">
-                          <div>
-                            <label className={labelCls}>{uiT('Qty', 'मात्रा')}</label>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                              value={editOrderForm.quantity ?? 1}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, quantity: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Delivery', 'डिलीवरी')}</label>
-                            <input
-                              type="date"
-                              className={inputCls}
-                              value={editOrderForm.deliveryDate || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, deliveryDate: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Status', 'स्थिति')}</label>
-                            <select
-                              className={inputCls}
-                              value={editOrderForm.status || 'Draft'}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, status: e.target.value })
-                              }
-                            >
-                              <option value="Draft">Draft</option>
-                              <option value="Ordered">Ordered</option>
-                              <option value="In Lab">In Lab</option>
-                              <option value="Ready">Ready</option>
-                              <option value="Delivered">Delivered</option>
-                              <option value="Cancelled">Cancelled</option>
-                            </select>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-3 gap-3">
-                          <div>
-                            <label className={labelCls}>{uiT('Lab', 'लैब')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.labAssigned || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, labAssigned: e.target.value })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>
-                              {uiT('Lab Expected', 'लैब अपेक्षित')}
-                            </label>
-                            <input
-                              type="date"
-                              className={inputCls}
-                              value={editOrderForm.labExpectedDate || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({
-                                  ...editOrderForm,
-                                  labExpectedDate: e.target.value,
-                                })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Lab Remarks', 'लैब टिप्पणी')}</label>
-                            <input
-                              className={inputCls}
-                              value={editOrderForm.labRemarks || ''}
-                              onChange={(e) =>
-                                setEditOrderForm({ ...editOrderForm, labRemarks: e.target.value })
-                              }
-                            />
-                          </div>
-                        </div>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={handleOrderSave}
-                            disabled={savingOrder}
-                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
-                          >
-                            <Save size={12} /> {savingOrder ? 'Saving...' : uiT('Save', 'सहेजें')}
-                          </button>
-                          <button
-                            onClick={() => setEditingOrder(false)}
-                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                          >
-                            <X size={12} /> {uiT('Cancel', 'रद्द करें')}
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-base">
-                          {linkedOrder.frame && (
-                            <>
-                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                                {uiT('Frame', 'फ्रेम')}
-                              </p>
-                              <p className="font-semibold text-th-text text-right">
-                                {[
-                                  linkedOrder.frameBrand,
-                                  linkedOrder.frameModel,
-                                  linkedOrder.frameColor,
-                                  linkedOrder.frameSize,
-                                ]
-                                  .filter(Boolean)
-                                  .join(' / ') || linkedOrder.frame}
-                                {linkedOrder.framePrice ? ` (₹${linkedOrder.framePrice})` : ''}
-                              </p>
-                            </>
-                          )}
-                          {linkedOrder.lens && (
-                            <>
-                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                                {uiT('Lens', 'लेंस')}
-                              </p>
-                              <p className="font-semibold text-th-text text-right">
-                                {[
-                                  linkedOrder.lensBrand,
-                                  linkedOrder.lensType,
-                                  linkedOrder.lensIndex,
-                                ]
-                                  .filter(Boolean)
-                                  .join(' / ') || linkedOrder.lens}
-                                {linkedOrder.lensPrice ? ` (₹${linkedOrder.lensPrice})` : ''}
-                              </p>
-                            </>
-                          )}
-                          {linkedOrder.coating && (
-                            <>
-                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                                {uiT('Coating', 'कोटिंग')}
-                              </p>
-                              <p className="font-semibold text-th-text text-right">
-                                {linkedOrder.coating}
-                                {linkedOrder.coatingPrice ? ` (₹${linkedOrder.coatingPrice})` : ''}
-                              </p>
-                            </>
-                          )}
-                          {linkedOrder.accessories?.length > 0 && (
-                            <>
-                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                                {uiT('Accessories', 'सहायक')}
-                              </p>
-                              <p className="font-semibold text-th-text text-right">
-                                {linkedOrder.accessories.join(', ')}
-                              </p>
-                            </>
-                          )}
-                          <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                            {uiT('Qty', 'मात्रा')}
-                          </p>
-                          <p className="font-semibold text-th-text text-right">
-                            {linkedOrder.quantity || 1}
-                          </p>
-                          {linkedOrder.deliveryDate && (
-                            <>
-                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                                {uiT('Delivery', 'डिलीवरी')}
-                              </p>
-                              <p className="font-semibold text-th-text text-right">
-                                {new Date(linkedOrder.deliveryDate).toLocaleDateString('en-IN', {
-                                  day: 'numeric',
-                                  month: 'short',
-                                  year: 'numeric',
-                                })}
-                              </p>
-                            </>
-                          )}
-                          {linkedOrder.labAssigned && (
-                            <>
-                              <p className="text-th-secondary font-bold uppercase tracking-wider text-base">
-                                {uiT('Lab', 'लैब')}
-                              </p>
-                              <p className="font-semibold text-th-text text-right">
-                                {linkedOrder.labAssigned}
-                                {linkedOrder.labExpectedDate
-                                  ? ` (by ${new Date(linkedOrder.labExpectedDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })})`
-                                  : ''}
-                              </p>
-                            </>
-                          )}
-                        </div>
-                        {linkedOrder.labRemarks && (
-                          <p className="text-base text-th-secondary mt-2 pt-2 border-t border-th-border">
-                            {uiT('Lab Remarks', 'लैब टिप्पणी')}: {linkedOrder.labRemarks}
-                          </p>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {/* Bill */}
-                {linkedBill && (
-                  <div className="bg-th-elevated rounded-lg p-4">
-                    <div className="flex items-center gap-2 mb-3">
-                      <Receipt size={14} className="text-[#1ed760]" />
-                      <p className="text-base font-bold uppercase tracking-wider text-th-text">
-                        {uiT('Bill', 'बिल')}
-                      </p>
-                      <span className="text-base text-th-secondary ml-auto font-mono">
-                        {linkedBill.billNumber}
-                      </span>
-                      {!editingBill && (
-                        <button
-                          onClick={openBillEdit}
-                          className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                        >
-                          <Edit3 size={11} /> {uiT('Edit', 'संपादित')}
-                        </button>
-                      )}
-                    </div>
-                    {editingBill ? (
-                      <div className="space-y-3">
-                        <div className="space-y-2">
-                          {(editBillForm.items || []).map((it: any, idx: number) => (
-                            <div key={idx} className="flex items-center gap-2">
-                              <input
-                                className={`${inputCls} flex-1`}
-                                placeholder={uiT('Item name', 'आइटम का नाम')}
-                                value={it.description}
-                                onChange={(e) => updateBillItem(idx, 'description', e.target.value)}
-                              />
-                              <input
-                                type="number"
-                                inputMode="numeric"
-                                className={`${inputCls} w-16 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                                placeholder="Qty"
-                                value={it.quantity}
-                                onChange={(e) => updateBillItem(idx, 'quantity', e.target.value)}
-                              />
-                              <input
-                                type="number"
-                                inputMode="numeric"
-                                className={`${inputCls} w-24 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                                placeholder={uiT('Price', 'मूल्य')}
-                                value={it.unitPrice}
-                                onChange={(e) => updateBillItem(idx, 'unitPrice', e.target.value)}
-                              />
-                              <span className="text-base font-semibold text-th-text w-20 text-right">
-                                ₹
-                                {((Number(it.quantity) || 1) * (Number(it.unitPrice) || 0)).toFixed(
-                                  0
-                                )}
-                              </span>
-                              {editBillForm.items.length > 1 && (
-                                <button
-                                  onClick={() => removeBillItem(idx)}
-                                  className="p-1 hover:bg-red-500/10 rounded text-red-400 transition-colors"
-                                >
-                                  <X size={12} />
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                        <button
-                          onClick={addBillItem}
-                          className="flex items-center gap-1 text-base font-bold uppercase tracking-wider px-4 py-2 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                        >
-                          <Plus size={11} /> {uiT('Add Item', 'आइटम जोड़ें')}
-                        </button>
-                        <div className="grid grid-cols-3 gap-3">
-                          <div>
-                            <label className={labelCls}>{uiT('Discount', 'छूट')}</label>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                              value={editBillForm.discount ?? ''}
-                              onChange={(e) =>
-                                setEditBillForm((f: any) => ({ ...f, discount: e.target.value }))
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('GST', 'जीएसटी')}</label>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                              value={editBillForm.tax ?? ''}
-                              onChange={(e) =>
-                                setEditBillForm((f: any) => ({ ...f, tax: e.target.value }))
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className={labelCls}>{uiT('Paid', 'भुगतान')}</label>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              className={`${inputCls} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                              value={editBillForm.advancePaid ?? ''}
-                              onChange={(e) =>
-                                setEditBillForm((f: any) => ({ ...f, advancePaid: e.target.value }))
-                              }
-                            />
-                          </div>
-                        </div>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={handleBillSave}
-                            disabled={savingBill}
-                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-[#1ed760] text-black hover:bg-[#1ed760]/90 active:scale-95 transition-transform disabled:opacity-50"
-                          >
-                            <Save size={12} /> {savingBill ? 'Saving...' : uiT('Save', 'सहेजें')}
-                          </button>
-                          <button
-                            onClick={() => setEditingBill(false)}
-                            className="flex items-center gap-1.5 text-base font-bold uppercase tracking-wider px-4 py-1.5 rounded-lg bg-th-hover text-th-secondary hover:text-th-text transition-colors"
-                          >
-                            <X size={12} /> {uiT('Cancel', 'रद्द करें')}
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        {linkedBill.items?.length > 0 && (
-                          <div className="overflow-x-auto mb-3 rounded-md">
-                            <table className="w-full text-base">
-                              <thead>
-                                <tr className="border-b border-th-border">
-                                  <th className="text-left py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
-                                    {uiT('Item', 'आइटम')}
-                                  </th>
-                                  <th className="text-center py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
-                                    Qty
-                                  </th>
-                                  <th className="text-right py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
-                                    {uiT('Price', 'मूल्य')}
-                                  </th>
-                                  <th className="text-right py-2 px-2 font-bold uppercase tracking-wider text-th-secondary text-base">
-                                    {uiT('Total', 'कुल')}
-                                  </th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-th-border">
-                                {linkedBill.items.map((it: any, i: number) => (
-                                  <tr key={it._id || it.description || i}>
-                                    <td className="py-2 px-2 text-th-text">
-                                      {it.description || uiT('Item', 'आइटम')}
-                                    </td>
-                                    <td className="py-2 px-2 text-center text-th-secondary">
-                                      {it.quantity || 1}
-                                    </td>
-                                    <td className="py-2 px-2 text-right text-th-secondary">
-                                      ₹{(it.unitPrice || 0).toFixed(0)}
-                                    </td>
-                                    <td className="py-2 px-2 text-right font-semibold text-th-text">
-                                      ₹{((it.quantity || 1) * (it.unitPrice || 0)).toFixed(0)}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-                        <div className="space-y-1.5 text-base">
-                          <div className="flex justify-between text-th-secondary">
-                            <span>{uiT('Subtotal', 'उप-कुल')}</span>
-                            <span>₹{(linkedBill.subtotal || 0).toFixed(0)}</span>
-                          </div>
-                          {linkedBill.discount ? (
-                            <div className="flex justify-between text-red-400">
-                              <span>{uiT('Discount', 'छूट')}</span>
-                              <span>-₹{linkedBill.discount.toFixed(0)}</span>
-                            </div>
-                          ) : null}
-                          {linkedBill.tax ? (
-                            <div className="flex justify-between text-[#1ed760]">
-                              <span>{uiT('GST', 'जीएसटी')}</span>
-                              <span>+₹{linkedBill.tax.toFixed(0)}</span>
-                            </div>
-                          ) : null}
-                          <div className="flex justify-between font-bold text-th-text pt-1.5 border-t border-th-border">
-                            <span>{uiT('Total', 'कुल')}</span>
-                            <span>₹{(linkedBill.totalAmount || 0).toFixed(0)}</span>
-                          </div>
-                          {linkedBill.advancePaid !== undefined && (
-                            <div className="flex justify-between text-[#1ed760] items-center pt-1">
-                              <span>{uiT('Paid', 'भुगतान')}</span>
-                              {editingBillAdvance ? (
-                                <div className="flex items-center gap-1">
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    className="w-24 bg-th-hover text-th-text px-2 py-1 rounded text-base text-right outline-none focus:ring-1 focus:ring-[#1ed760]"
-                                    value={editBillAdvanceAmount}
-                                    onFocus={(e) => e.target.select()}
-                                    onChange={(e) =>
-                                      setEditBillAdvanceAmount(Number(e.target.value))
-                                    }
-                                  />
-                                  <button
-                                    onClick={handleBillAdvanceSave}
-                                    disabled={savingBillAdvance}
-                                    className="p-1 hover:bg-[#1ed760]/10 rounded text-[#1ed760] transition-colors"
-                                  >
-                                    {savingBillAdvance ? (
-                                      <div className="animate-spin w-3 h-3 border-2 border-[#1ed760] border-t-transparent rounded-full" />
-                                    ) : (
-                                      <Save size={12} />
-                                    )}
-                                  </button>
-                                  <button
-                                    onClick={() => setEditingBillAdvance(false)}
-                                    className="p-1 hover:bg-red-500/10 rounded text-red-400 transition-colors"
-                                  >
-                                    <X size={12} />
-                                  </button>
-                                </div>
-                              ) : (
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-semibold">
-                                    ₹{linkedBill.advancePaid.toFixed(0)}
-                                  </span>
-                                  <button
-                                    onClick={() => {
-                                      setEditBillAdvanceAmount(linkedBill.advancePaid || 0);
-                                      setEditingBillAdvance(true);
-                                    }}
-                                    className="px-2 py-0.5 bg-[#1ed760]/10 text-[#1ed760] rounded text-base font-medium hover:bg-[#1ed760]/20 transition-colors flex items-center gap-0.5"
-                                  >
-                                    <Edit3 size={10} /> {uiT('Edit', 'संपादित')}
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          {(linkedBill.pendingAmount || 0) > 0 && (
-                            <div className="flex justify-between text-[#e8a427] font-bold pt-1">
-                              <span>{uiT('Balance Due', 'बकाया राशि')}</span>
-                              <span>₹{linkedBill.pendingAmount.toFixed(0)}</span>
-                            </div>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {!linkedPrescription && !linkedOrder && !linkedBill && (
-                  <p className="text-base text-th-secondary py-8 text-center">
-                    {uiT('No linked data for this visit.', 'इस विज़िट के लिए कोई लिंक डेटा नहीं।')}
-                  </p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm sm:border-l sm:border-th-border sm:pl-5">
+                <span className="inline-flex items-center gap-2 font-semibold">
+                  <Calendar size={16} />
+                  {date(selectedVisit.visitDate)}
+                </span>
+                <span className="font-medium">{purpose(selectedVisit)}</span>
+                {selectedVisit.doctorName && (
+                  <span className="inline-flex items-center gap-2 text-th-secondary">
+                    <Stethoscope size={16} />
+                    {selectedVisit.doctorName}
+                  </span>
                 )}
               </div>
-            </div>
-          </div>,
-          document.body
-        )}
+            </>
+          }
+          summary={
+            <>
+              {visits.length > 1 && (
+                <div className="flex gap-1 mb-2 text-xs items-center justify-between text-th-secondary">
+                  <button
+                    disabled={selectedIndex >= visits.length - 1}
+                    className="flex gap-1 items-center min-h-9 disabled:opacity-40"
+                    onClick={() => openVisitDetail(visits[selectedIndex + 1])}
+                  >
+                    <ChevronLeft size={16} />
+                    {uiT('Older visit', 'पुरानी विज़िट')}
+                  </button>
+                  <span>
+                    {uiT('Visit', 'विज़िट')} {visits.length - selectedIndex} / {visits.length}
+                  </span>
+                  <button
+                    disabled={selectedIndex <= 0}
+                    className="flex gap-1 items-center min-h-9 disabled:opacity-40"
+                    onClick={() => openVisitDetail(visits[selectedIndex - 1])}
+                  >
+                    {uiT('Newer visit', 'नई विज़िट')}
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              )}
+              {(visitBills.length > 1 || visitOrders.length > 1 || visitRx.length > 1) && (
+                <select
+                  className={inputCls + ' mb-2'}
+                  aria-label={uiT('Linked records', 'जुड़े रिकॉर्ड')}
+                  onChange={(e) => setFocusId(e.target.value)}
+                  value={focusId}
+                >
+                  <option value="">{uiT('Linked records', 'जुड़े रिकॉर्ड')}</option>
+                  {visitRx.map((p) => (
+                    <option key={p._id} value={p._id}>
+                      Rx · {date(p.createdAt)}
+                    </option>
+                  ))}
+                  {visitOrders.map((o) => (
+                    <option key={o._id} value={o._id}>
+                      {ref(o)} · {o.status}
+                    </option>
+                  ))}
+                  {visitBills.map((b) => (
+                    <option key={b._id} value={b._id}>
+                      {b.billNumber} · {money(b.totalAmount)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {selectedVisit.remarks && (
+                <p className="text-sm mb-3 whitespace-pre-line">
+                  <span className="text-th-secondary">{uiT('Remarks', 'टिप्पणी')} · </span>
+                  {selectedVisit.remarks}
+                </p>
+              )}
+              {!panels.length && (
+                <p className="text-th-secondary text-sm">
+                  {uiT(
+                    'No prescription, order or bill linked to this visit.',
+                    'इस विज़िट से कोई प्रिस्क्रिप्शन, ऑर्डर या बिल नहीं जुड़ा है।'
+                  )}
+                </p>
+              )}
+            </>
+          }
+          panels={panels}
+          editVisit={() => {
+            openVisitDetail(selectedVisit, focusId);
+            setEditingVisit(true);
+          }}
+          editor={editor}
+          busy={savingVisit || savingOrder || savingRx || savingBill}
+          close={() => setSelectedVisit(null)}
+        />
+      )}
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { useTranslate } from '../context/TranslateContext';
+import './table.css';
 import React, { useState, useMemo } from 'react';
 import { Search, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -6,6 +8,8 @@ interface Column {
   label: string;
   render?: (value: any, row: any) => React.ReactNode;
   sortable?: boolean;
+  textValue?: (row: any) => string;
+  numeric?: boolean;
 }
 
 interface TableProps {
@@ -27,6 +31,7 @@ export default function Table({
   pageSize = 10,
   onRowClick,
 }: TableProps) {
+  const { uiT } = useTranslate();
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<string>('');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -34,30 +39,35 @@ export default function Table({
 
   const filtered = useMemo(() => {
     if (!search.trim()) return data;
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     return data.filter((row) =>
       columns.some((col) => {
         const val = row[col.key];
-        return val != null && String(val).toLowerCase().includes(q);
+        return (
+          (val != null && typeof val !== 'object' && String(val).toLowerCase().includes(q)) ||
+          col.textValue?.(row).toLowerCase().includes(q)
+        );
       })
     );
   }, [data, search, columns]);
 
   const sorted = useMemo(() => {
     if (!sortKey) return filtered;
+    const text = columns.find((c) => c.key === sortKey)?.textValue;
     return [...filtered].sort((a, b) => {
-      const av = a[sortKey] ?? '';
-      const bv = b[sortKey] ?? '';
+      const av = text?.(a) ?? a[sortKey] ?? '';
+      const bv = text?.(b) ?? b[sortKey] ?? '';
       const cmp = typeof av === 'number' ? av - Number(bv) : String(av).localeCompare(String(bv));
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [filtered, sortKey, sortDir]);
+  }, [filtered, sortKey, sortDir, columns]);
 
   const totalPages = Math.ceil(sorted.length / pageSize);
   const page = Math.min(requestedPage, Math.max(0, totalPages - 1));
   const paged = sorted.slice(page * pageSize, (page + 1) * pageSize);
 
   const handleSort = (key: string) => {
+    setPage(0);
     if (sortKey === key) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -67,105 +77,129 @@ export default function Table({
   };
 
   return (
-    <div className="space-y-4">
-      {searchable && (
-        <div className="relative">
-          <Search
-            size={18}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-th-secondary"
-          />
-          <input
-            type="text"
-            placeholder={searchPlaceholder}
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(0);
-            }}
-            className="w-full pl-10 pr-4 py-2.5 rounded-lg focus:outline-none focus:border-[#1ed760] transition-all duration-200 bg-th-elevated text-th-text placeholder-th-muted text-[18px]"
-            style={{ border: 'rgb(124,124,124) 0px 0px 0px 1px inset' }}
-          />
-        </div>
-      )}
-
-      <div className="overflow-x-auto bg-th-surface rounded-[8px]">
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-th-hover bg-th-base">
-              {columns.map((col) => (
-                <th
-                  key={col.key}
-                  onClick={() => col.sortable !== false && handleSort(col.key)}
-                  className={`px-4 py-3.5 text-left text-[15px] font-semibold text-th-secondary uppercase tracking-wider ${
-                    col.sortable !== false ? 'cursor-pointer hover:text-th-text select-none' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5">
+    <div className="data-table space-y-3">
+      <div className="flex gap-2 items-center">
+        {searchable && (
+          <div className="relative flex-1 min-w-0">
+            <Search
+              size={16}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-th-secondary"
+            />
+            <input
+              type="search"
+              aria-label={searchPlaceholder}
+              placeholder={searchPlaceholder}
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
+              className="w-full pl-10 pr-3 h-11 rounded-lg border border-th-border bg-th-surface text-th-text placeholder-th-muted text-sm focus:border-[#1ed760]"
+            />
+          </div>
+        )}
+        <select
+          className="table-sort max-w-[40%] h-11 border border-th-border bg-th-surface rounded-lg text-sm text-th-text px-2"
+          aria-label={uiT('Sort by', 'क्रम चुनें')}
+          value={sortKey ? sortKey + '-' + sortDir : ''}
+          onChange={(e) => {
+            const key = e.target.value;
+            setSortKey(key.slice(0, key.lastIndexOf('-')));
+            setSortDir(key.endsWith('-desc') ? 'desc' : 'asc');
+            setPage(0);
+          }}
+        >
+          <option value="">{uiT('Sort by', 'क्रम चुनें')}</option>
+          {columns
+            .filter((c) => c.sortable !== false)
+            .map((c) => (
+              <optgroup label={c.label} key={c.key}>
+                <option value={c.key + '-asc'}>{c.label} ↑</option>
+                <option value={c.key + '-desc'}>{c.label} ↓</option>
+              </optgroup>
+            ))}
+        </select>
+      </div>
+      <table className="w-full text-sm text-th-text">
+        <thead>
+          <tr className="text-xs text-th-secondary">
+            {columns.map((col) => (
+              <th
+                key={col.key}
+                scope="col"
+                aria-sort={
+                  sortKey === col.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined
+                }
+                className={col.numeric ? 'text-right' : 'text-left'}
+              >
+                {col.sortable === false ? (
+                  col.label
+                ) : (
+                  <button
+                    onClick={() => handleSort(col.key)}
+                    className="inline-flex gap-1 items-center font-semibold hover:text-th-text"
+                  >
                     {col.label}
                     {sortKey === col.key &&
                       (sortDir === 'asc' ? <ChevronUp size={14} /> : <ChevronDown size={14} />)}
-                  </div>
-                </th>
-              ))}
-              {actions && (
-                <th className="px-4 py-3.5 text-left text-[15px] font-semibold text-th-secondary uppercase tracking-wider">
-                  Actions
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-th-border">
-            {paged.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={columns.length + (actions ? 1 : 0)}
-                  className="px-4 py-16 text-center text-th-secondary"
-                >
-                  <div className="flex flex-col items-center gap-3">
-                    <Search size={28} className="text-[#535353]" />
-                    <span className="text-[19px]">No data available</span>
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              paged.map((row, idx) => (
-                <tr
-                  key={row._id || idx}
-                  onClick={() => onRowClick?.(row)}
-                  className={`hover:bg-th-card transition-colors ${
-                    onRowClick ? 'cursor-pointer' : ''
-                  }`}
-                >
-                  {columns.map((col) => (
-                    <td
-                      key={col.key}
-                      className="px-4 py-3.5 text-[20px] text-th-text whitespace-nowrap"
-                    >
-                      {col.render ? col.render(row[col.key], row) : (row[col.key] ?? '—')}
-                    </td>
-                  ))}
-                  {actions && (
-                    <td className="px-4 py-3.5 text-sm whitespace-nowrap">{actions(row)}</td>
-                  )}
-                </tr>
-              ))
+                  </button>
+                )}
+              </th>
+            ))}
+            {actions && (
+              <th scope="col" className="text-right font-semibold">
+                {uiT('Actions', 'कार्रवाई')}
+              </th>
             )}
-          </tbody>
-        </table>
-      </div>
+          </tr>
+        </thead>
+        <tbody>
+          {paged.length === 0 ? (
+            <tr>
+              <td
+                colSpan={columns.length + (actions ? 1 : 0)}
+                className="text-center text-th-secondary"
+              >
+                <div className="flex flex-col items-center gap-2 py-8">
+                  <Search size={24} />
+                  {search.trim()
+                    ? uiT('No matching records', 'कोई मिलान नहीं')
+                    : uiT('No records for these dates', 'इन तारीखों का कोई रिकॉर्ड नहीं')}
+                </div>
+              </td>
+            </tr>
+          ) : (
+            paged.map((row, idx) => (
+              <tr
+                key={row._id || idx}
+                onClick={() => onRowClick?.(row)}
+                className={onRowClick ? 'cursor-pointer' : ''}
+              >
+                {columns.map((col) => (
+                  <td key={col.key} className={col.numeric ? 'tabular-nums text-right' : ''}>
+                    <span className="cell-label text-xs text-th-secondary">{col.label}</span>
+                    <div>{col.render ? col.render(row[col.key], row) : (row[col.key] ?? '—')}</div>
+                  </td>
+                ))}
+                {actions && <td className="table-actions">{actions(row)}</td>}
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
 
       {totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-[18px] text-th-secondary">
-            Showing {page * pageSize + 1}–{Math.min((page + 1) * pageSize, sorted.length)} of{' '}
-            {sorted.length}
+        <div className="flex flex-wrap gap-2 items-center justify-between">
+          <p className="text-sm text-th-secondary">
+            {uiT('Showing', 'दिखा रहे हैं')} {page * pageSize + 1}–
+            {Math.min((page + 1) * pageSize, sorted.length)} {uiT('of', 'कुल')} {sorted.length}
           </p>
           <div className="flex items-center gap-1">
             <button
               aria-label="Previous page"
               onClick={() => setPage(page - 1)}
               disabled={page === 0}
-              className="p-2 rounded-[9999px] hover:bg-th-elevated disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-th-text"
+              className="p-2 rounded-md hover:bg-th-elevated disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-th-text"
             >
               <ChevronLeft size={16} />
             </button>
@@ -175,8 +209,9 @@ export default function Table({
               return (
                 <button
                   key={pg}
+                  aria-current={pg === page ? 'page' : undefined}
                   onClick={() => setPage(pg)}
-                  className={`w-8 h-8 rounded-[9999px] text-[18px] font-medium transition-colors ${
+                  className={`w-8 h-8 rounded-md text-sm font-medium transition-colors ${
                     pg === page
                       ? 'bg-[#1ed760] text-black'
                       : 'hover:bg-th-elevated text-th-secondary'
@@ -190,7 +225,7 @@ export default function Table({
               aria-label="Next page"
               onClick={() => setPage(page + 1)}
               disabled={page >= totalPages - 1}
-              className="p-2 rounded-[9999px] hover:bg-th-elevated disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-th-text"
+              className="p-2 rounded-md hover:bg-th-elevated disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-th-text"
             >
               <ChevronRight size={16} />
             </button>

@@ -74,24 +74,25 @@ function BranchCommunications() {
       if (request === sequence.current) setPending(false);
     }
   }, []);
+  const needsStatus = tab === 'overview' || tab === 'campaigns';
   useEffect(() => {
+    if (!needsStatus) return;
     const timer = setTimeout(() => void load(), 0);
     return () => {
       clearTimeout(timer);
     };
-  }, [load]);
+  }, [load, needsStatus]);
 
   return (
-    <div className="wa-page min-w-0 space-y-4 pt-2 sm:space-y-5 sm:pt-0">
+    <div className="wa-page min-w-0 space-y-4 pt-2 pb-6 text-th-text">
       <header className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title">WhatsApp</h1>
-          <p className="mt-0.5 text-sm text-th-secondary">
-            {currentBranch?.name || t('Customer messages', 'ग्राहक संदेश')}
+          <h1 className="text-2xl font-bold tracking-tight">WhatsApp</h1>
+          <p className="mt-0.5 flex flex-wrap gap-x-1 text-[13px] text-th-secondary">
+            <span>{currentBranch?.name || t('Customer messages', 'ग्राहक संदेश')}</span>
             {tab === 'overview' && checkedAt && (
               <span className="whitespace-nowrap">
-                {' '}
-                · {t('Updated', 'अपडेट')}{' '}
+                {t('Updated', 'अपडेट')}{' '}
                 {checkedAt.toLocaleTimeString('en-IN', {
                   hour: '2-digit',
                   minute: '2-digit',
@@ -120,16 +121,13 @@ function BranchCommunications() {
         )}
       </header>
 
-      <nav
-        className="wa-navigation border-b border-th-border"
-        aria-label={t('WhatsApp sections', 'WhatsApp अनुभाग')}
-      >
+      <nav className="wa-navigation" aria-label={t('WhatsApp sections', 'WhatsApp अनुभाग')}>
         {tabs.map(({ key, label, hi, icon: Icon }) =>
           key === 'billing' && user?.role !== 'owner' ? null : (
             <button
               key={key}
               aria-current={tab === key ? 'page' : undefined}
-              className={`flex min-h-11 items-center justify-center gap-2 border-b-2 text-sm font-semibold transition-colors ${tab === key ? 'border-th-accent text-th-accent' : 'border-transparent text-th-secondary hover:text-th-text'}`}
+              className="flex items-center justify-center gap-2 text-sm font-semibold transition-colors"
               onClick={() => select(key)}
             >
               <Icon size={16} aria-hidden />
@@ -189,7 +187,7 @@ function BranchCommunications() {
       {tab === 'automation' && <CommunicationsAutomation />}
       {tab === 'campaigns' && (
         <CommunicationsCampaigns
-          enabled={!failed && !!data?.effectiveCampaignSendEnabled}
+          enabled={!pending && !failed && !!data?.effectiveCampaignSendEnabled}
           onTemplates={() => select('templates')}
         />
       )}

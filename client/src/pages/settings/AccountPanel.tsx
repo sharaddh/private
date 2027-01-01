@@ -8,7 +8,6 @@ import {
   KeyRound,
   LogOut,
   ChevronDown,
-  Glasses,
   Store,
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
@@ -44,7 +43,7 @@ function Preference({
   );
 }
 const choice =
-  'flex items-center justify-center gap-2 py-2 rounded-md text-sm font-semibold text-th-secondary hover:text-th-text aria-pressed:bg-th-surface aria-pressed:text-[rgb(var(--accent-text))] aria-pressed:shadow-sm transition-colors';
+  'flex items-center justify-center gap-2 py-2 rounded-md text-sm font-semibold text-th-secondary hover:text-th-text aria-pressed:bg-th-text aria-pressed:text-th-base transition-colors';
 function LanguageChoice({ value, toggle }: { value: string; toggle: () => void }) {
   return (
     <>
@@ -124,15 +123,13 @@ function PasswordEditor() {
                 type={show ? 'text' : 'password'}
                 autoComplete="new-password"
                 label={
-                  i
-                    ? uiT('Confirm password', 'पासवर्ड दोहराएँ')
-                    : uiT('New password', 'नया पासवर्ड')
+                  i ? uiT('Confirm password', 'पासवर्ड दोहराएँ') : uiT('New password', 'नया पासवर्ड')
                 }
               />
             ))}
           </div>
           {error && (
-            <p role="alert" className="text-sm text-th-text">
+            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
               {error}
             </p>
           )}
@@ -169,29 +166,19 @@ export default function AccountPanel({ onSignOut }: { onSignOut: () => void }) {
     .toUpperCase();
   return (
     <div className="space-y-4 text-th-text">
-      <section className="relative isolate overflow-hidden flex items-center gap-4 sm:gap-5 bg-th-surface rounded-xl border border-th-border p-4 sm:p-7">
+      <section className="settings-profile">
         <div
           aria-hidden="true"
-          className="absolute inset-0 -z-10 bg-gradient-to-l from-[#1ed760]/15 to-transparent"
-        />
-        <Glasses
-          aria-hidden="true"
-          strokeWidth={1.1}
-          size={180}
-          className="hidden sm:block absolute -right-2 -top-8 -rotate-12 -z-10 text-[rgb(var(--accent-text))] opacity-[0.14]"
-        />
-        <div
-          aria-hidden="true"
-          className="grid place-items-center shrink-0 w-14 h-14 sm:w-16 sm:h-16 bg-[#104934] text-[#bcf8d4] text-xl rounded-xl font-bold"
+          className="grid place-items-center shrink-0 w-12 h-12 bg-th-elevated text-th-text text-lg rounded-lg font-semibold"
         >
           {initials}
         </div>
         <div className="min-w-0 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
+            <h2 className="text-lg sm:text-xl font-bold tracking-tight">
               {name || uiT('Owner name not set', 'मालिक का नाम दर्ज नहीं है')}
             </h2>
-            <span className="bg-[#1ed760]/10 text-[rgb(var(--accent-text))] px-2 py-1 rounded-md text-xs font-bold">
+            <span className="settings-badge">
               {isStaff ? uiT('Staff', 'स्टाफ') : uiT('Owner', 'मालिक')}
             </span>
           </div>
@@ -208,8 +195,8 @@ export default function AccountPanel({ onSignOut }: { onSignOut: () => void }) {
           </div>
         </div>
       </section>
-      <section className="rounded-xl bg-th-surface border border-th-border px-4 sm:px-6 pt-5 pb-1">
-        <h2 className="font-bold text-lg">{uiT('Preferences', 'प्राथमिकताएँ')}</h2>
+      <section className="rounded-lg bg-th-surface border border-th-border px-4 sm:px-6 pt-5 pb-1">
+        <h2 className="font-semibold text-base">{uiT('Preferences', 'प्राथमिकताएँ')}</h2>
         <div className="divide-y divide-th-border">
           <Preference title={uiT('Appearance', 'थीम')} icon={<Monitor size={18} />}>
             {[false, true].map((mode) => (
@@ -237,8 +224,8 @@ export default function AccountPanel({ onSignOut }: { onSignOut: () => void }) {
           </Preference>
         </div>
       </section>
-      <section className="rounded-xl bg-th-surface border border-th-border px-4 sm:px-6 pt-5">
-        <h2 className="font-bold text-lg">{uiT('Security', 'सुरक्षा')}</h2>
+      <section className="rounded-lg bg-th-surface border border-th-border px-4 sm:px-6 pt-5">
+        <h2 className="font-semibold text-base">{uiT('Security', 'सुरक्षा')}</h2>
         <PasswordEditor />
         <div className="border-t border-th-border">
           <button

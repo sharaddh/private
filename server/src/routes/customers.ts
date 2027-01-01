@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authenticate } from "../middleware/auth";
+import { authenticate, requireRole } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { cacheRoute } from "../middleware/cache";
 import { asyncHandler } from "../middleware/asyncHandler";
@@ -37,6 +37,6 @@ router.put(
   validate(updateCustomerSchema, "body"),
   asyncHandler(customerController.update)
 );
-router.delete("/:id", authenticate, asyncHandler(customerController.remove));
+router.delete("/:id", authenticate, requireRole("owner"), asyncHandler(customerController.remove));
 
 export default router;
