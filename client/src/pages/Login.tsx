@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../api';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, type LoginSession } from '../context/AuthContext';
 import { useTranslate } from '../context/TranslateContext';
 import { LogIn, Eye, EyeOff } from 'lucide-react';
 
@@ -12,7 +12,7 @@ export default function Login() {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
-  const { login, setCurrentBranch } = useAuth();
+  const { login } = useAuth();
   const { uiT } = useTranslate();
 
   useEffect(() => {
@@ -24,19 +24,10 @@ export default function Login() {
     setError('');
     setIsLoading(true);
     try {
-      const res = await api.post<{ access: string; refresh: string; branchId?: string }>(
-        '/api/auth/login',
-        { username, password }
-      );
-      if (res.success) {
-        login(res.data!.access, res.data!.refresh);
-        if (res.data!.branchId) {
-          localStorage.setItem('currentBranchId', res.data!.branchId);
-          setCurrentBranch(res.data!.branchId);
-          navigate('/', { replace: true });
-        } else {
-          navigate('/settings', { replace: true });
-        }
+      const res = await api.post<LoginSession>('/api/auth/login', { username, password });
+      if (res.success && res.data) {
+        const branchId = login(res.data);
+        navigate(branchId ? '/' : '/settings', { replace: true });
       } else {
         setError(res.message || 'Login failed');
       }

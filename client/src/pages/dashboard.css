@@ -31,6 +31,10 @@
   justify-content: space-between;
   flex-wrap: wrap;
 }
+.desk-top > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .desk h1 {
   font-size: 24px;
   font-weight: 700;

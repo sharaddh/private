@@ -134,7 +134,7 @@ describe("checkEligibility", () => {
     });
   });
 
-  it("inherits opt-in consent from the same phone in another branch", async () => {
+  it("inherits opt-in consent from the same phone in this branch", async () => {
     mocks.preferenceFindUnique.mockResolvedValue(null);
     mocks.preferenceFindFirst.mockResolvedValue({
       transactionalConsent: true,
@@ -149,6 +149,9 @@ describe("checkEligibility", () => {
     mocks.consentAuditCreate.mockResolvedValue({});
 
     const result = await checkEligibility(branchId, customerId, "transactional");
+    expect(mocks.preferenceFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ branchId }) })
+    );
     expect(result.eligible).toBe(true);
     expect(result.phoneE164).toBe("+919876543210");
     expect(mocks.preferenceCreate).toHaveBeenCalledWith(
@@ -162,7 +165,7 @@ describe("checkEligibility", () => {
     );
   });
 
-  it("upgrades an existing unknown preference using opt-in from another branch", async () => {
+  it("upgrades an existing unknown preference using a local opt-in", async () => {
     const stale = preference({ consentStatus: "unknown", transactionalConsent: false });
     mocks.preferenceFindUnique.mockResolvedValue(stale);
     mocks.preferenceFindFirst.mockResolvedValue({

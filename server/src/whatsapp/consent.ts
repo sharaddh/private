@@ -36,22 +36,23 @@ async function findCustomer(branchId: string, customerId: string) {
   return customer;
 }
 
-/**
- * Consent follows the phone number across branches. If a customer has no
- * preference row in this branch yet, inherit an existing opt-in for the same
- * E.164 number (opt-outs are already propagated by the inbound webhook).
- */
-async function findInheritedConsent(phoneE164: string | null) {
+// A local preference may be reused only within its branch. Explicit STOP
+// requests still apply to the shared sender via WhatsAppSubscription.
+async function findInheritedConsent(branchId: string, phoneE164: string | null) {
   if (!phoneE164) return null;
   return prisma.whatsAppPreference.findFirst({
-    where: { phoneE164, consentStatus: "opted_in" },
+    where: {
+      branchId,
+      phoneE164,
+      consentStatus: "opted_in",
+      NOT: { consentSource: { endsWith: "inherited" } },
+    },
     orderBy: { consentCapturedAt: "desc" },
     select: {
       transactionalConsent: true,
       marketingConsent: true,
       consentSource: true,
       consentCapturedAt: true,
-      consentEvidence: true,
     },
   });
 }
@@ -64,7 +65,7 @@ async function preferenceFor(customer: Awaited<ReturnType<typeof findCustomer>>)
   const { id: customerId, branchId } = customer;
   const normalized = normalizePhone(customer.mobile);
   const [existing, request] = await Promise.all([
-    prisma.whatsAppPreference.findUnique({ where: { customerId } }),
+    prisma.whatsAppPreference.findUnique({ where: { customerId, branchId } }),
     normalized.valid && normalized.e164
       ? prisma.whatsAppSubscription.findUnique({ where: { phoneE164: normalized.e164 } })
       : null,
@@ -116,7 +117,9 @@ async function preferenceFor(customer: Awaited<ReturnType<typeof findCustomer>>)
   }
 
   if (!existing) {
-    const inherited = normalized.valid ? await findInheritedConsent(normalized.e164) : null;
+    const inherited = normalized.valid
+      ? await findInheritedConsent(branchId, normalized.e164)
+      : null;
     const created = await prisma.whatsAppPreference.create({
       data: {
         branchId,
@@ -137,7 +140,7 @@ async function preferenceFor(customer: Awaited<ReturnType<typeof findCustomer>>)
                 ? `${inherited.consentSource}:inherited`
                 : "inherited",
               consentCapturedAt: inherited.consentCapturedAt,
-              consentEvidence: inherited.consentEvidence,
+              consentEvidence: null,
               lastConsentUpdatedAt: new Date(),
             }
           : {}),
@@ -190,10 +193,24 @@ async function preferenceFor(customer: Awaited<ReturnType<typeof findCustomer>>)
       })
     : existing;
 
-  // Existing rows created before cross-branch consent inheritance stay "unknown"
-  // unless we also upgrade them from a confirmed opt-in on the same phone.
+  // Legacy inherited rows may include evidence copied from another branch.
+  // Revalidate locally without rewriting saved preferences or their audit trail.
+  if (current.consentStatus === "opted_in" && current.consentSource?.endsWith("inherited")) {
+    const local = await findInheritedConsent(branchId, normalized.e164);
+    return {
+      ...current,
+      consentStatus: local ? "opted_in" : "unknown",
+      consentSource: local ? "inherited" : null,
+      consentCapturedAt: local?.consentCapturedAt ?? null,
+      consentEvidence: null,
+      transactionalConsent: !!local?.transactionalConsent && current.transactionalConsent,
+      marketingConsent: !!local?.marketingConsent && current.marketingConsent,
+    };
+  }
+
+  // Check for a direct local opt-in on a previously unknown number.
   if (current.consentStatus !== "unknown" || !normalized.valid) return current;
-  const inherited = await findInheritedConsent(normalized.e164);
+  const inherited = await findInheritedConsent(branchId, normalized.e164);
   if (!inherited) return current;
 
   const upgraded = await prisma.whatsAppPreference.update({
@@ -204,7 +221,7 @@ async function preferenceFor(customer: Awaited<ReturnType<typeof findCustomer>>)
       marketingConsent: inherited.marketingConsent,
       consentSource: inherited.consentSource ? `${inherited.consentSource}:inherited` : "inherited",
       consentCapturedAt: inherited.consentCapturedAt,
-      consentEvidence: inherited.consentEvidence,
+      consentEvidence: null,
       lastConsentUpdatedAt: new Date(),
     },
   });

@@ -124,6 +124,32 @@ describe("auth.service", () => {
     });
   });
 
+  it.each(["owner", "staff"])(
+    "opens the %s account's assigned active primary branch",
+    async (role) => {
+      const authenticate = role === "owner" ? loginUser : staffLogin;
+      for (const [primaryBranchId, expected] of [
+        ["second", "second"],
+        ["inactive", "branch-1"],
+        ["unassigned", "branch-1"],
+      ]) {
+        vi.mocked(User.findFirst).mockResolvedValueOnce({
+          ...ownerUser,
+          role,
+          primaryBranchId,
+          branches: [
+            ...ownerUser.branches,
+            { ...ownerUser.branches[0], id: "second" },
+            { ...ownerUser.branches[0], id: "inactive", isActive: false },
+          ],
+        } as never);
+        const session = await authenticate({ username: "admin", password: "correct" });
+        expect(session.branchId).toBe(expected);
+        expect(session.user.username).toBe("admin");
+      }
+    }
+  );
+
   it("staffLogin requires a branch assignment", async () => {
     vi.mocked(User.findFirst).mockResolvedValue({
       ...ownerUser,

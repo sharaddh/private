@@ -100,7 +100,7 @@ function buildCustomerWhere(branchId: string, filter: AudienceFilter): Prisma.Cu
   }
   if (filter.inactiveDays && filter.inactiveDays > 0) {
     const cutoff = new Date(Date.now() - filter.inactiveDays * 86400000);
-    where.orders = { none: { createdAt: { gte: cutoff } } };
+    where.orders = { none: { branchId, createdAt: { gte: cutoff } } };
   }
   return where;
 }
@@ -120,7 +120,12 @@ async function loadCandidates(
       pendingAmount: true,
       tags: true,
       createdAt: true,
-      orders: { select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
+      orders: {
+        where: { branchId },
+        select: { createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+      },
       whatsappPreference: {
         select: {
           phoneE164: true,
@@ -508,7 +513,7 @@ export async function cancelCampaign(branchId: string, id: string) {
   }
   return prisma.$transaction(async (tx) => {
     await tx.whatsAppCampaignRecipient.updateMany({
-      where: { campaignId: id, status: { in: ["pending", "queued"] } },
+      where: { branchId, campaignId: id, status: { in: ["pending", "queued"] } },
       data: { status: "skipped", skipReason: "campaign_cancelled", nextAttemptAt: null },
     });
     return tx.whatsAppCampaign.update({
@@ -523,6 +528,7 @@ export async function retryCampaignFailures(branchId: string, id: string) {
   if (!campaign) throw new AppError(404, "Campaign not found");
   const retryable = await prisma.whatsAppCampaignRecipient.findMany({
     where: {
+      branchId,
       campaignId: id,
       status: "failed",
       providerMessageId: null,
@@ -534,7 +540,7 @@ export async function retryCampaignFailures(branchId: string, id: string) {
   const ids = retryable.map((row) => row.id);
   await prisma.$transaction(async (tx) => {
     await tx.whatsAppCampaignRecipient.updateMany({
-      where: { id: { in: ids } },
+      where: { branchId, campaignId: id, id: { in: ids } },
       data: {
         status: "pending",
         attempts: 0,
@@ -548,6 +554,8 @@ export async function retryCampaignFailures(branchId: string, id: string) {
     for (const recipient of retryable) {
       await tx.whatsAppMessage.updateMany({
         where: {
+          branchId,
+          campaignId: id,
           idempotencyKey: `campaign:${id}:${recipient.customerId}`,
           status: "failed",
           providerMessageId: null,
@@ -556,7 +564,7 @@ export async function retryCampaignFailures(branchId: string, id: string) {
       });
     }
     await tx.whatsAppCampaign.update({
-      where: { id },
+      where: { id, branchId },
       data: { status: "PROCESSING", completedAt: null, lastError: null },
     });
   });
@@ -613,7 +621,7 @@ export async function getCampaignAnalytics(branchId: string, id: string) {
   if (!campaign) throw new AppError(404, "Campaign not found");
   const grouped = await prisma.whatsAppCampaignRecipient.groupBy({
     by: ["status"],
-    where: { campaignId: id },
+    where: { branchId, campaignId: id },
     _count: true,
   });
   const counts = Object.fromEntries(grouped.map((row) => [row.status, row._count])) as Record<
@@ -622,7 +630,7 @@ export async function getCampaignAnalytics(branchId: string, id: string) {
   >;
   const skipReasons = await prisma.whatsAppCampaignRecipient.groupBy({
     by: ["skipReason"],
-    where: { campaignId: id, status: "skipped", skipReason: { not: null } },
+    where: { branchId, campaignId: id, status: "skipped", skipReason: { not: null } },
     _count: true,
   });
   return {
@@ -646,7 +654,11 @@ export async function listCampaignRecipients(
   if (!campaign) throw new AppError(404, "Campaign not found");
   const page = Math.max(1, Number.parseInt(query.page || "1", 10) || 1);
   const limit = Math.min(100, Math.max(1, Number.parseInt(query.limit || "50", 10) || 50));
-  const where: Prisma.WhatsAppCampaignRecipientWhereInput = { campaignId };
+  const where: Prisma.WhatsAppCampaignRecipientWhereInput = {
+    branchId,
+    campaignId,
+    customer: { branchId },
+  };
   if (query.status) where.status = query.status;
   const [rows, total] = await Promise.all([
     prisma.whatsAppCampaignRecipient.findMany({
@@ -695,7 +707,7 @@ export async function materializeCampaign(campaign: {
   const category = campaign.purpose === "marketing" ? "marketing" : "utility";
   const audience = await buildAudience(campaign.branchId, category, campaign.audienceFilter);
   const existingCount = await prisma.whatsAppCampaignRecipient.count({
-    where: { campaignId: campaign.id },
+    where: { branchId: campaign.branchId, campaignId: campaign.id },
   });
   if (existingCount < audience.recipients.length) {
     const chunkSize = 1000;
@@ -769,10 +781,10 @@ function campaignParameterValues(customer: {
   };
 }
 
-async function finalizeCampaign(campaignId: string) {
+async function finalizeCampaign(branchId: string, campaignId: string) {
   const grouped = await prisma.whatsAppCampaignRecipient.groupBy({
     by: ["status"],
-    where: { campaignId },
+    where: { branchId, campaignId },
     _count: true,
   });
   const counts = Object.fromEntries(grouped.map((row) => [row.status, row._count]));
@@ -780,7 +792,7 @@ async function finalizeCampaign(campaignId: string) {
   if (remaining > 0) return;
   const failed = counts.failed || 0;
   await prisma.whatsAppCampaign.updateMany({
-    where: { id: campaignId, status: "PROCESSING" },
+    where: { id: campaignId, branchId, status: "PROCESSING" },
     data: {
       status: failed > 0 ? "COMPLETED_WITH_ERRORS" : "COMPLETED",
       skippedCount: counts.skipped || 0,
@@ -807,7 +819,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
     }
     if (!isAnnouncement(campaign.template, campaign.purpose)) {
       await prisma.whatsAppCampaign.update({
-        where: { id: campaign.id },
+        where: { branchId, id: campaign.id },
         data: { status: "FAILED", lastError: "Template is not confirmed approved" },
       });
       continue;
@@ -817,6 +829,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
     // through the same idempotency and uncertain-acceptance checks below.
     await prisma.whatsAppCampaignRecipient.updateMany({
       where: {
+        branchId,
         campaignId: campaign.id,
         status: "queued",
         updatedAt: { lt: new Date(Date.now() - 5 * 60000) },
@@ -825,6 +838,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
     });
     const recipients = await prisma.whatsAppCampaignRecipient.findMany({
       where: {
+        branchId,
         campaignId: campaign.id,
         status: "pending",
         OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }],
@@ -846,19 +860,19 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
 
     for (const recipient of recipients) {
       const claimed = await prisma.whatsAppCampaignRecipient.updateMany({
-        where: { id: recipient.id, status: "pending" },
+        where: { branchId, campaignId: campaign.id, id: recipient.id, status: "pending" },
         data: { status: "queued" },
       });
       if (claimed.count === 0) continue;
       processed += 1;
 
       const currentCampaign = await prisma.whatsAppCampaign.findUnique({
-        where: { id: campaign.id },
+        where: { branchId, id: campaign.id },
         select: { status: true },
       });
       if (currentCampaign?.status !== "PROCESSING") {
         await prisma.whatsAppCampaignRecipient.updateMany({
-          where: { id: recipient.id, status: "queued" },
+          where: { branchId, campaignId: campaign.id, id: recipient.id, status: "queued" },
           data: { status: "pending" },
         });
         continue;
@@ -867,7 +881,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
       const eligibility = await checkEligibility(branchId, recipient.customerId, "marketing");
       if (!eligibility.eligible || eligibility.phoneE164 !== recipient.phoneE164) {
         await prisma.whatsAppCampaignRecipient.update({
-          where: { id: recipient.id },
+          where: { branchId, campaignId: campaign.id, id: recipient.id },
           data: { status: "skipped", skipReason: "consent_changed" },
         });
         continue;
@@ -887,7 +901,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
         );
       } catch (err) {
         await prisma.whatsAppCampaignRecipient.update({
-          where: { id: recipient.id },
+          where: { branchId, campaignId: campaign.id, id: recipient.id },
           data: {
             status: "skipped",
             skipReason: "template_mapping_failed",
@@ -898,10 +912,12 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
       }
 
       const idempotencyKey = `campaign:${campaign.id}:${recipient.customerId}`;
-      const existing = await prisma.whatsAppMessage.findUnique({ where: { idempotencyKey } });
+      const existing = await prisma.whatsAppMessage.findUnique({
+        where: { branchId, campaignId: campaign.id, idempotencyKey },
+      });
       if (existing?.providerMessageId) {
         await prisma.whatsAppCampaignRecipient.update({
-          where: { id: recipient.id },
+          where: { branchId, campaignId: campaign.id, id: recipient.id },
           data: {
             status: "submitted",
             providerMessageId: existing.providerMessageId,
@@ -912,7 +928,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
       }
       if (existing?.status === "submitting" || existing?.status === "submission_unknown") {
         await prisma.whatsAppCampaignRecipient.update({
-          where: { id: recipient.id },
+          where: { branchId, campaignId: campaign.id, id: recipient.id },
           data: {
             status: "failed",
             providerMessageId: null,
@@ -973,7 +989,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
             },
           }),
           prisma.whatsAppCampaignRecipient.update({
-            where: { id: recipient.id },
+            where: { branchId, campaignId: campaign.id, id: recipient.id },
             data: {
               status: "submitted",
               providerMessageId: result.providerMessageId,
@@ -1003,7 +1019,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
             },
           });
           await prisma.whatsAppCampaignRecipient.update({
-            where: { id: recipient.id },
+            where: { branchId, campaignId: campaign.id, id: recipient.id },
             data: {
               status: canRetry ? "pending" : "failed",
               attempts,
@@ -1024,7 +1040,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
             },
           });
           await prisma.whatsAppCampaignRecipient.update({
-            where: { id: recipient.id },
+            where: { branchId, campaignId: campaign.id, id: recipient.id },
             data: {
               status: "failed",
               errorMessageSafe: toSafeErrorMessage(err),
@@ -1036,7 +1052,7 @@ export async function processCampaignRecipients(branchId: string, limit = 10) {
       }
     }
 
-    await finalizeCampaign(campaign.id);
+    await finalizeCampaign(branchId, campaign.id);
   }
 
   return processed;

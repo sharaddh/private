@@ -201,6 +201,13 @@ async function findLoginUser(input: string) {
     : null;
 }
 
+function loginBranch(user: FormattedUser) {
+  // The primary relation can outlive branch access or deactivation.
+  return (
+    user.branches.find((branch) => branch.id === user.primaryBranchId)?.id ?? user.branches[0]?.id
+  );
+}
+
 export async function loginUser(data: LoginData): Promise<LoginResult> {
   if (!data.username?.trim() || !data.password?.trim()) {
     throw new AppError(400, "Username and password required");
@@ -221,8 +228,7 @@ export async function loginUser(data: LoginData): Promise<LoginResult> {
   }
 
   const formatted = await formatUserWithBranches(user);
-  const userBranches = formatted.branches || [];
-  const selectedBranchId = user.primaryBranchId ?? userBranches[0]?.id;
+  const selectedBranchId = loginBranch(formatted);
 
   const access = signAccess({
     sub: user.id,
@@ -259,12 +265,10 @@ export async function staffLogin(data: LoginData): Promise<LoginResult> {
   }
 
   const formatted = await formatUserWithBranches(user);
-  const staffBranches = formatted.branches || [];
-  if (staffBranches.length === 0) {
+  const branchId = loginBranch(formatted);
+  if (!branchId) {
     throw new AppError(403, "Your account has not been assigned to any branch. Contact admin.");
   }
-
-  const branchId = user.primaryBranchId ?? staffBranches[0].id;
 
   const access = signAccess({
     sub: user.id,

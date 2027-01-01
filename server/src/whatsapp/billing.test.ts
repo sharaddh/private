@@ -1,6 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { getBillingUsage, summarizeUsage } from "./billing";
 
+const query = vi.hoisted(() => vi.fn());
+vi.mock("../db/prisma", async () => ({
+  Prisma: (await import("@prisma/client")).Prisma,
+  prisma: { $queryRaw: query },
+}));
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -55,7 +61,17 @@ it("uses an authenticated GET without exposing credentials or raw provider data"
   configure();
   const request = vi.fn().mockResolvedValue(Response.json({ ...report, id: "1234567890" }));
   vi.stubGlobal("fetch", request);
-  const result = await getBillingUsage();
+  query.mockResolvedValueOnce([{ end: 500, volume: 2, utility: 1, marketing: 0 }]);
+  const result = await getBillingUsage("test-branch");
+  expect(result).toMatchObject({
+    branchId: "test-branch",
+    volume: 2,
+    priced: 1,
+    costMicros: 115000,
+    days: [{ end: 500, costMicros: 115000 }],
+    india: { utility: { paid: 1, costMicros: 115000 } },
+  });
+  expect(query.mock.calls[0]).toContain("test-branch");
   const [url, init] = request.mock.calls[0];
   expect(url.hostname).toBe("graph.facebook.com");
   expect(url.searchParams.get("fields")).toContain("pricing_analytics");
@@ -70,5 +86,5 @@ it("never turns Meta errors into a zero balance", async () => {
     "fetch",
     vi.fn().mockResolvedValue(Response.json({ error: "private" }, { status: 403 }))
   );
-  await expect(getBillingUsage()).rejects.toThrow("Meta pricing is unavailable");
+  await expect(getBillingUsage("test-branch")).rejects.toThrow("Meta pricing is unavailable");
 });

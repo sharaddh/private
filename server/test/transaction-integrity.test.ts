@@ -2027,3 +2027,160 @@ it("isolates portal access, verifies shared numbers and ends replaced or revoked
     await prisma.user.delete({ where: { id: owner.id } });
   }
 });
+
+describe("WhatsApp branch isolation", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  it("does not copy another branch's opt-in when customers share a number", async () => {
+    await prisma.customer.update({ where: { id: customerB.id }, data: { mobile: "9000000001" } });
+    await prisma.whatsAppPreference.create({
+      data: {
+        branchId: branchA.id,
+        customerId: customerA.id,
+        phoneE164: "+919000000001",
+        phoneValidationStatus: "valid",
+        consentStatus: "opted_in",
+        consentSource: "admin",
+        transactionalConsent: true,
+        marketingConsent: true,
+      },
+    });
+    expect(await checkEligibility(branchA.id, customerA.id, "marketing")).toMatchObject({
+      eligible: true,
+    });
+    expect(await checkEligibility(branchB.id, customerB.id, "marketing")).toMatchObject({
+      eligible: false,
+      reason: "marketing_consent_missing",
+    });
+    expect(await checkEligibility(branchB.id, customerB.id, "transactional")).toMatchObject({
+      eligible: false,
+      reason: "transactional_consent_missing",
+    });
+    await prisma.whatsAppPreference.update({
+      where: { customerId: customerB.id },
+      data: {
+        consentStatus: "opted_in",
+        consentSource: "admin:inherited",
+        marketingConsent: true,
+        transactionalConsent: true,
+      },
+    });
+    expect(await checkEligibility(branchB.id, customerB.id, "marketing")).toMatchObject({
+      eligible: false,
+      reason: "marketing_consent_missing",
+    });
+  });
+
+  it("shares Meta settings but separates queues, activity and replies on the same phone", async () => {
+    vi.stubEnv("WHATSAPP_PROVIDER", "mock");
+    vi.stubEnv("WHATSAPP_CONFIG_BRANCH_ID", branchA.id);
+    const { getStatus } = await import("../src/whatsapp/settings");
+    const phoneE164 = "+919000000001";
+    const at = new Date(Date.now() - 3000);
+    for (const [branch, customer, providerMessageId] of [
+      [branchA, customerA, "out-a"],
+      [branchB, customerB, "out-b"],
+    ] as const) {
+      await prisma.whatsAppMessage.create({
+        data: {
+          branchId: branch.id,
+          customerId: customer.id,
+          providerMessageId,
+          idempotencyKey: providerMessageId,
+          phoneE164,
+          category: "utility",
+          submittedAt: at,
+        },
+      });
+    }
+    await prisma.whatsAppOutbox.create({
+      data: {
+        branchId: branchB.id,
+        customerId: customerB.id,
+        eventType: "ORDER_READY",
+        eventId: "queued-b",
+        occurredAt: at,
+        entityId: "order-b",
+        entityType: "order",
+      },
+    });
+    await recordWebhookPayload({
+      object: "whatsapp_business_account",
+      entry: [
+        {
+          changes: [
+            {
+              field: "messages",
+              value: {
+                statuses: [
+                  {
+                    id: "out-a",
+                    status: "delivered",
+                    timestamp: String(Math.floor(at.getTime() / 1000)),
+                  },
+                ],
+                messages: [
+                  { id: "reply-a", from: phoneE164.slice(1), context: { id: "out-a" } },
+                  { id: "ambiguous", from: phoneE164.slice(1) },
+                  { id: "wrong-sender", from: "919000000002", context: { id: "out-b" } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    await processPendingWebhookEvents();
+    const a = await getStatus(branchA.id),
+      b = await getStatus(branchB.id);
+    expect(a.settings.id).toEqual(b.settings.id);
+    expect(a.queue.pending).toBe(0);
+    expect(b.queue.pending).toBe(1);
+    expect((await logPage(branchA.id, { status: "queued" }, 1, 20)).total).toBe(0);
+    expect((await logPage(branchB.id, { status: "queued" }, 1, 20)).total).toBe(1);
+    expect(
+      (await logPage(branchA.id, {}, 1, 20)).data
+        .map((m) => ("providerMessageId" in m ? m.providerMessageId : m.status))
+        .sort()
+    ).toEqual(["out-a", "reply-a"]);
+    expect(
+      (await logPage(branchB.id, {}, 1, 20)).data
+        .map((m) => ("providerMessageId" in m ? m.providerMessageId : m.status))
+        .sort()
+    ).toEqual(["out-b", "pending"]);
+    vi.stubEnv("WHATSAPP_PROVIDER", "meta");
+    vi.stubEnv("META_ACCESS_TOKEN", "test-only");
+    vi.stubEnv("META_WABA_ID", "12345");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          currency: "INR",
+          pricing_analytics: {
+            data: [
+              {
+                data_points: [
+                  { end: 123, volume: 100, cost: 10, country: "IN", pricing_category: "UTILITY" },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    );
+    const { getBillingUsage } = await import("../src/whatsapp/billing");
+    expect(await getBillingUsage(branchA.id)).toMatchObject({
+      volume: 1,
+      priced: 1,
+      costMicros: 100000,
+    });
+    expect(await getBillingUsage(branchB.id)).toMatchObject({
+      volume: 0,
+      priced: 0,
+      costMicros: 0,
+      days: [],
+    });
+  });
+});

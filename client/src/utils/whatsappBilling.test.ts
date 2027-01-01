@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import { parseMoney, capacity, remaining, snapshot, type BillingUsage } from './whatsappBilling';
 
 const usage: BillingUsage = {
+  branchId: 'branch',
+  priced: 6,
   accountKey: 'sample',
   currency: 'INR',
   asOf: 3000000,

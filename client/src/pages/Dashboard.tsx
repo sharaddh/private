@@ -136,11 +136,10 @@ function BranchDashboard() {
       <div className="desk-top">
         <div>
           <h1>
-            {displayName && displayName.length <= 32
-              ? t('Hello', 'नमस्ते') + ', ' + displayName
-              : t('Dashboard', 'डैशबोर्ड')}
+            {displayName ? t('Hello', 'नमस्ते') + ', ' + displayName : t('Dashboard', 'डैशबोर्ड')}
           </h1>
           <p>
+            {user?.username && user.username !== displayName && <span>@{user.username} · </span>}
             {currentBranch?.name} · {formatShopDate(shopDay())}
           </p>
         </div>

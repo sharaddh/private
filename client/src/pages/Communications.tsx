@@ -35,8 +35,16 @@ const tabs = [
 type Tab = (typeof tabs)[number]['key'];
 
 export default function Communications() {
-  const { currentBranchId } = useAuth();
-  return <BranchCommunications key={currentBranchId} />;
+  const { currentBranch, user } = useAuth();
+  const { uiT: t } = useTranslate();
+  if (!user) return null;
+  if (!currentBranch)
+    return (
+      <p role="status">
+        {t('Select an active branch in Settings.', 'सेटिंग्स में सक्रिय शाखा चुनें।')}
+      </p>
+    );
+  return <BranchCommunications key={user._id + ':' + currentBranch._id} />;
 }
 
 function BranchCommunications() {
@@ -89,10 +97,14 @@ function BranchCommunications() {
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">WhatsApp</h1>
           <p className="mt-0.5 flex flex-wrap gap-x-1 text-[13px] text-th-secondary">
-            <span>{currentBranch?.name || t('Customer messages', 'ग्राहक संदेश')}</span>
+            <span>
+              {tab === 'automation' || tab === 'templates'
+                ? t('Shared by all branches', 'सभी शाखाओं के लिए साझा')
+                : currentBranch?.name}
+            </span>
             {tab === 'overview' && checkedAt && (
               <span className="whitespace-nowrap">
-                {t('Updated', 'अपडेट')}{' '}
+                · {t('Updated', 'अपडेट')}{' '}
                 {checkedAt.toLocaleTimeString('en-IN', {
                   hour: '2-digit',
                   minute: '2-digit',
@@ -174,11 +186,12 @@ function BranchCommunications() {
           onFilter={(status) => select('logs', status)}
         />
       )}
-      {tab === 'billing' && user?.role === 'owner' && (
+      {tab === 'billing' && user?.role === 'owner' && currentBranch && (
         <div className="wa-panel p-4 sm:p-6">
           <CommunicationsBilling
             key={user._id}
             owner={user._id || user.username}
+            branchId={currentBranch._id}
             refresh={refresh}
           />
         </div>

@@ -16,6 +16,7 @@ interface MetaStatus {
 }
 
 interface MetaInboundMessage {
+  context?: { id?: string };
   id?: string;
   from?: string;
   timestamp?: string;
@@ -119,6 +120,7 @@ function sanitizeInbound(
     eventType: "inbound_message",
     payload: {
       providerMessageId: message.id,
+      replyTo: typeof message.context?.id === "string" ? message.context.id : null,
       fromMasked: maskPhone(`+${message.from}`),
       fromDigits: message.from,
       type: message.type || "unknown",
@@ -209,7 +211,7 @@ async function applyStatus(payload: Record<string, unknown>) {
   const timestamp = payload.timestamp ? Number(payload.timestamp) * 1000 : Date.now();
   const at = new Date(Number.isFinite(timestamp) ? timestamp : Date.now());
   const message = await prisma.whatsAppMessage.findUnique({ where: { providerMessageId } });
-  if (!message) return false;
+  if (!message || message.direction !== "outbound") return false;
 
   const update: Prisma.WhatsAppMessageUpdateInput = { providerStatus: status };
 
@@ -249,10 +251,15 @@ async function applyStatus(payload: Record<string, unknown>) {
 
   await prisma.$transaction([
     prisma.whatsAppMessage.update({ where: { id: message.id }, data: update }),
-    ...(Object.keys(recipientUpdate).length > 0
+    ...(message.campaignId && Object.keys(recipientUpdate).length > 0
       ? [
           prisma.whatsAppCampaignRecipient.updateMany({
-            where: { providerMessageId, status: { not: "failed" } },
+            where: {
+              branchId: message.branchId,
+              campaignId: message.campaignId,
+              providerMessageId,
+              status: { not: "failed" },
+            },
             data: recipientUpdate,
           }),
         ]
@@ -281,12 +288,24 @@ async function applyInbound(payload: Record<string, unknown>) {
     );
   }
 
-  const recent = await prisma.whatsAppMessage.findFirst({
-    where: { phoneE164: normalized.e164 },
-    orderBy: { createdAt: "desc" },
-    select: { branchId: true, customerId: true },
-  });
-  if (!recent) return stop || updates;
+  // One Meta number serves several branches. Never guess the branch from
+  // the most recent contact when the phone has multiple conversations.
+  const phoneE164 = normalized.e164;
+  const replyTo = typeof payload.replyTo === "string" ? payload.replyTo : "";
+  const select = { branchId: true, customerId: true } as const;
+  const matches = replyTo
+    ? await prisma.whatsAppMessage.findMany({
+        where: { phoneE164, direction: "outbound", providerMessageId: replyTo },
+        select,
+      })
+    : await prisma.whatsAppMessage.groupBy({
+        by: ["branchId", "customerId"],
+        where: { phoneE164, direction: "outbound", providerMessageId: { not: null } },
+        orderBy: { branchId: "asc" },
+        take: 2,
+      });
+  if (matches.length !== 1) return stop || updates;
+  const [recent] = matches;
 
   try {
     await prisma.whatsAppMessage.create({

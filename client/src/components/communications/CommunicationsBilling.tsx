@@ -69,11 +69,11 @@ function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: stri
           <div>
             <h3 className="font-semibold">Message calculator</h3>
             <p className="mt-1 text-sm text-th-secondary">
-              Enter the available funds shown by Meta, or try a budget.
+              Enter a budget for this branch. Meta funds are shared across branches.
             </p>
           </div>
           <label className="block space-y-1 text-sm">
-            <span>Available funds or budget ({usage.currency})</span>
+            <span>Branch budget ({usage.currency})</span>
             <input
               className="input-field w-full"
               inputMode="decimal"
@@ -97,7 +97,7 @@ function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: stri
                 disabled={entered === null}
                 onClick={() => entered !== null && remember(snapshot(usage, entered))}
               >
-                {saved ? 'Update saved balance' : 'Save balance on this device'}
+                {saved ? 'Update budget' : 'Save branch budget'}
               </button>
               {saved && (
                 <button
@@ -105,7 +105,7 @@ function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: stri
                   className="btn btn-ghost btn-sm"
                   onClick={() => remember(null)}
                 >
-                  Clear saved balance
+                  Clear saved budget
                 </button>
               )}
             </div>
@@ -116,14 +116,13 @@ function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: stri
             )}
             {saved && estimate === null && (
               <p role="alert" className="text-sm">
-                This estimate has expired or Meta revised its report. Enter your current balance
-                again.
+                This estimate has expired or the rates changed. Enter your branch budget again.
               </p>
             )}
             {saved && estimate !== null && (
               <p className="text-xs text-th-secondary">
                 Saved {money(saved.balanceMicros)} on {timestamp(saved.asOf)}. Refresh to subtract
-                newly reported costs. Update after a top-up or within 29 days.
+                estimated branch costs. Update within 29 days.
               </p>
             )}
           </div>
@@ -164,7 +163,7 @@ function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: stri
         <div className="min-w-0 space-y-4 rounded-lg bg-th-elevated p-5">
           <div aria-live="polite">
             <p className="text-sm text-th-secondary">
-              {input ? 'Amount entered' : 'Estimated funds remaining'}
+              {input ? 'Amount entered' : 'Estimated branch budget remaining'}
             </p>
             <p className="break-words text-xl font-semibold tabular-nums">
               {amount === null ? '—' : money(amount)}
@@ -177,9 +176,7 @@ function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: stri
               {rate.paid > 0 && rate.costMicros > 0
                 ? money(rate.costMicros / rate.paid) +
                   ' each' +
-                  (category === 'custom'
-                    ? ''
-                    : ' on average across ' + count.format(rate.paid) + ' paid messages')
+                  (category === 'custom' ? '' : ' at the shared Meta account’s average paid rate')
                 : category === 'custom'
                   ? 'Enter a price to calculate capacity.'
                   : 'No recent paid India messages in this category. Choose “Enter a rate” to estimate.'}
@@ -192,20 +189,26 @@ function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: stri
         </div>
       </div>
       <div className="border-t border-th-border pt-4">
-        <h3 className="font-semibold">Meta usage · Last 30 days</h3>
-        <p className="mt-1 text-sm text-th-secondary">
-          All branches on this WhatsApp account · Checked {timestamp(usage.asOf)}
-        </p>
+        <h3 className="font-semibold">Branch activity · Last 30 days</h3>
+        <p className="mt-1 text-sm text-th-secondary">Checked {timestamp(usage.asOf)}</p>
         <dl className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-th-elevated p-4">
           <div>
-            <dt className="text-sm text-th-secondary">Reported spend</dt>
-            <dd className="text-xl font-semibold tabular-nums">{money(usage.costMicros)}</dd>
+            <dt className="text-sm text-th-secondary">Estimated cost</dt>
+            <dd className="text-xl font-semibold tabular-nums">
+              {usage.volume && !usage.priced ? '—' : money(usage.costMicros)}
+            </dd>
           </div>
           <div>
-            <dt className="text-sm text-th-secondary">Message volume</dt>
+            <dt className="text-sm text-th-secondary">Delivered</dt>
             <dd className="text-xl font-semibold tabular-nums">{count.format(usage.volume)}</dd>
           </div>
         </dl>
+        <p className="mt-2 text-xs text-th-secondary">
+          Estimate covers {count.format(usage.priced)} of {count.format(usage.volume)} deliveries.
+          It applies average paid rates to Indian utility and marketing messages, including any free
+          deliveries. Other destinations, categories and missing rates are excluded. See Meta
+          Billing Hub for actual charges.
+        </p>
       </div>
     </div>
   );
@@ -213,9 +216,11 @@ function Estimate({ usage, storageKey }: { usage: BillingUsage; storageKey: stri
 
 export default function CommunicationsBilling({
   owner,
+  branchId,
   refresh,
 }: {
   owner: string;
+  branchId: string;
   refresh: number;
 }) {
   const [usage, setUsage] = useState<BillingUsage | null>(null);
@@ -229,7 +234,7 @@ export default function CommunicationsBilling({
       try {
         const res = await communicationsService.getBillingUsage();
         if (!active) return;
-        if (res.success && res.data) setUsage(res.data);
+        if (res.success && res.data?.branchId === branchId) setUsage(res.data);
         else setError(res.message || 'Could not load Meta pricing.');
       } catch {
         if (active) setError('Could not load Meta pricing. Try Refresh.');
@@ -242,8 +247,10 @@ export default function CommunicationsBilling({
       active = false;
       clearTimeout(timer);
     };
-  }, [refresh]);
-  const key = usage ? `kmj:wa-balance:${owner}:${usage.accountKey}:${usage.currency}` : '';
+  }, [branchId, refresh]);
+  const key = usage
+    ? `kmj:wa-balance:${owner}:${usage.branchId}:${usage.accountKey}:${usage.currency}`
+    : '';
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-th-border pb-5">

@@ -273,7 +273,9 @@ export async function processOutboxItem(item: OutboxItem): Promise<void> {
   }
 
   const idempotencyKey = `outbox:${item.eventId}`;
-  const existing = await prisma.whatsAppMessage.findUnique({ where: { idempotencyKey } });
+  const existing = await prisma.whatsAppMessage.findUnique({
+    where: { branchId: item.branchId, idempotencyKey },
+  });
   if (existing?.providerMessageId) {
     await completeOutbox(item.id, "Already accepted by provider", "idempotent_replay");
     return;

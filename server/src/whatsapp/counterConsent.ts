@@ -73,7 +73,14 @@ async function applyPermission(
     );
   }
   const sameNumber = previous?.phoneE164 === phone.e164;
-  if (sameNumber && previous.transactionalConsent && previous.consentStatus === "opted_in") return;
+  const inherited = previous?.consentSource?.endsWith("inherited");
+  if (
+    !inherited &&
+    sameNumber &&
+    previous.transactionalConsent &&
+    previous.consentStatus === "opted_in"
+  )
+    return;
 
   const now = new Date();
   const evidence = checkout
@@ -85,7 +92,7 @@ async function applyPermission(
     phoneValidationStatus: "valid",
     consentStatus: "opted_in",
     transactionalConsent: true,
-    ...(sameNumber ? {} : { marketingConsent: false }),
+    ...(sameNumber && !inherited ? {} : { marketingConsent: false }),
     consentSource: source,
     consentCapturedAt: now,
     consentEvidence: evidence,

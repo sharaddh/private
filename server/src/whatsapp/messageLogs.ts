@@ -7,7 +7,7 @@ import { getEventDefinition, WHATSAPP_EVENTS } from "./types";
 
 const unsent = Prisma.sql`
   (o.status IN ('pending','processing','failed') OR (o.status = 'completed' AND o."lastError" LIKE 'Skipped:%'))
-  AND NOT EXISTS (SELECT 1 FROM whatsapp_messages m WHERE m."outboxId" = o."_id")
+  AND NOT EXISTS (SELECT 1 FROM whatsapp_messages m WHERE m."outboxId" = o."_id" AND m."branchId" = o."branchId")
 `;
 
 export const outboxPrefix = "outbox-";
@@ -32,7 +32,7 @@ export async function unsentLogs(branchId: string, ids: string[]) {
       OR: [
         { status: { in: ["pending", "processing"] } },
         {
-          messages: { none: {} },
+          messages: { none: { branchId } },
           OR: [
             { status: "failed" },
             { status: "completed", lastError: { startsWith: "Skipped:" } },

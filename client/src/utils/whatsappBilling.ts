@@ -1,4 +1,6 @@
 export interface BillingUsage {
+  branchId: string;
+  priced: number;
   accountKey: string;
   currency: string;
   asOf: number;

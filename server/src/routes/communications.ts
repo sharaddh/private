@@ -4,6 +4,7 @@ import { getCareReminderOptions, sendCareReminder } from "../whatsapp/careRemind
 import { requireBranchId } from "../utils/scope";
 import { createRateLimitStore } from "../middleware/rateLimitStore";
 import { getBillingUsage } from "../whatsapp/billing";
+import type { BranchRequest } from "../types";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { asyncHandler } from "../middleware/asyncHandler";
@@ -59,6 +60,14 @@ import {
 const router = Router();
 
 router.use(authenticate, requireRole("owner"));
+router.use((req: BranchRequest, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  if (!req.branchId) {
+    res.status(400).json({ success: false, message: "Select an active branch." });
+    return;
+  }
+  next();
+});
 router.use(
   rateLimit({
     store: createRateLimitStore("rl:communications"),
@@ -107,7 +116,7 @@ router.get(
   "/billing",
   asyncHandler(async (_req, res) => {
     res.set("Cache-Control", "private, no-store");
-    res.json({ success: true, data: await getBillingUsage() });
+    res.json({ success: true, data: await getBillingUsage(requireBranchId()) });
   })
 );
 router.get("/audit", asyncHandler(getAudit));

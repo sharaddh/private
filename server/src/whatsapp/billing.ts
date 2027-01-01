@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { prisma } from "../db/prisma";
+import { utcTimestamp } from "../db/utcTimestamp";
 import { z } from "zod";
 import { AppError } from "../middleware/errorHandler";
 import { getWhatsAppConfig } from "./config";
@@ -68,7 +70,7 @@ export function summarizeUsage(payload: unknown) {
   };
 }
 
-export async function getBillingUsage() {
+async function getAccountRates() {
   const cfg = getWhatsAppConfig();
   if (
     cfg.provider !== "meta" ||
@@ -102,4 +104,50 @@ export async function getBillingUsage() {
   }
   const accountKey = createHash("sha256").update(cfg.wabaId).digest("hex").slice(0, 16);
   return { ...summarizeUsage(payload), accountKey, start, asOf };
+}
+
+// Meta reports account totals. Return only shared unit prices and local
+// activity. Never attribute the account's volumes or charges to one branch.
+export async function getBillingUsage(branchId: string) {
+  const { currency, accountKey, start, asOf, india } = await getAccountRates();
+  const rate = ({ paid, costMicros }: typeof india.utility) =>
+    paid ? Math.round(costMicros / paid) : 0;
+  const rates = { utility: rate(india.utility), marketing: rate(india.marketing) };
+  const rows = await prisma.$queryRaw<
+    { end: number; volume: number; utility: number; marketing: number }[]
+  >`
+    SELECT EXTRACT(EPOCH FROM date_trunc('day', "deliveredAt" + interval '330 minutes')
+      + interval '1 day' - interval '330 minutes')::float8 AS "end",
+      count(*)::int AS volume,
+      count(*) FILTER (WHERE category='utility' AND "phoneE164" LIKE '+91%')::int AS utility,
+      count(*) FILTER (WHERE category='marketing' AND "phoneE164" LIKE '+91%')::int AS marketing
+    FROM whatsapp_messages WHERE "branchId"=${branchId} AND direction='outbound'
+      AND "deliveredAt" >= ${utcTimestamp(new Date(start * 1000))}
+      AND "deliveredAt" <= ${utcTimestamp(new Date(asOf * 1000))}
+    GROUP BY 1 ORDER BY 1
+  `;
+  const days = rows.map((row) => ({
+    end: row.end,
+    costMicros: row.utility * rates.utility + row.marketing * rates.marketing,
+  }));
+  const volume = rows.reduce((n, row) => n + row.volume, 0);
+  const priced = rows.reduce(
+    (n, row) => n + (rates.utility ? row.utility : 0) + (rates.marketing ? row.marketing : 0),
+    0
+  );
+  return {
+    branchId,
+    currency,
+    accountKey,
+    start,
+    asOf,
+    volume,
+    priced,
+    days,
+    costMicros: days.reduce((n, row) => n + row.costMicros, 0),
+    india: {
+      utility: { paid: rates.utility ? 1 : 0, costMicros: rates.utility },
+      marketing: { paid: rates.marketing ? 1 : 0, costMicros: rates.marketing },
+    },
+  };
 }

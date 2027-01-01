@@ -28,7 +28,14 @@ let base: string;
 beforeAll(async () => {
   const app = express();
   app.use(express.json());
-  app.use("/api/communications", communications);
+  app.use(
+    "/api/communications",
+    (req, _res, next) => {
+      if (req.query.noBranch !== "1") Object.assign(req, { branchId: "test-branch" });
+      next();
+    },
+    communications
+  );
   app.use("/api/branches", branches);
   app.use("/api/cameras", cameras);
   app.use("/api/customers", customers);
@@ -136,3 +143,12 @@ it.each(["GET /workspace/catalog", "POST /workspace/options"])(
     expect(await status(route, "owner")).toBe(204);
   }
 );
+
+it("rejects access to WhatsApp activity without a resolved branch", async () => {
+  for (const path of ["billing", "status", "logs", "campaigns"]) {
+    const response = await fetch(base + "/communications/" + path + "?noBranch=1", {
+      headers: { Authorization: "Bearer " + signAccess({ sub: "test", role: "owner" }) },
+    });
+    expect(response.status).toBe(400);
+  }
+});
