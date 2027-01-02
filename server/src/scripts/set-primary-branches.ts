@@ -12,7 +12,7 @@ const prisma = new PrismaClient();
  *   mayank  -> Anand Nagar
  *   bablu   -> DD Nagar
  *   rajesh  -> Thatipur
- *   hariom  -> Falka bajar
+ *   bhanu  -> Falka bajar
  *   prakash -> Govindpuri
  *
  * Later logins (owner or staff) open the app on `primaryBranchId` instead of
@@ -22,20 +22,20 @@ const MAPPING: Record<string, string> = {
   mayank: "Anand Nagar",
   bablu: "DD Nagar",
   rajesh: "Thatipur",
-  hariom: "Falka bajar",
+  bhanu: "Falka bajar",
   prakash: "Govindpuri",
 };
 
 async function main() {
   const users = await prisma.user.findMany({
-    where: { username: { in: Object.keys(MAPPING) } },
+    where: { role: "owner", username: { in: Object.keys(MAPPING), mode: "insensitive" } },
     include: { branches: true },
   });
 
   let updated = 0;
   for (const user of users) {
-    const branchName = MAPPING[user.username];
-    const branch = user.branches.find((b) => b.name === branchName) || null;
+    const branchName = MAPPING[user.username.toLowerCase()];
+    const branch = user.branches.find((b) => b.isActive && b.name === branchName) || null;
     if (!branch) {
       console.warn(`[skip] ${user.username}: no branch named "${branchName}" in account`);
       continue;

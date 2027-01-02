@@ -1,7 +1,7 @@
 import portal from "./portal";
 import { REDIS_REQUIRED, REDIS_URL } from "../config";
 import { Router } from "express";
-import { optionalAuth } from "../middleware/auth";
+import { optionalAuth, verifyActiveAccount } from "../middleware/auth";
 import { branchScope } from "../middleware/branch";
 import { syncRecorder } from "../middleware/syncRecorder";
 import { isConnected as redisConnected } from "../services/cache";
@@ -76,7 +76,7 @@ router.get("/ready", async (_req, res) => {
 });
 
 router.use("/portal", portal);
-router.use(optionalAuth);
+router.use(optionalAuth, verifyActiveAccount);
 router.use(syncRecorder);
 
 router.use("/branches", branches);

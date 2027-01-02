@@ -188,7 +188,7 @@ export async function registerUser(
 async function findLoginUser(input: string) {
   const username = input.trim();
   const exact = await User.findFirst({ where: { username }, include: { branches: true } });
-  if (exact) return exact;
+  if (exact) return exact.role === "archived" ? null : exact;
 
   // Legacy accounts can differ only by case. Never pick between them.
   const matches = await User.findMany({
@@ -196,7 +196,9 @@ async function findLoginUser(input: string) {
     include: { branches: true },
     take: 2,
   });
-  return matches.length === 1 && matches[0].username.toLowerCase() === username.toLowerCase()
+  return matches.length === 1 &&
+    matches[0].role !== "archived" &&
+    matches[0].username.toLowerCase() === username.toLowerCase()
     ? matches[0]
     : null;
 }
@@ -470,7 +472,7 @@ export async function refreshToken(refreshTokenStr: string): Promise<{ access: s
     throw AppError.unauthorized("Invalid refresh token");
   }
   const user = await User.findUnique({ where: { id: payload.sub } });
-  if (!user) {
+  if (!user || user.role === "archived") {
     throw new AppError(404, "User not found");
   }
 
@@ -488,7 +490,7 @@ export async function getProfile(userId: string): Promise<FormattedUser> {
     where: { id: userId },
     include: { branches: true },
   });
-  if (!user) {
+  if (!user || user.role === "archived") {
     throw new AppError(404, "User not found");
   }
   return formatUserWithBranches(user);
@@ -548,7 +550,7 @@ export async function updateUser(
   let user;
   try {
     user = await User.update({
-      where: { id: userId },
+      where: { id: userId, role: { not: "archived" } },
       data: updateData as any,
       include: { branches: true },
     });
@@ -573,6 +575,7 @@ export async function listUsers(
 
   const { take, skip } = boundedListArgs(page);
   const users = await User.findMany({
+    where: { role: { not: "archived" } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: {
       id: true,
@@ -639,7 +642,7 @@ export async function deleteUser(
     throw new AppError(404, "User not found");
   }
 
-  if (target.role === "owner") {
+  if (target.role === "owner" || target.role === "archived") {
     throw new AppError(400, "Owner accounts cannot be deleted");
   }
 

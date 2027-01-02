@@ -1,4 +1,5 @@
 import { Response, NextFunction } from "express";
+import { getUserBranchAccess } from "../services/branchContext";
 import { verifyToken } from "../utils/jwt";
 import type { JwtPayload, AuthRequest } from "../types";
 
@@ -41,4 +42,29 @@ export function requireRole(...roles: string[]) {
     }
     next();
   };
+}
+
+// A still-valid access token must not outlive a removed account. Reuse the
+// permission lookup in branchScope for the rest of this request.
+export async function verifyActiveAccount(req: AuthRequest, res: Response, next: NextFunction) {
+  if (
+    !req.user ||
+    ["/auth/login", "/auth/staff-login", "/auth/warehouse-login", "/auth/refresh"].includes(
+      req.path
+    )
+  ) {
+    next();
+    return;
+  }
+  try {
+    const access = await getUserBranchAccess(req.user.sub);
+    if (!access || access.role !== req.user.role) {
+      res.status(401).json({ success: false, message: "Session ended. Sign in again." });
+      return;
+    }
+    res.locals.branchAccess = access;
+    next();
+  } catch (error) {
+    next(error);
+  }
 }

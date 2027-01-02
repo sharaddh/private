@@ -26,7 +26,7 @@ vi.mock("../utils/logger", () => ({
 vi.mock("../utils/jwt", () => ({ verifyToken }));
 
 import { branchScope } from "./branch";
-import { optionalAuth } from "./auth";
+import { optionalAuth, verifyActiveAccount } from "./auth";
 import { ctx, getCtx } from "../utils/requestContext";
 
 const owner: JwtPayload = { sub: "user-1", username: "admin", role: "owner" };
@@ -114,7 +114,7 @@ describe("branchScope", () => {
     expect(req.branchId).toBe("branch-1");
     expect(userFindUnique).toHaveBeenCalledWith({
       where: { id: "user-2" },
-      select: { primaryBranchId: true, branches: { select: { id: true } } },
+      select: { role: true, primaryBranchId: true, branches: { select: { id: true } } },
     });
   });
 
@@ -221,3 +221,15 @@ describe("branchScope", () => {
     expect(next).toHaveBeenCalledOnce();
   });
 });
+
+it.each([null, { role: "archived", branches: [] }, { role: "staff", branches: [] }])(
+  "rejects stale owner sessions after account removal or role changes",
+  async (record) => {
+    userFindUnique.mockResolvedValueOnce(record);
+    const { res, status } = mockRes();
+    const next = vi.fn();
+    await verifyActiveAccount(mockReq(owner), res, next);
+    expect(status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  }
+);

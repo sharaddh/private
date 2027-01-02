@@ -24,7 +24,7 @@ export async function branchScope(
 
   if (req.user) {
     try {
-      const access = await getUserBranchAccess(req.user.sub);
+      const access = res.locals?.branchAccess ?? (await getUserBranchAccess(req.user.sub));
       allowedBranchIds = access?.allowedBranchIds ?? [];
       primaryBranchId = access?.primaryBranchId ?? null;
     } catch (err) {

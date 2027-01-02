@@ -2,6 +2,7 @@ import { prisma } from "../db/prisma";
 import { CACHE_TTL, cacheDelete, cacheGet, cacheSet } from "./cache";
 
 export interface UserBranchAccess {
+  role: string;
   allowedBranchIds: string[];
   primaryBranchId: string | null;
 }
@@ -14,7 +15,7 @@ export interface BranchMeta {
 }
 
 function userAccessKey(userId: string): string {
-  return `ctx:user:${userId}`;
+  return `ctx:account:v2:${userId}`;
 }
 
 function branchMetaKey(branchId: string): string {
@@ -33,11 +34,12 @@ export async function getUserBranchAccess(userId: string): Promise<UserBranchAcc
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { primaryBranchId: true, branches: { select: { id: true } } },
+    select: { role: true, primaryBranchId: true, branches: { select: { id: true } } },
   });
-  if (!user) return null;
+  if (!user || user.role === "archived") return null;
 
   const access: UserBranchAccess = {
+    role: user.role,
     allowedBranchIds: (user.branches ?? []).map((branch) => branch.id),
     primaryBranchId: user.primaryBranchId ?? null,
   };
