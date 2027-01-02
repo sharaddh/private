@@ -2184,3 +2184,50 @@ describe("WhatsApp branch isolation", () => {
     });
   });
 });
+
+it("edits the selected branch owner's password without changing another shared owner's login", async () => {
+  const { updateBranch } = await import("../src/services/branch.service");
+  const { loginUser } = await import("../src/services/auth.service");
+  const { updateBranchSchema } = await import("../src/validators/branch.validator");
+  const bcrypt = await import("bcrypt");
+  const original = "initial-test-only";
+  const passwordHash = await bcrypt.hash(original, 4);
+  const prefix = "owner-test-" + suffix;
+  const makeOwner = (home: Branch) =>
+    prisma.user.create({
+      data: {
+        username: prefix + home.id,
+        role: "owner",
+        passwordHash,
+        primaryBranchId: home.id,
+        branches: { connect: [{ id: branchB.id }, { id: branchA.id }] },
+      },
+    });
+  try {
+    const first = await makeOwner(branchA);
+    const second = await makeOwner(branchB);
+    await expect(
+      updateBranch(branchA.id, { ownerPassword: "wrong-target", expectedOwnerId: second.id })
+    ).rejects.toThrow("owner changed");
+    const data = updateBranchSchema.parse({
+      ownerPassword: "replacement-test",
+      expectedOwnerId: second.id,
+    });
+    await updateBranch(branchB.id, data);
+    expect(
+      (await loginUser({ username: second.username, password: "replacement-test" })).branchId
+    ).toBe(branchB.id);
+    await expect(loginUser({ username: second.username, password: original })).rejects.toThrow(
+      "Invalid credentials"
+    );
+    expect((await loginUser({ username: first.username, password: original })).branchId).toBe(
+      branchA.id
+    );
+    expect(updateBranchSchema.safeParse({ ownerPassword: "       " }).success).toBe(false);
+    await expect(
+      updateBranch(branchB.id, { ownerUsername: first.username.toUpperCase() })
+    ).rejects.toThrow("already exists");
+  } finally {
+    await prisma.user.deleteMany({ where: { username: { startsWith: prefix } } });
+  }
+});

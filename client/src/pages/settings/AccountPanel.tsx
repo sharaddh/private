@@ -64,7 +64,11 @@ function LanguageChoice({ value, toggle }: { value: string; toggle: () => void }
   );
 }
 
-function PasswordEditor() {
+export function PasswordEditor({
+  target,
+}: {
+  target?: { branchId: string; ownerId: string; username: string; branchName: string };
+}) {
   const { uiT } = useTranslate();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -90,7 +94,12 @@ function PasswordEditor() {
       'पासवर्ड नहीं बदला। फिर से कोशिश करें।'
     );
     try {
-      const res = await api.put('/api/auth/me', { password });
+      const res = target
+        ? await api.put('/api/branches/' + target.branchId, {
+            expectedOwnerId: target.ownerId,
+            ownerPassword: password,
+          })
+        : await api.put('/api/auth/me', { password });
       if (!res.success) return setError(res.message || fallback);
       reset();
       toast.success(uiT('Password changed', 'पासवर्ड बदल गया'));
@@ -106,7 +115,14 @@ function PasswordEditor() {
         disabled={saving}
         aria-expanded={open}
         onClick={() => (open ? reset() : setOpen(true))}
-        className="flex items-center w-full gap-3 text-sm font-medium py-5 hover:underline"
+        aria-label={
+          target ? uiT('Change password for ', 'पासवर्ड बदलें ') + target.username : undefined
+        }
+        className={
+          target
+            ? 'flex items-center gap-2 min-h-10 text-sm font-medium hover:underline'
+            : 'flex items-center w-full gap-3 text-sm font-medium py-5 hover:underline'
+        }
       >
         <KeyRound size={18} className="text-th-secondary" />
         {uiT('Change password', 'पासवर्ड बदलें')}
@@ -114,6 +130,11 @@ function PasswordEditor() {
       </button>
       {open && (
         <form className="pb-5 space-y-4" onSubmit={save}>
+          {target && (
+            <p className="text-sm font-semibold">
+              {target.branchName} · @{target.username}
+            </p>
+          )}
           <div className="grid sm:grid-cols-2 gap-4">
             {['password', 'confirm'].map((name, i) => (
               <Input
@@ -157,9 +178,7 @@ export default function AccountPanel({ onSignOut }: { onSignOut: () => void }) {
   const { user, isStaff, currentBranch } = useAuth();
   const { uiT, uiLang, toggleUiLang, lang, toggleLang } = useTranslate();
   const { dark, toggle } = useTheme();
-  const name = isStaff
-    ? user?.name?.trim() || user?.username
-    : currentBranch?.settings?.ownerName?.trim();
+  const name = user?.name?.trim() || user?.username;
   const initials = (name || currentBranch?.name || 'KMJ')
     .split(/\s+/)
     .slice(0, 2)

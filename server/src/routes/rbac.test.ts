@@ -70,7 +70,7 @@ async function status(route: string, role?: string) {
             code: "T",
             dbName: "test",
             ownerUsername: "test",
-            ownerPassword: "test",
+            ownerPassword: "test-password",
           }),
   });
   await response.text();

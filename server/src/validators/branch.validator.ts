@@ -27,7 +27,7 @@ export const createBranchSchema = z.object({
   ownerPhone: z.string().optional(),
   ownerEmail: z.string().optional(),
   logo: z.string().optional(),
-  ownerUsername: z.string().min(1, "Owner username is required"),
+  ownerUsername: z.string().trim().min(1, "Owner username is required"),
   ownerPassword: z.string().min(4, "Owner password must be at least 4 characters"),
   settings: branchSettingsSchema.optional(),
 });
@@ -43,7 +43,11 @@ export const updateBranchSchema = z.object({
   ownerPhone: z.string().optional(),
   ownerEmail: z.string().optional(),
   logo: z.string().optional(),
-  ownerUsername: z.string().optional(),
-  ownerPassword: z.string().optional(),
+  expectedOwnerId: z.string().min(1).optional(),
+  ownerUsername: z.string().trim().min(1).optional(),
+  ownerPassword: z
+    .string()
+    .refine((value) => value.trim().length >= 6, "Use at least 6 characters")
+    .optional(),
   settings: branchSettingsSchema.optional(),
 });

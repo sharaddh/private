@@ -94,7 +94,9 @@ export async function createBranch(data: BranchData) {
     if (existing.dbName === data.dbName) throw new AppError(409, "Database name already exists");
   }
 
-  const existingUser = await User.findFirst({ where: { username: data.ownerUsername } });
+  const existingUser = await User.findFirst({
+    where: { username: { equals: data.ownerUsername.trim(), mode: "insensitive" } },
+  });
   if (existingUser) throw new AppError(409, "Owner username already exists");
 
   const passwordHash = await bcrypt.hash(data.ownerPassword, 10);
@@ -123,7 +125,7 @@ export async function createBranch(data: BranchData) {
     await syncBranchShopSettings(tx, branch);
     await tx.user.create({
       data: {
-        username: data.ownerUsername!,
+        username: data.ownerUsername!.trim(),
         passwordHash,
         name: data.ownerName || "",
         mobile: data.ownerPhone || "",
@@ -174,7 +176,8 @@ export async function updateBranch(id: string, data: Record<string, unknown>) {
   const branch = await prisma.$transaction(async (tx) => {
     const existing = await tx.branch.findUnique({ where: { id }, select: { settings: true } });
     if (!existing) throw new AppError(404, "Branch not found");
-    if (username || passwordHash) {
+    const ownerName = typeof data.ownerName === "string" ? data.ownerName.trim() : undefined;
+    if (username || passwordHash || (data.expectedOwnerId && ownerName !== undefined)) {
       const linked = await tx.user.findMany({
         where: { role: "owner", branches: { some: { id } } },
         select: {
@@ -195,15 +198,34 @@ export async function updateBranch(id: string, data: Record<string, unknown>) {
           "This branch needs a unique primary owner before editing login details."
         );
       const ownerId = candidates[0].id;
+      if (data.expectedOwnerId && data.expectedOwnerId !== ownerId)
+        throw new AppError(
+          409,
+          "The owner changed. Refresh the branch list before editing this login."
+        );
       if (
         username &&
         (await tx.user.findFirst({
-          where: { username, id: { not: ownerId } },
+          where: { username: { equals: username, mode: "insensitive" }, id: { not: ownerId } },
           select: { id: true },
         }))
       )
         throw new AppError(409, "Owner username already exists");
-      await tx.user.update({ where: { id: ownerId }, data: { username, passwordHash } });
+      await tx.user.update({
+        where: {
+          id: ownerId,
+          role: "owner",
+          primaryBranchId: candidates[0].primaryBranchId,
+          branches: { some: { id } },
+        },
+        data: { username, passwordHash, name: ownerName, primaryBranchId: id },
+      });
+      if (
+        Object.keys(data).every((field) =>
+          ["ownerPassword", "expectedOwnerId", "ownerUsername"].includes(field)
+        )
+      )
+        return tx.branch.findUniqueOrThrow({ where: { id } });
     }
     const settings = { ...((existing.settings as Record<string, unknown>) || {}) };
     const fields = {

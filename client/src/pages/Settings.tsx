@@ -44,7 +44,7 @@ import SectionNav from './settings/SectionNav';
 
 import SectionCard from './settings/SectionCard';
 import { Input, Textarea, Select } from './settings/FormField';
-import AccountPanel from './settings/AccountPanel';
+import AccountPanel, { PasswordEditor } from './settings/AccountPanel';
 import StringListEditor from './settings/StringListEditor';
 import {
   communicationsService,
@@ -354,7 +354,7 @@ function SettingsContent() {
       phone: branch.phone || '',
       email: branch.email || '',
       logo: branch.settings?.logo || '',
-      ownerName: branch.settings?.ownerName || '',
+      ownerName: branch.settings?.ownerName || ownerUser?.name || '',
       ownerPhone: branch.settings?.ownerPhone || '',
       ownerEmail: branch.settings?.ownerEmail || '',
       ownerUsername: ownerUser?.username ?? '',
@@ -375,6 +375,7 @@ function SettingsContent() {
       ...branchForm,
       name: branchForm.name.trim(),
       ownerName: branchForm.ownerName.trim(),
+      expectedOwnerId: branchOwner(users, editingBranch._id)?._id,
       ownerUsername:
         branchForm.ownerUsername === initialOwnerUsername ? undefined : branchForm.ownerUsername,
       ownerPassword: branchForm.ownerPassword || undefined,
@@ -385,6 +386,10 @@ function SettingsContent() {
       if (user && saved) {
         setUser({
           ...user,
+          name:
+            branchOwner(users, saved._id)?._id === user._id
+              ? branchForm.ownerName.trim()
+              : user.name,
           username:
             branchOwner(users, saved._id)?._id === user._id
               ? branchForm.ownerUsername.trim() || user.username
@@ -466,7 +471,16 @@ function SettingsContent() {
       matches(u.name, u.mobile, u.username)
   );
   const branches = allBranches
-    .filter((b) => matches(b.name, b.code, b.settings?.ownerName, b.address, b.phone))
+    .filter((b) =>
+      matches(
+        b.name,
+        b.code,
+        b.settings?.ownerName,
+        b.address,
+        b.phone,
+        branchOwner(users, b._id)?.username
+      )
+    )
     .sort((a, b) => Number(b._id === currentBranch?._id) - Number(a._id === currentBranch?._id));
   const directorySearch = (
     <div className="settings-search">
@@ -679,6 +693,7 @@ function SettingsContent() {
                   )}
                   <div className="settings-records">
                     {branches.map((b) => {
+                      const owner = branchOwner(users, b._id);
                       const current = b._id === currentBranch?._id;
                       const accessible = user?.branches.some((item) => item._id === b._id);
                       return (
@@ -700,6 +715,7 @@ function SettingsContent() {
                                 ? uiT('Owner', 'मालिक') + ' · ' + b.settings.ownerName
                                 : uiT('Owner name not set', 'मालिक का नाम दर्ज नहीं है')}
                             </p>
+                            {owner && <p className="text-sm font-medium">@{owner.username}</p>}
                             {(b.phone || b.address) && (
                               <p className="text-th-secondary text-[13px]">
                                 {[b.phone, b.address].filter(Boolean).join(' · ')}
@@ -729,6 +745,19 @@ function SettingsContent() {
                               </button>
                             )}
                           </div>
+                          {owner && b.isActive && (
+                            <div className="w-full border-t border-th-border">
+                              <PasswordEditor
+                                key={owner._id}
+                                target={{
+                                  branchId: b._id,
+                                  ownerId: owner._id,
+                                  username: owner.username,
+                                  branchName: b.name,
+                                }}
+                              />
+                            </div>
+                          )}
                         </article>
                       );
                     })}
@@ -1248,7 +1277,7 @@ function SettingsContent() {
                           type="password"
                           autoComplete="new-password"
                           required={!editingBranch}
-                          minLength={4}
+                          minLength={editingBranch ? 6 : 4}
                           disabled={!!editingBranch && !initialOwnerUsername}
                           value={branchForm.ownerPassword}
                           onChange={(e) =>
